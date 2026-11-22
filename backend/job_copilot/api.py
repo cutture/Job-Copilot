@@ -89,6 +89,8 @@ class JobPosting(BaseModel):
     credit_url: str | None
     credit_text: str | None = None
     apply_url: str | None
+    # In the same state or region as a place the person chose, rather than in it.
+    nearby: bool = False
     expired: bool
     # When a Filtered Posting is deleted.
     deletes_on: date | None = None
@@ -115,6 +117,7 @@ POSTING_FIELDS = (
     "date_provided",
     "credit_url",
     "apply_url",
+    "nearby",
 )
 COLUMNS = ", ".join(POSTING_FIELDS)
 MATCH_FIELDS = (

@@ -187,7 +187,7 @@ def _recheck(conn: Any, user_id: UUID, window: int) -> None:
     """After a preference change, run Filter again on postings still in the Search Window."""
     # A posting the person has applied to keeps its rating.
     rows = conn.execute(
-        """UPDATE job_postings SET status = 'queued', filter_reason = NULL
+        """UPDATE job_postings SET status = 'queued', filter_reason = NULL, nearby = false
            WHERE user_id = %s AND expired_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM applications a
                              WHERE a.job_posting_id = job_postings.id
@@ -209,6 +209,7 @@ def _save_postings(
     board: sources.Board,
     postings: list[sources.SourcePosting],
     window: int,
+    search_id: int | None = None,
 ) -> None:
     adapter = sources.ADAPTERS[board.source]
     credit_url = adapter.credit_url(board)
@@ -221,7 +222,9 @@ def _save_postings(
             (user_id, board.source),
         ).fetchall()
     }
-    for posting in postings:
+    # Newest first, so a search's two Nearby postings are the newest ones it finds.
+    newest_first = sorted(postings, key=lambda p: p.posted_on or today, reverse=True)
+    for posting in newest_first:
         posted_on = posting.posted_on or today
         if (today - posted_on).days > window or not posting.apply_url.startswith("https://"):
             continue
@@ -230,8 +233,8 @@ def _save_postings(
         row = conn.execute(
             """INSERT INTO job_postings (user_id, source, title, text, watchlist_id, external_id,
                                          employer, posted_on, date_provided, credit_url,
-                                         apply_url)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                         apply_url, search_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (user_id, source, external_id) WHERE external_id IS NOT NULL
                DO NOTHING RETURNING id""",
             (
@@ -246,6 +249,7 @@ def _save_postings(
                 posting.posted_on is not None,
                 credit_url,
                 posting.apply_url,
+                search_id,
             ),
         ).fetchone()
         if row:
@@ -282,7 +286,9 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
         try:
             postings = adapter.postings(board)
             with connect() as conn:
-                _save_postings(conn, user_id, entry, board, postings, window)
+                _save_postings(
+                    conn, user_id, entry, board, postings, window, payload.get("search_id")
+                )
                 conn.execute(
                     "UPDATE watchlist SET failure = NULL, last_checked_at = now() WHERE id = %s",
                     (entry["id"],),

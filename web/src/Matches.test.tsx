@@ -241,3 +241,13 @@ describe("Rescore", () => {
     expect(screen.queryByRole("button", { name: "Rescore" })).toBeNull();
   });
 });
+
+describe("Nearby", () => {
+  it("labels a Match in the same state or region as a chosen place", () => {
+    const nearby = { ...rated("1", "Applied AI Engineer", "High"), nearby: true };
+    render(<Matches postings={[nearby, rated("2", "ML Engineer", "High")]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+
+    // Once on its row and once in its detail, which opens first; the other Match has none.
+    expect(screen.getAllByText("Nearby")).toHaveLength(2);
+  });
+});

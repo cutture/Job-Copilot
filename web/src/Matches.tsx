@@ -50,6 +50,8 @@ export type RatedPosting = PostingOrigin & {
   application_id?: string | null;
   // A Rescore of its Match is queued or running.
   rescoring?: boolean;
+  // In the same state or region as a place the person chose, rather than in it.
+  nearby?: boolean;
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -168,6 +170,11 @@ function Badges({ posting }: { posting: RatedPosting }) {
       <span style={{ ...badge, ...BAND_COLOURS[posting.match.band] }}>{posting.match.band}</span>
       {posting.posting_type && (
         <span style={badge}>{posting.posting_type === "freelance" ? "Freelance" : "Employment"}</span>
+      )}
+      {posting.nearby && (
+        <span style={badge} title="In the same state or region as a place you chose, rather than in it">
+          Nearby
+        </span>
       )}
     </>
   );

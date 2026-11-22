@@ -51,17 +51,46 @@ def _process_posting(user_id: UUID, posting_id: str) -> None:
     if title is None:
         raise ValueError("The model returned no title")
     decision = filter.decide(facts, filter.preferences_for(user_id))
+    passed, reason, nearby = decision.passed, decision.reason, bool(decision.nearby)
+    if nearby and _nearby_shown(user_id, posting_id) >= NEARBY_PER_SEARCH:
+        passed, nearby = False, False
+        reason = (
+            f"Nearby ({decision.nearby}): this search's {NEARBY_PER_SEARCH} Nearby postings are "
+            "already shown"
+        )
     _save(
         user_id,
         posting_id,
-        status="received" if decision.passed else "filtered",
-        reason=decision.reason,
+        status="received" if passed else "filtered",
+        reason=reason,
         title=title,
         posting_type=facts.posting_type,
         salary_note=decision.salary_note,
+        nearby=nearby,
     )
-    if decision.passed:
+    if passed:
         rating.queue_ratings(user_id)
+
+
+# Nearby postings shown from one search; the rest go to Filtered Postings with the reason.
+NEARBY_PER_SEARCH = 2
+
+
+def _nearby_shown(user_id: UUID, posting_id: str) -> int:
+    """How many Nearby postings this posting's search already shows; none for a pasted one,
+    which the person chose themselves.
+
+    ponytail: postings are Filtered one job at a time, so the first two found are kept, the
+    newest first from each employer; rank across employers if more than two often compete.
+    """
+    with connect() as conn:
+        row: Any = conn.execute(
+            """SELECT count(*) AS shown FROM job_postings other
+               JOIN job_postings p ON p.search_id = other.search_id AND p.user_id = other.user_id
+               WHERE p.id = %s AND p.user_id = %s AND other.id <> p.id AND other.nearby""",
+            (posting_id, user_id),
+        ).fetchone()
+    return int(row["shown"])
 
 
 def _save(
@@ -73,15 +102,16 @@ def _save(
     title: str | None = None,
     posting_type: str | None = None,
     salary_note: str | None = None,
+    nearby: bool = False,
 ) -> None:
     with connect() as conn:
         conn.execute(
             # A Source gives its own title; only pasted postings need the model's.
             """UPDATE job_postings SET status = %s, filter_reason = %s,
                    title = CASE WHEN external_id IS NULL THEN COALESCE(%s, title) ELSE title END,
-                   posting_type = %s, salary_note = %s
+                   posting_type = %s, salary_note = %s, nearby = %s
                WHERE id = %s AND user_id = %s""",
-            (status, reason, title, posting_type, salary_note, posting_id, user_id),
+            (status, reason, title, posting_type, salary_note, nearby, posting_id, user_id),
         )
 
 

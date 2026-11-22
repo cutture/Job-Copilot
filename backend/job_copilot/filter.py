@@ -182,6 +182,8 @@ class Decision:
     passed: bool
     reason: str | None = None
     salary_note: str | None = None
+    # The posting's place, when it's Nearby: in the same state or region as a chosen place.
+    nearby: str | None = None
 
 
 def is_english(text: str) -> bool:
@@ -216,6 +218,22 @@ def _fits(place: str, preferred: list[str]) -> bool:
     return any(wanted and (wanted <= parts or parts <= wanted) for wanted in map(_parts, preferred))
 
 
+def _nearby(location: str, preferred: list[str]) -> bool:
+    """In the same state or region as a chosen place that names a city, but not in that city:
+    "Dallas, Texas, US" is Nearby "Austin, Texas". A chosen region or country already fits.
+
+    ponytail: regions are matched by name, so "TX" isn't "Texas", and a chosen "City, Country"
+    treats the whole country as its region; a place gazetteer is the upgrade.
+    """
+    parts = _parts(location)
+    for wanted in preferred:
+        names = [_place(part) for part in wanted.split(",") if _place(part)]
+        region = set(names[1:])
+        if len(names) >= 2 and region <= parts and names[0] not in parts:
+            return True
+    return False
+
+
 def _named(places: list[str]) -> str:
     """Places from the posting, kept short so a posting can't plant text on the page."""
     names = [strip_controls(place)[:MAX_PLACE_LENGTH] for place in places[:MAX_PLACES_IN_REASON]]
@@ -239,24 +257,28 @@ def decide(facts: PostingFacts, preferences: dict[str, Any]) -> Decision:
         required = [r for r in facts.residence_required if _place(r) not in ANYWHERE]
         if required and not any(_fits(r, places) for r in required):
             return Decision(False, f"Remote, but requires living or working in {_named(required)}")
+    nearby = None
     if arrangement in ("hybrid", "on_site") and places and facts.locations:
         if not any(_fits(location, places) for location in facts.locations):
-            return Decision(False, "Based outside the places in your Location Preference")
+            close = [location for location in facts.locations if _nearby(location, places)]
+            if not close:
+                return Decision(False, "Based outside the places in your Location Preference")
+            nearby = _named(close[:1])
 
     pay = facts.salary_max
     rows = [r for r in preferences["min_pay"] if r["currency"] == facts.salary_currency]
     if pay is None or facts.salary_period is None or not facts.salary_currency or not rows:
-        return Decision(True)
+        return Decision(True, nearby=nearby)
     unit = "hour" if facts.posting_type == "freelance" else "year"
     minimum = rows[0]["hourly" if unit == "hour" else "yearly"]
     if not minimum:
-        return Decision(True)
+        return Decision(True, nearby=nearby)
     pay = pay / HOURS[facts.salary_period] * HOURS[unit]
     if pay < SALARY_TOLERANCE * minimum:
         return Decision(False, "Pay tops out below 90% of your minimum")
     if pay < minimum:
-        return Decision(True, salary_note="Slightly below your minimum")
-    return Decision(True)
+        return Decision(True, salary_note="Slightly below your minimum", nearby=nearby)
+    return Decision(True, nearby=nearby)
 
 
 def stated_arrangement(text: str) -> WorkArrangement | None:
