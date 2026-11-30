@@ -5,7 +5,7 @@ never leave the app: this code compares the facts with them.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import UUID
 
@@ -48,6 +48,39 @@ ALIASES = {
     "uae": "united arab emirates",
 }
 ANYWHERE = {"anywhere", "worldwide", "global", "any country"}
+# Country names, so a chosen "Texas, US" or "Lisbon, Portugal" is known for a region or a
+# country, not a city with its region. Compared after ALIASES, in lower case.
+COUNTRIES = frozenset(
+    name.strip()
+    for name in (
+        "afghanistan, albania, algeria, andorra, angola, antigua and barbuda, argentina,"
+        "armenia, australia, austria, azerbaijan, bahamas, bahrain, bangladesh, barbados,"
+        "belarus, belgium, belize, benin, bhutan, bolivia, bosnia and herzegovina, botswana,"
+        "brazil, brunei, bulgaria, burkina faso, burundi, cabo verde, cape verde, cambodia,"
+        "cameroon, canada, central african republic, chad, chile, china, colombia, comoros,"
+        "congo, costa rica, cote d ivoire, ivory coast, croatia, cuba, cyprus, czechia, czech "
+        "republic, denmark, djibouti, dominica, dominican republic, ecuador, egypt, el "
+        "salvador, equatorial guinea, eritrea, estonia, eswatini, ethiopia, fiji, finland,"
+        "france, gabon, gambia, georgia, germany, ghana, greece, grenada, guatemala, guinea,"
+        "guinea bissau, guyana, haiti, honduras, hong kong, hungary, iceland, india, indonesia,"
+        "iran, iraq, ireland, israel, italy, jamaica, japan, jordan, kazakhstan, kenya,"
+        "kiribati, kosovo, kuwait, kyrgyzstan, laos, latvia, lebanon, lesotho, liberia, libya,"
+        "liechtenstein, lithuania, luxembourg, madagascar, malawi, malaysia, maldives, mali,"
+        "malta, marshall islands, mauritania, mauritius, mexico, micronesia, moldova, monaco,"
+        "mongolia, montenegro, morocco, mozambique, myanmar, namibia, nauru, nepal,"
+        "netherlands, new zealand, nicaragua, niger, nigeria, north korea, north macedonia,"
+        "norway, oman, pakistan, palau, palestine, panama, papua new guinea, paraguay, peru,"
+        "philippines, poland, portugal, puerto rico, qatar, romania, russia, rwanda, saint "
+        "kitts and nevis, saint lucia, saint vincent and the grenadines, samoa, san marino, sao "
+        "tome and principe, saudi arabia, senegal, serbia, seychelles, sierra leone, singapore,"
+        "slovakia, slovenia, solomon islands, somalia, south africa, south korea, korea, south "
+        "sudan, spain, sri lanka, sudan, suriname, sweden, switzerland, syria, taiwan,"
+        "tajikistan, tanzania, thailand, timor leste, togo, tonga, trinidad and tobago,"
+        "tunisia, turkey, turkiye, turkmenistan, tuvalu, uganda, ukraine, united arab emirates,"
+        "united kingdom, united states, uruguay, uzbekistan, vanuatu, vatican city, venezuela,"
+        "vietnam, yemen, zambia, zimbabwe, england, scotland, wales, northern ireland"
+    ).split(",")
+)
 # A posting that names only a broad region may still fit, so the Filter never hides it for that.
 REGIONS = {
     "eu",
@@ -182,8 +215,8 @@ class Decision:
     passed: bool
     reason: str | None = None
     salary_note: str | None = None
-    # The posting's place, when it's Nearby: in the same state or region as a chosen place.
-    nearby: str | None = None
+    # Where a Nearby posting is, for its label and, past a search's limit, its Filtered reason.
+    nearby_place: str | None = None
 
 
 def is_english(text: str) -> bool:
@@ -218,18 +251,27 @@ def _fits(place: str, preferred: list[str]) -> bool:
     return any(wanted and (wanted <= parts or parts <= wanted) for wanted in map(_parts, preferred))
 
 
-def _nearby(location: str, preferred: list[str]) -> bool:
-    """In the same state or region as a chosen place that names a city, but not in that city:
-    "Dallas, Texas, US" is Nearby "Austin, Texas". A chosen region or country already fits.
+def _city_and_region(wanted: str) -> tuple[str, set[str]] | None:
+    """A chosen place's city and its state or region, when it names both: "Austin, Texas" and
+    "Austin, Texas, US" do; "Texas, US", "Lisbon, Portugal" and "Austin, US" don't, as a
+    country is never a city's region here."""
+    names = [_place(part) for part in wanted.split(",") if _place(part)]
+    if len(names) < 2 or names[0] in COUNTRIES or names[1] in COUNTRIES:
+        return None
+    return names[0], set(names[1:])
 
-    ponytail: regions are matched by name, so "TX" isn't "Texas", and a chosen "City, Country"
-    treats the whole country as its region; a place gazetteer is the upgrade.
+
+def _nearby(location: str, preferred: list[str]) -> bool:
+    """In the same state or region as a chosen city, but not in that city: "Dallas, Texas, US"
+    is Nearby "Austin, Texas". A chosen region or country already fits, so has no Nearby.
+
+    ponytail: regions are matched by name, so "TX" isn't "Texas"; a place gazetteer is the
+    upgrade if Nearby postings are missed.
     """
     parts = _parts(location)
     for wanted in preferred:
-        names = [_place(part) for part in wanted.split(",") if _place(part)]
-        region = set(names[1:])
-        if len(names) >= 2 and region <= parts and names[0] not in parts:
+        found = _city_and_region(wanted)
+        if found and found[1] <= parts and found[0] not in parts:
             return True
     return False
 
@@ -240,7 +282,25 @@ def _named(places: list[str]) -> str:
     return ", ".join(names) + (" and more" if len(places) > MAX_PLACES_IN_REASON else "")
 
 
+def _office_place(facts: PostingFacts, places: list[str]) -> tuple[bool, str | None]:
+    """For an office role: whether it's in a chosen place, and if not, where it's Nearby."""
+    if facts.work_arrangement not in ("hybrid", "on_site") or not places or not facts.locations:
+        return True, None
+    if any(_fits(location, places) for location in facts.locations):
+        return True, None
+    nearby_places = [loc for loc in facts.locations if _nearby(loc, places)]
+    return False, _named(nearby_places[:1]) if nearby_places else None
+
+
 def decide(facts: PostingFacts, preferences: dict[str, Any]) -> Decision:
+    """Whether the posting passes the Filter for these preferences, and why not; a Nearby one
+    passes with its place."""
+    decision = _decide(facts, preferences)
+    _, nearby_place = _office_place(facts, preferences["location_places"])
+    return replace(decision, nearby_place=nearby_place) if decision.passed else decision
+
+
+def _decide(facts: PostingFacts, preferences: dict[str, Any]) -> Decision:
     work_type = preferences["work_type"]
     if work_type != "employment_and_freelance" and facts.posting_type != work_type:
         if facts.posting_type == "freelance":
@@ -257,28 +317,24 @@ def decide(facts: PostingFacts, preferences: dict[str, Any]) -> Decision:
         required = [r for r in facts.residence_required if _place(r) not in ANYWHERE]
         if required and not any(_fits(r, places) for r in required):
             return Decision(False, f"Remote, but requires living or working in {_named(required)}")
-    nearby = None
-    if arrangement in ("hybrid", "on_site") and places and facts.locations:
-        if not any(_fits(location, places) for location in facts.locations):
-            close = [location for location in facts.locations if _nearby(location, places)]
-            if not close:
-                return Decision(False, "Based outside the places in your Location Preference")
-            nearby = _named(close[:1])
+    in_place, nearby_place = _office_place(facts, places)
+    if not in_place and nearby_place is None:
+        return Decision(False, "Based outside the places in your Location Preference")
 
     pay = facts.salary_max
     rows = [r for r in preferences["min_pay"] if r["currency"] == facts.salary_currency]
     if pay is None or facts.salary_period is None or not facts.salary_currency or not rows:
-        return Decision(True, nearby=nearby)
+        return Decision(True)
     unit = "hour" if facts.posting_type == "freelance" else "year"
     minimum = rows[0]["hourly" if unit == "hour" else "yearly"]
     if not minimum:
-        return Decision(True, nearby=nearby)
+        return Decision(True)
     pay = pay / HOURS[facts.salary_period] * HOURS[unit]
     if pay < SALARY_TOLERANCE * minimum:
         return Decision(False, "Pay tops out below 90% of your minimum")
     if pay < minimum:
-        return Decision(True, salary_note="Slightly below your minimum", nearby=nearby)
-    return Decision(True, nearby=nearby)
+        return Decision(True, salary_note="Slightly below your minimum")
+    return Decision(True)
 
 
 def stated_arrangement(text: str) -> WorkArrangement | None:
@@ -312,6 +368,42 @@ def read_facts(user_id: UUID, posting_text: str) -> PostingFacts:
     if stated and facts.work_arrangement == "remote":
         facts.work_arrangement = stated
     return facts
+
+
+# Nearby postings one search shows; the rest go to Filtered Postings with the reason.
+NEARBY_PER_SEARCH = 2
+
+
+def limit_nearby(conn: Any, user_id: UUID, posting_id: Any, decision: Decision) -> Decision:
+    """A Nearby posting past its search's limit is Filtered with the reason. Call it in the
+    transaction that saves the decision: it locks the search, so two workers can't both take
+    its last place. A pasted posting, with no search, is never limited.
+
+    ponytail: postings are Filtered one job at a time, so a search's first Nearby postings are
+    kept, the newest first from each employer; rank across employers if more often compete.
+    """
+    place = decision.nearby_place
+    if place is None:
+        return decision
+    search: Any = conn.execute(
+        "SELECT search_id FROM job_postings WHERE id = %s AND user_id = %s", (posting_id, user_id)
+    ).fetchone()
+    if search is None or search["search_id"] is None:
+        return decision
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"nearby:{search['search_id']}",))
+    shown: Any = conn.execute(
+        """SELECT count(*) AS shown FROM job_postings
+           WHERE search_id = %s AND user_id = %s AND id <> %s AND nearby
+             AND expired_at IS NULL""",
+        (search["search_id"], user_id, posting_id),
+    ).fetchone()
+    if shown["shown"] < NEARBY_PER_SEARCH:
+        return decision
+    return Decision(
+        False,
+        f"Nearby ({place}): this search's {NEARBY_PER_SEARCH} Nearby postings are already "
+        f"shown. Add {place} to your Location Preference to see every posting there.",
+    )
 
 
 def preferences_for(user_id: UUID) -> dict[str, Any]:

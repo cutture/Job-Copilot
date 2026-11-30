@@ -194,10 +194,11 @@ def _recheck(conn: Any, user_id: UUID, window: int) -> None:
                                AND a.user_id = job_postings.user_id)
              AND status IN ('received', 'filtered', 'model_unavailable', 'not_rated')
              AND COALESCE(posted_on, created_at::date) >= current_date - %s
-           RETURNING id""",
+           RETURNING id, COALESCE(posted_on, created_at::date) AS posted""",
         (user_id, window),
     ).fetchall()
-    for row in rows:
+    # Newest first, so a search's Nearby places go to its newest postings again.
+    for row in sorted(rows, key=lambda r: r["posted"], reverse=True):
         queue_processing(conn, user_id, row["id"])
     conn.execute("UPDATE profiles SET recheck_due = false WHERE user_id = %s", (user_id,))
 
