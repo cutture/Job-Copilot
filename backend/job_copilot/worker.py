@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -23,7 +22,6 @@ log = logging.getLogger(__name__)
 
 IDLE_SECONDS = 2.0
 # The hour, in UTC, after which each day's Eval Run is queued.
-EVAL_HOUR_UTC = int(os.environ.get("EVAL_HOUR_UTC", "6"))
 MAX_TITLE_LENGTH = 120
 
 
@@ -115,13 +113,6 @@ def _eval_case_failed(user_id: UUID, payload: dict[str, Any]) -> None:
     eval_runs.case_not_recorded(user_id, payload["run_id"], payload["case_id"])
 
 
-def schedule_daily_evals(now: datetime) -> None:
-    """Queue today's Eval Run for the owner, once, after EVAL_HOUR_UTC."""
-    if now.hour >= EVAL_HOUR_UTC:
-        eval_runs.queue_daily_run(current_user_id(), now)
-        eval_runs.queue_challenger_runs(current_user_id(), now)
-
-
 # The day clean-up last ran, so it runs once a day while the app is running.
 # ponytail: kept in memory, so a restart cleans up again that day; harmless, as it's idempotent.
 _cleaned_on: date | None = None
@@ -198,7 +189,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     finish_interrupted_evals()
     while True:
-        schedule_daily_evals(datetime.now(UTC))
+        # Nothing that spends on models starts here: Eval Runs start with a search or on request.
         daily_clean_up(datetime.now(UTC))
         if not run_once():
             time.sleep(IDLE_SECONDS)
