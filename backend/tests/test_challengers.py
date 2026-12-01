@@ -150,7 +150,10 @@ def test_groq_challenges_rating_and_pack_writing_once_a_week(
     ]
 
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute("UPDATE eval_runs SET started_at = started_at - interval '8 days'")
+        conn.execute(
+            """UPDATE eval_runs SET started_at = started_at - interval '8 days',
+                                   finished_at = COALESCE(finished_at, now())"""
+        )
     eval_runs.queue_search_day_runs(SEEDED_USER_ID, now)
     assert [r[0] for r in runs()][4:] == [None, "rating", "pack", "verification"]
 

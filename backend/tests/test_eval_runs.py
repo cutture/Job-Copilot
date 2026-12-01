@@ -88,8 +88,11 @@ def test_the_set_has_4_filter_8_scoring_11_pack_and_4_injection_cases() -> None:
 
 def age_runs(days: int) -> None:
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        # Earlier runs, finished long ago, as a past day's runs would be.
         conn.execute(
-            "UPDATE eval_runs SET started_at = started_at - %s * interval '1 day'", (days,)
+            """UPDATE eval_runs SET started_at = started_at - %s * interval '1 day',
+                                   finished_at = COALESCE(finished_at, now())""",
+            (days,),
         )
 
 
@@ -332,3 +335,16 @@ def test_an_injection_case_labelled_with_a_filter_result_goes_through_filter(
 
     [result] = client.get(f"/api/eval-runs/{run_id}").json()["results"]
     assert (result["status"], result["reason"]) == ("passed", "Matches its labels")
+
+
+def test_a_search_day_run_waits_while_an_earlier_one_is_still_under_way(
+    provider: FakeProvider,
+) -> None:
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        # Yesterday's run, still queued.
+        conn.execute("UPDATE eval_runs SET started_at = started_at - interval '1 day'")
+
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+
+    assert counts()[0] == 1

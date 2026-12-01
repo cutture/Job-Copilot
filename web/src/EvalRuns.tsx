@@ -95,14 +95,15 @@ type EvalPlan = {
 };
 
 // Nothing runs on its own: a run starts with the first search of a day, or here.
-function RunEvalsNow({ onStarted }: { onStarted: () => void }) {
+// `loads` counts the page's loads, so the plan is read again whenever the runs are.
+function RunEvalsNow({ loads, onStarted }: { loads: number; onStarted: () => void }) {
   const [plan, setPlan] = useState<EvalPlan | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     getJson<EvalPlan>("/api/eval-plan")
       .then(setPlan)
-      .catch(() => {});
-  }, []);
+      .catch(() => setError("We couldn't load when the next Eval Run happens. Try refreshing the page."));
+  }, [loads]);
 
   async function start() {
     setError("");
@@ -116,15 +117,17 @@ function RunEvalsNow({ onStarted }: { onStarted: () => void }) {
     onStarted();
   }
 
-  if (!plan) return null;
-  const cost = plan.estimate_usd ? `about ${dollars(plan.estimate_usd)}` : "a few cents";
+  if (!plan) return error ? <p style={{ fontSize: 13 }}>{error}</p> : null;
   return (
     <div style={{ fontSize: 13, margin: "8px 0" }}>
       <b>Next run:</b> {plan.next_run} Nothing runs on a day you don't use the app.{" "}
       <button disabled={plan.running} onClick={start}>
         {plan.running ? "A run is under way" : "Run evals now"}
       </button>{" "}
-      A run costs {cost}, from the eval budget of {dollars(plan.cap_usd, 2)} a month ({dollars(plan.spent_usd, 2)} spent so
+      {plan.estimate_usd
+        ? `A run costs about ${dollars(plan.estimate_usd)}`
+        : "The cost isn't known until the first run finishes"}
+      , counted against the evals' own monthly cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)} spent so
       far).
       {error && <p role="alert">{error}</p>}
     </div>
@@ -135,6 +138,7 @@ export function EvalRuns() {
   const [runs, setRuns] = useState<EvalRunSummary[] | null>(null);
   const [run, setRun] = useState<EvalRun | null>(null);
   const [error, setError] = useState("");
+  const [loads, setLoads] = useState(0);
 
   function open(id: number) {
     getJson<EvalRun>(`/api/eval-runs/${id}`)
@@ -143,6 +147,7 @@ export function EvalRuns() {
   }
 
   function load() {
+    setLoads((n) => n + 1);
     getJson<EvalRunSummary[]>("/api/eval-runs")
       .then((loaded) => {
         setRuns(loaded);
@@ -159,13 +164,13 @@ export function EvalRuns() {
     return (
       <section>
         <p>No Eval Runs yet. One runs with your first search on a day, or now.</p>
-        <RunEvalsNow onStarted={load} />
+        <RunEvalsNow loads={loads} onStarted={load} />
       </section>
     );
   return (
     <section>
       <h2>Eval Runs</h2>
-      <RunEvalsNow onStarted={load} />
+      <RunEvalsNow loads={loads} onStarted={load} />
       <Recommendations />
       <KeptClaims />
       <p style={{ fontSize: 13 }}>

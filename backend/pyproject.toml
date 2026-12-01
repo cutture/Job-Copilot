@@ -28,7 +28,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["search_day_evals: a search queues the day's Eval Runs, as it does outside tests"]
+markers = ["search_day_evals: queued Eval Cases run, as they do outside tests"]
 
 [tool.ruff]
 line-length = 100

@@ -160,7 +160,7 @@ describe("EvalRuns", () => {
     render(<EvalRuns />);
 
     expect(await screen.findByText(/With your first Search now on a day without one yet/)).toBeTruthy();
-    expect(screen.getByText(/A run costs about \$0\.0863, from the eval budget of \$3\.00 a month/)).toBeTruthy();
+    expect(screen.getByText(/A run costs about \$0\.0863, counted against the evals' own monthly cap of \$3\.00/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
 
     expect(await screen.findByRole("button", { name: "A run is under way" })).toBeTruthy();
@@ -182,7 +182,7 @@ describe("EvalRuns", () => {
     );
     render(<EvalRuns />);
 
-    expect(await screen.findByText(/A run costs a few cents/)).toBeTruthy();
+    expect(await screen.findByText(/The cost isn't known until the first run finishes/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
     expect((await screen.findByRole("alert")).textContent).toBe("An Eval Run is already running.");
   });

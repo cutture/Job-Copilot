@@ -155,12 +155,26 @@ def queue_search_day_runs(owner: UUID, now: datetime, cases_file: Path = CASES_F
     queue_challenger_runs(owner, now, cases_file)
 
 
-def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
+# Taken by anything that starts a run on the person's models, so two can't start together.
+RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('eval run on the person''s models'))"
+# A run on the person's models that hasn't finished.
+RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL
+             AND finished_at IS NULL"""
+
+
+def _start_run(conn: Any, owner: UUID, cases_file: Path = CASES_FILE) -> None:
+    """Start an Eval Run on the person's models, every case as its own queued job."""
     case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
+    _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+
+
+def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
     days = 1 if gateway.model_status(owner).paid else FREE_RUN_EVERY_DAYS
     with connect() as conn:
-        # One run per search day, even if two searches start together.
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext('search day eval run'))")
+        conn.execute(RUN_LOCK)
+        # An earlier run still under way is today's too, so runs never pile up in the queue.
+        if conn.execute(RUNNING, (owner,)).fetchone():
+            return
         recent = conn.execute(
             # The day starts at midnight UTC, whatever the database's time zone.
             """SELECT 1 FROM eval_runs WHERE user_id = %(owner)s
@@ -171,14 +185,14 @@ def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FI
         ).fetchone()
         if recent:
             return
-        _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+        _start_run(conn, owner, cases_file)
 
 
 def queue_run_now(owner: UUID, cases_file: Path = CASES_FILE) -> None:
     """Start an Eval Run on the person's models now, as when a step's model changes."""
-    case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
     with connect() as conn:
-        _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+        conn.execute(RUN_LOCK)
+        _start_run(conn, owner, cases_file)
 
 
 def queue_challenger_runs(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
@@ -400,15 +414,12 @@ class EvalPlan(BaseModel):
     running: bool
     # About what a run costs, from the last few; None before any finished.
     estimate_usd: Decimal | None
-    # The eval budget: its own monthly cap, and what's spent towards it this month.
+    # The evals' own monthly cap, which the invented eval person holds, and what's spent towards
+    # it this month.
     cap_usd: Decimal
     spent_usd: Decimal
     # When the next run happens without Run evals now.
     next_run: str
-
-
-RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL
-             AND finished_at IS NULL"""
 
 
 @router.get("/api/eval-plan")
@@ -444,13 +455,12 @@ def get_eval_plan(user_id: UserId) -> EvalPlan:
 def run_evals_now(user_id: UserId) -> EvalPlan:
     """Start an Eval Run on the person's models now, unless one is already under way."""
     with connect() as conn:
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext('search day eval run'))")
+        conn.execute(RUN_LOCK)
         if conn.execute(RUNNING, (user_id,)).fetchone():
             raise HTTPException(
                 409, "An Eval Run is already running. Its results show here when it finishes."
             )
-        case_ids = [case["id"] for case in load_cases()["cases"]]
-        _queue_cases(conn, user_id, start_run(conn, user_id)["id"], case_ids)
+        _start_run(conn, user_id)
     return get_eval_plan(user_id)
 
 

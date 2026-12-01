@@ -21,7 +21,6 @@ from job_copilot.db import connect, current_user_id
 log = logging.getLogger(__name__)
 
 IDLE_SECONDS = 2.0
-# The hour, in UTC, after which each day's Eval Run is queued.
 MAX_TITLE_LENGTH = 120
 
 
