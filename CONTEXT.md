@@ -236,6 +236,10 @@ _Avoid_: Billing log, usage log, costs table
 One execution of the eval set against the models in use, with its stored results.
 _Avoid_: Test run, benchmark
 
+**Search day**:
+A day on which the person clicks Search now. Only a search day starts an Eval Run by itself: once that day with a paid key, at most once a week on free models. Run evals now starts one on any day.
+_Avoid_: Active day, usage day
+
 **Eval Case**:
 One invented test scenario with labelled expected results. It never contains real personal data.
 _Avoid_: Golden, fixture, test
