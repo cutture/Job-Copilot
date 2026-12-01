@@ -411,7 +411,7 @@ RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS 
              AND finished_at IS NULL"""
 
 
-@router.get("/api/eval-runs/plan")
+@router.get("/api/eval-plan")
 def get_eval_plan(user_id: UserId) -> EvalPlan:
     """What the next Eval Run costs and when it happens, for the Run evals now button."""
     paid = gateway.model_status(user_id).paid

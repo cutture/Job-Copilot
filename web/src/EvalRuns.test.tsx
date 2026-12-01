@@ -138,6 +138,54 @@ describe("EvalRuns", () => {
 
     expect(await screen.findByText(/No Eval Runs yet/)).toBeTruthy();
   });
+
+  it("says when the next run happens and starts one on request", async () => {
+    const plan = { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.4", next_run: "With your first Search now on a day without one yet." };
+    const calls: string[] = [];
+    let listed: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url === "/api/eval-plan") return new Response(JSON.stringify(plan));
+        if (url === "/api/eval-runs/now") {
+          listed = [{ ...runs[0], id: 3, finished_at: null }];
+          return new Response(JSON.stringify({ ...plan, running: true }), { status: 202 });
+        }
+        if (url === "/api/eval-runs") return new Response(JSON.stringify(listed));
+        if (url === "/api/eval-runs/3") return new Response(JSON.stringify({ ...run2, id: 3, finished_at: null }));
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    render(<EvalRuns />);
+
+    expect(await screen.findByText(/With your first Search now on a day without one yet/)).toBeTruthy();
+    expect(screen.getByText(/A run costs about \$0\.0863, from the eval budget of \$3\.00 a month/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
+
+    expect(await screen.findByRole("button", { name: "A run is under way" })).toBeTruthy();
+    expect(calls).toContain("POST /api/eval-runs/now");
+    // The list reloads, so the new run shows.
+    expect(await screen.findByRole("button", { name: /^Run 3 ·/ })).toBeTruthy();
+  });
+
+  it("explains why a run can't start", async () => {
+    const plan = { running: false, estimate_usd: null, cap_usd: "3", spent_usd: "0", next_run: "With your first Search now on a day without one yet." };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/eval-plan") return new Response(JSON.stringify(plan));
+        if (url === "/api/eval-runs/now")
+          return new Response(JSON.stringify({ detail: "An Eval Run is already running." }), { status: 409 });
+        return new Response("[]");
+      }),
+    );
+    render(<EvalRuns />);
+
+    expect(await screen.findByText(/A run costs a few cents/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("An Eval Run is already running.");
+  });
 });
 
 describe("EvalBanner", () => {

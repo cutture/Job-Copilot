@@ -17,6 +17,10 @@ from tests.conftest import TEST_DB, FakeProvider
 from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_rating import answer
 
+# These tests queue and run search-day Eval Runs themselves.
+pytestmark = pytest.mark.search_day_evals
+
+
 HAIKU = gateway.HAIKU
 GROQ = gateway.GROQ_PERSONAL
 SONNET = gateway.SONNET

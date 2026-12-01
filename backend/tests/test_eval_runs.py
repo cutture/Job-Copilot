@@ -20,6 +20,9 @@ from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_filter import facts
 from tests.test_my_sections import ready_pack, write_sections
 
+# These tests queue and run search-day Eval Runs themselves.
+pytestmark = pytest.mark.search_day_evals
+
 
 def filter_run(provider: FakeProvider, tmp_path: Path, passes: bool, checked: bool = True) -> int:
     """An Eval Run of one Filter case, which the fake Filter answer passes or fails."""
@@ -138,7 +141,7 @@ def test_search_now_starts_the_days_run_behind_the_search(
 def test_run_evals_now_starts_a_run_and_waits_while_one_is_running(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    plan = client.get("/api/eval-runs/plan").json()
+    plan = client.get("/api/eval-plan").json()
     assert (plan["running"], plan["estimate_usd"]) == (False, None)
     assert plan["next_run"].startswith("With your first Search now")
     assert float(plan["cap_usd"]) == 3
