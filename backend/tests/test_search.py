@@ -106,7 +106,10 @@ def test_an_employer_is_added_from_its_careers_url(client: TestClient, boards: F
 @pytest.mark.parametrize(
     ("url", "message"),
     [
-        ("https://jobs.lever.co/northwindlabs", "isn't supported yet"),
+        (
+            "https://apply.workable.com/northwindlabs",
+            "Supported Sources: Greenhouse, Ashby, Lever.",
+        ),
         ("https://careers.example.com/jobs", "isn't supported yet"),
         ("https://job-boards.greenhouse.io/nosuchboard", "couldn't find that employer"),
     ],

@@ -64,8 +64,8 @@ describe("Search", () => {
       "GET /api/watchlist": () =>
         json(added ? [{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }] : []),
       "POST /api/watchlist": () => {
-        if (calls.at(-1)!.body.includes("lever")) {
-          return json({ detail: "This careers page isn't supported yet. Supported Sources: Greenhouse." }, 422);
+        if (calls.at(-1)!.body.includes("workable")) {
+          return json({ detail: "This careers page isn't supported yet. Supported Sources: Greenhouse, Ashby, Lever." }, 422);
         }
         added = true;
         return json({ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }, 201);
@@ -75,7 +75,7 @@ describe("Search", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a job source" }));
 
     fireEvent.change(screen.getByLabelText("Add employer by careers page URL"), {
-      target: { value: "https://jobs.lever.co/northwindlabs" },
+      target: { value: "https://apply.workable.com/northwindlabs" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add to Watchlist" }));
     expect((await screen.findByRole("alert")).textContent).toContain("isn't supported yet");
