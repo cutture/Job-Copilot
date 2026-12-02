@@ -79,6 +79,8 @@ class EmployerSource:
 
     source: str
     reads_careers_urls = True
+    # A feed asks about held postings from this many recent days; None asks about them all.
+    status_days: int | None = None
     # ponytail: these boards publish no polling limit; 15 minutes keeps repeat searches polite.
     poll_interval = timedelta(minutes=15)
     # A posting gone from the board's list has closed.
@@ -461,6 +463,7 @@ class Jobicy:
     apply_url_field = "url"
     # The feed lists only the newest jobs, so a missing one hasn't closed: Jobicy is asked.
     expires_when_missing = False
+    status_days: int | None = None
     API = "https://jobicy.com/api/jobs"
     HOST = "jobicy.com"
     # Each kept posting may be rated, so one search asks for this many.
@@ -597,8 +600,9 @@ class FourDayWeek:
     COUNT = 25
     # The newest days asked for, matching the longest Search Window.
     POSTED_DAYS = 15
-    # Held postings asked about on one search, one call each.
+    # Held postings asked about on one search, one call each, from this many recent days.
     STATUS_LIMIT = 30
+    status_days: int | None = 30
     SLUG = re.compile(r"^[a-z0-9-]{1,200}$")
     WORKPLACES = {"onsite": "On-site", "hybrid": "Hybrid", "remote": "Remote"}
     SCHEDULES = {"4_day_week": "4-day week"}
@@ -634,14 +638,21 @@ class FourDayWeek:
             for value in (job.get("hours_per_week_min"), job.get("hours_per_week_max"))
             if isinstance(value, int | float) and value > 0
         ]
-        span = f"{'–'.join(dict.fromkeys(hours))} hours a week" if hours else ""
+        span = f"{'–'.join(hours)} hours a week" if hours else ""
         return ", ".join(part for part in (kind, span) if part)
 
-    def _posting(self, job: dict[str, Any], today: date) -> SourcePosting | None:
+    def _words(self, text: str) -> set[str]:
+        return set(re.findall(r"\w+", text.lower()))
+
+    def _posting(self, job: dict[str, Any], role: str, today: date) -> SourcePosting | None:
         title = _title(job.get("title"))
         slug = str(job.get("slug") or "")
         url = str(job.get(self.apply_url_field) or "")
         if not title or not self.SLUG.match(slug) or urlsplit(url).hostname != self.HOST:
+            return None
+        # 4dayweek.io's q matches any one word anywhere in a job, so a job is kept only when its
+        # title has every word of the role: "Applied AI/ML Engineer" for "Applied AI Engineer".
+        if not self._words(role) <= self._words(title):
             return None
         expires = _date(job.get("expires_at"))
         if expires and expires < today:
@@ -696,7 +707,7 @@ class FourDayWeek:
                 "limit": self.COUNT,
             }
             for job in fetch_json(f"{self.API}?{urlencode(query)}").get("data") or []:
-                posting = self._posting(_dict(job), today)
+                posting = self._posting(_dict(job), role, today)
                 if posting and posting.external_id not in found:
                     found[posting.external_id] = posting
         return list(found.values())

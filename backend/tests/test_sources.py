@@ -446,7 +446,7 @@ def test_4dayweek_dates_by_posted_at_states_the_schedule_and_credits_it(
         "Applied AI Engineer",
         "Location: Berlin, Germany; Amsterdam, Netherlands",
         "Workplace: Hybrid",
-        "Schedule: 4-day week, 32 hours a week",
+        "Schedule: 4-day week, 32–32 hours a week",
         "Salary: 90,000–120,000 EUR a year",
         "About the role",
         f"Build retrieval systems & evals. {ENGLISH}",

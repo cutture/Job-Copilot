@@ -131,17 +131,31 @@ describe("Search", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Deleted 3 4dayweek.io Job Postings. 1 with an Application keep only their title, employer and link.",
     );
+    // Copies go first, so a failure leaves the entry to remove again.
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([
-      "/api/watchlist/f",
       "/api/job-postings/from/4dayweek.io",
+      "/api/watchlist/f",
     ]);
     expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week or shorter hours/)).toBeTruthy();
+  });
+
+  it("offers to delete 4dayweek.io copies only while some are held", async () => {
+    serve({
+      "GET /api/search": () => status(5),
+      "GET /api/watchlist": () => json([]),
+      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
+    });
+    render(<Search onProgress={() => {}} />);
+
+    expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete 4dayweek.io copies" })).toBeNull();
   });
 
   it("deletes 4dayweek.io copies after its entry is gone, once confirmed", async () => {
     const calls = serve({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () => json([]),
+      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 2 }),
       "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 2, kept_for_applications: 0 }),
     });
     render(<Search onProgress={() => {}} />);
@@ -151,6 +165,7 @@ describe("Search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe("Deleted 2 4dayweek.io Job Postings.");
+    expect(screen.queryByRole("button", { name: "Delete 4dayweek.io copies" })).toBeNull();
   });
 
   it("starts a search and shows the runs left", async () => {

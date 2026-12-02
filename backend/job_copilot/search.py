@@ -291,14 +291,15 @@ def _save_postings(
             (listed, user_id, entry["id"]),
         )
     else:
-        # A feed lists only its newest postings, so the Source is asked which have closed: about
-        # the last 30 days' postings, oldest first, as those are likeliest to have gone.
+        # A feed lists only its newest postings, so the Source is asked which have closed: oldest
+        # first, as those are likeliest to have gone, and only recent ones if the feed says so.
         held = conn.execute(
             """SELECT external_id FROM job_postings
                WHERE user_id = %s AND watchlist_id = %s AND expired_at IS NULL
-                 AND external_id IS NOT NULL AND posted_on >= current_date - 30
+                 AND external_id IS NOT NULL
+                 AND (%s::int IS NULL OR posted_on >= current_date - %s::int)
                ORDER BY posted_on, created_at""",
-            (user_id, entry["id"]),
+            (user_id, entry["id"], adapter.status_days, adapter.status_days),
         ).fetchall()
         try:
             closed = adapter.closed([row["external_id"] for row in held])

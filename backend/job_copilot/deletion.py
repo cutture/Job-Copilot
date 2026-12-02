@@ -112,15 +112,44 @@ class DeletedCopies(BaseModel):
     kept_for_applications: int
 
 
+class SourceCopies(BaseModel):
+    copies: int
+
+
+# Sources whose terms ask for copies to be deleted if they withdraw access.
+LICENSED_SOURCES = {sources.FOURDAYWEEK.source}
+
+
+def _removed_note(source: str) -> str:
+    return f"Removed: {source}'s licence ended."
+
+
+def _licensed(source: str) -> None:
+    if source not in LICENSED_SOURCES:
+        raise HTTPException(404, "No such Source")
+
+
+@router.get("/api/job-postings/from/{source}")
+def count_source_copies(source: str, user_id: UserId) -> SourceCopies:
+    """How many of a licensed Source's postings still hold its text."""
+    _licensed(source)
+    with connect() as conn:
+        row: Any = conn.execute(
+            """SELECT count(*) AS copies FROM job_postings
+               WHERE user_id = %s AND source = %s AND text <> %s""",
+            (user_id, source, _removed_note(source)),
+        ).fetchone()
+    return SourceCopies(copies=row["copies"])
+
+
 @router.delete("/api/job-postings/from/{source}")
 def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
-    """Delete every copy of a Source's postings, as a Source may ask when it withdraws access.
+    """Delete every copy of a licensed Source's postings, as its terms ask if it withdraws access.
 
     Each posting goes with its Match. A posting with an Application keeps only its title,
-    employer and links, so the Application stays for the person's own tracking.
+    employer, links and ID, so the Application stays for the person's own tracking.
     """
-    if source not in sources.ADAPTERS:
-        raise HTTPException(404, "No such Source")
+    _licensed(source)
     with connect() as conn:
         postings = conn.execute(
             """SELECT p.id, EXISTS (SELECT 1 FROM applications a
@@ -140,9 +169,9 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
                SET text = %s, filter_reason = NULL, salary_note = NULL,
                    expired_at = COALESCE(expired_at, now())
                WHERE user_id = %s AND id = ANY(%s)""",
-            (f"Removed: {source}'s licence ended.", user_id, applied),
+            (_removed_note(source), user_id, applied),
         )
-        # Their IDs aren't kept either, so nothing of the Source's stays.
+        # The deleted postings' IDs aren't kept in deleted_postings either.
         conn.execute(
             "DELETE FROM job_postings WHERE user_id = %s AND id = ANY(%s) AND NOT (id = ANY(%s))",
             (user_id, every, applied),

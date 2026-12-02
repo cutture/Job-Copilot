@@ -24,6 +24,7 @@ function respondWith(listed: unknown[][]) {
     if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
     if (url === "/api/paused-steps") return new Response(JSON.stringify(paused));
     if (url === "/api/check-ins") return new Response("[]");
+    if (url.startsWith("/api/job-postings/from/")) return new Response(JSON.stringify({ copies: 0 }));
     return init?.method === "POST"
       ? new Response("{}", { status: 201 })
       : new Response(JSON.stringify(listed.shift() ?? []));

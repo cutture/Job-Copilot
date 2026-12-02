@@ -153,3 +153,19 @@ def test_roles_past_jobicys_limit_are_named_on_the_entry(
 
     [entry] = client.get("/api/watchlist").json()
     assert entry["failure"].startswith("Jobicy searched 3 of your 6 roles")
+
+
+def test_jobicy_is_still_asked_about_postings_older_than_30_days(
+    client: TestClient, jobicy: FakeJobicy
+) -> None:
+    client.post("/api/watchlist/feeds/jobicy")
+    jobicy.jobs = [feed_job(9001, 3, "Held A While")]
+    search(client)
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute("UPDATE job_postings SET posted_on = current_date - 40")
+
+    jobicy.jobs = []
+    jobicy.closed = {9001}
+    search(client)
+
+    assert listed(client) == {}

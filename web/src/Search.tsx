@@ -38,6 +38,8 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   const [message, setMessage] = useState("");
   const [removing, setRemoving] = useState<WatchlistEntry | null>(null);
   const [alsoDelete, setAlsoDelete] = useState(false);
+  // How many of the licensed Source's postings still hold its text.
+  const [copies, setCopies] = useState(0);
 
   async function refresh() {
     const [nextStatus, entries] = await Promise.all([
@@ -46,6 +48,9 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
     ]);
     setStatus(nextStatus);
     setWatchlist(entries);
+    getJson<{ copies: number }>(`/api/job-postings/from/${encodeURIComponent(LICENSED)}`)
+      .then((found) => setCopies(found.copies))
+      .catch(() => setCopies(0));
     return nextStatus;
   }
 
@@ -102,30 +107,33 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
     await refresh().catch(() => {});
   }
 
-  async function deleteCopies(source: string) {
+  async function deleteCopies(source: string): Promise<boolean> {
     const response = await fetch(`/api/job-postings/from/${encodeURIComponent(source)}`, {
       method: "DELETE",
     }).catch(() => null);
     if (!response?.ok) {
       setMessage(`We couldn't delete ${source}'s Job Postings. Try again.`);
-      return;
+      return false;
     }
     const { deleted, kept_for_applications: kept } = await response.json();
     setMessage(
       `Deleted ${deleted} ${source} Job Postings.` +
         (kept ? ` ${kept} with an Application keep only their title, employer and link.` : ""),
     );
+    setCopies(0);
     onProgress();
+    return true;
   }
 
-  async function removeEmployer(entry: WatchlistEntry, withCopies = false) {
+  async function removeEntry(entry: WatchlistEntry, withCopies = false) {
     setRemoving(null);
+    // Copies go first, so if that fails the entry stays and removing it can be tried again.
+    if (withCopies && !(await deleteCopies(entry.source))) return;
     const response = await fetch(`/api/watchlist/${entry.id}`, { method: "DELETE" }).catch(() => null);
     if (!response?.ok) {
       setMessage(`We couldn't remove ${entry.name}. Try again.`);
       return;
     }
-    if (withCopies) await deleteCopies(entry.source);
     await refresh().catch(() => {});
   }
 
@@ -197,7 +205,7 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
                   if (entry.source === LICENSED) {
                     setAlsoDelete(false);
                     setRemoving(entry);
-                  } else void removeEmployer(entry);
+                  } else void removeEntry(entry);
                 }}
               >
                 ×
@@ -213,11 +221,11 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
             <input type="checkbox" checked={alsoDelete} onChange={(event) => setAlsoDelete(event.target.checked)} />
             Also delete its Job Postings (do this if {removing.name} withdraws its licence)
           </label>{" "}
-          <button onClick={() => removeEmployer(removing, alsoDelete)}>Remove</button>{" "}
+          <button onClick={() => removeEntry(removing, alsoDelete)}>Remove</button>{" "}
           <button onClick={() => setRemoving(null)}>Cancel</button>
         </div>
       )}
-      {status && !watchlist.some((entry) => entry.source === LICENSED) && (
+      {copies > 0 && !watchlist.some((entry) => entry.source === LICENSED) && (
         <p style={{ margin: "4px 0 0", fontSize: 13 }}>
           <ConfirmDelete
             label={`Delete ${LICENSED} copies`}
