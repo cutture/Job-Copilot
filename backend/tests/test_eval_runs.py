@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import eval_runs, evals, worker
 from job_copilot.api import app
-from job_copilot.db import EVAL_USER_ID
+from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import apply, rated_match, run_worker
@@ -19,6 +19,9 @@ from tests.test_deletion import as_other_person
 from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_filter import facts
 from tests.test_my_sections import ready_pack, write_sections
+
+# These tests queue and run search-day Eval Runs themselves.
+pytestmark = pytest.mark.search_day_evals
 
 
 def filter_run(provider: FakeProvider, tmp_path: Path, passes: bool, checked: bool = True) -> int:
@@ -59,7 +62,7 @@ def daily_runs(client: TestClient) -> list[dict[str, Any]]:
 
 
 def queue_todays_run() -> None:
-    worker.schedule_daily_evals(datetime.now(UTC).replace(hour=23))
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
 
 
 def statuses(client: TestClient) -> list[tuple[str, str]]:
@@ -83,18 +86,76 @@ def test_the_set_has_4_filter_8_scoring_11_pack_and_4_injection_cases() -> None:
     assert len({case["id"] for case in LOADED["cases"]}) == 27
 
 
-def test_an_eval_run_is_queued_once_a_day_after_its_hour_as_one_job_per_case(
-    provider: FakeProvider, tmp_path: Path
-) -> None:
-    morning = datetime(2026, 11, 8, worker.EVAL_HOUR_UTC - 1, tzinfo=UTC)
-    later = datetime(2026, 11, 8, worker.EVAL_HOUR_UTC, tzinfo=UTC)
+def age_runs(days: int) -> None:
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        # Earlier runs, finished long ago, as a past day's runs would be.
+        conn.execute(
+            """UPDATE eval_runs SET started_at = started_at - %s * interval '1 day',
+                                   finished_at = COALESCE(finished_at, now())""",
+            (days,),
+        )
 
-    worker.schedule_daily_evals(morning)
-    assert counts() == (0, 0)
-    worker.schedule_daily_evals(later)
-    # As after a restart: the run is already queued, so nothing more is.
-    worker.schedule_daily_evals(later)
+
+def test_a_search_day_queues_one_run_as_one_job_per_case(provider: FakeProvider) -> None:
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    # A second search the same day queues nothing more.
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
     assert counts() == (1, 27)
+
+    age_runs(1)
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    assert counts()[0] == 2
+
+
+def test_on_free_models_a_search_day_run_happens_at_most_once_a_week(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+
+    age_runs(3)
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    assert counts()[0] == 1
+
+    age_runs(5)
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    assert counts()[0] == 2
+
+
+def test_nothing_starts_a_run_on_a_day_the_app_isnt_used(provider: FakeProvider) -> None:
+    # The worker only runs queued work; with none, no Eval Run appears however long it idles.
+    assert worker.run_once() is False
+    assert counts() == (0, 0)
+
+
+def test_search_now_starts_the_days_run_behind_the_search(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from job_copilot import sources
+
+    monkeypatch.setattr(sources, "fetch_json", lambda url: {"name": "Example Labs", "jobs": []})
+    client.post("/api/watchlist", json={"url": "https://job-boards.greenhouse.io/examplelabs"})
+
+    assert client.post("/api/search").status_code == 202
+
+    assert counts() == (1, 27)
+
+
+def test_run_evals_now_starts_a_run_and_waits_while_one_is_running(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    plan = client.get("/api/eval-plan").json()
+    assert (plan["running"], plan["estimate_usd"]) == (False, None)
+    assert plan["next_run"].startswith("With your first Search now")
+    assert float(plan["cap_usd"]) == 3
+
+    started = client.post("/api/eval-runs/now")
+
+    assert (started.status_code, started.json()["running"]) == (202, True)
+    assert counts() == (1, 27)
+    refused = client.post("/api/eval-runs/now")
+    assert refused.status_code == 409
+    assert "already running" in refused.json()["detail"]
 
 
 def test_no_second_run_is_queued_on_a_day_that_already_had_one(
@@ -274,3 +335,16 @@ def test_an_injection_case_labelled_with_a_filter_result_goes_through_filter(
 
     [result] = client.get(f"/api/eval-runs/{run_id}").json()["results"]
     assert (result["status"], result["reason"]) == ("passed", "Matches its labels")
+
+
+def test_a_search_day_run_waits_while_an_earlier_one_is_still_under_way(
+    provider: FakeProvider,
+) -> None:
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        # Yesterday's run, still queued.
+        conn.execute("UPDATE eval_runs SET started_at = started_at - interval '1 day'")
+
+    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+
+    assert counts()[0] == 1

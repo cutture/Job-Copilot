@@ -141,34 +141,62 @@ def record_result(
         )
 
 
-def queue_daily_run(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
-    """Start today's Eval Run as one job per case, unless a run already started today."""
+# On free models only, a search day's run happens at most this often, to spare their limits.
+FREE_RUN_EVERY_DAYS = 7
+
+
+def queue_search_day_runs(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
+    """Queue the Eval Runs a search starts: nothing runs on a day the app isn't used.
+
+    The day's run on the person's models, unless one started today, or this week on free models
+    only; and each Challenger's run, at most once a week.
+    """
+    queue_search_day_run(owner, now, cases_file)
+    queue_challenger_runs(owner, now, cases_file)
+
+
+# Taken by anything that starts a run on the person's models, so two can't start together.
+RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('eval run on the person''s models'))"
+# A run on the person's models that hasn't finished.
+RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL
+             AND finished_at IS NULL"""
+
+
+def _start_run(conn: Any, owner: UUID, cases_file: Path = CASES_FILE) -> None:
+    """Start an Eval Run on the person's models, every case as its own queued job."""
     case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
+    _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+
+
+def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
+    days = 1 if gateway.model_status(owner).paid else FREE_RUN_EVERY_DAYS
     with connect() as conn:
-        # One run a day, even across restarts: the run's row exists from the moment it's queued.
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext('daily eval run'))")
-        started_today = conn.execute(
+        conn.execute(RUN_LOCK)
+        # An earlier run still under way is today's too, so runs never pile up in the queue.
+        if conn.execute(RUNNING, (owner,)).fetchone():
+            return
+        recent = conn.execute(
             # The day starts at midnight UTC, whatever the database's time zone.
             """SELECT 1 FROM eval_runs WHERE user_id = %(owner)s
                AND challenger_model IS NULL
                AND started_at >= date_trunc('day', %(now)s::timestamptz AT TIME ZONE 'UTC')
-                                 AT TIME ZONE 'UTC'""",
-            {"owner": owner, "now": now},
+                                 AT TIME ZONE 'UTC' - (%(days)s - 1) * interval '1 day'""",
+            {"owner": owner, "now": now, "days": days},
         ).fetchone()
-        if started_today:
+        if recent:
             return
-        _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+        _start_run(conn, owner, cases_file)
 
 
 def queue_run_now(owner: UUID, cases_file: Path = CASES_FILE) -> None:
     """Start an Eval Run on the person's models now, as when a step's model changes."""
-    case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
     with connect() as conn:
-        _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+        conn.execute(RUN_LOCK)
+        _start_run(conn, owner, cases_file)
 
 
 def queue_challenger_runs(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
-    """Start each free Challenger's weekly run, on the cases that use its step.
+    """Start each Challenger's weekly run, on the cases that use its step, on a search day.
 
     A Challenger already approved for its step, or one that may not take the step's data yet,
     such as Groq before Zero Data Retention is confirmed, isn't run.
@@ -379,6 +407,61 @@ def run_tracked_scores(conn: Any, owner: UUID, run_id: int) -> list[TrackedScore
         (run_id, owner),
     ).fetchall()
     return _scores_of(results)
+
+
+class EvalPlan(BaseModel):
+    # A run on the person's models is under way, so Run evals now waits for it.
+    running: bool
+    # About what a run costs, from the last few; None before any finished.
+    estimate_usd: Decimal | None
+    # The evals' own monthly cap, which the invented eval person holds, and what's spent towards
+    # it this month.
+    cap_usd: Decimal
+    spent_usd: Decimal
+    # When the next run happens without Run evals now.
+    next_run: str
+
+
+@router.get("/api/eval-plan")
+def get_eval_plan(user_id: UserId) -> EvalPlan:
+    """What the next Eval Run costs and when it happens, for the Run evals now button."""
+    paid = gateway.model_status(user_id).paid
+    with connect() as conn:
+        running = conn.execute(RUNNING, (user_id,)).fetchone() is not None
+        estimate: Any = conn.execute(
+            """SELECT avg(cost_usd) AS usd FROM (
+                   SELECT cost_usd FROM eval_runs
+                   WHERE user_id = %s AND challenger_model IS NULL
+                     AND finished_at IS NOT NULL AND cost_usd IS NOT NULL
+                   ORDER BY started_at DESC LIMIT 3) recent""",
+            (user_id,),
+        ).fetchone()
+        cap, spent = gateway.cap_and_spent(conn, EVAL_USER_ID)
+    next_run = (
+        "With your first Search now on a day without one yet."
+        if paid
+        else "With your first Search now a week after the last run, as free models are in use."
+    )
+    return EvalPlan(
+        running=running,
+        estimate_usd=estimate["usd"],
+        cap_usd=cap,
+        spent_usd=spent,
+        next_run=next_run,
+    )
+
+
+@router.post("/api/eval-runs/now", status_code=202)
+def run_evals_now(user_id: UserId) -> EvalPlan:
+    """Start an Eval Run on the person's models now, unless one is already under way."""
+    with connect() as conn:
+        conn.execute(RUN_LOCK)
+        if conn.execute(RUNNING, (user_id,)).fetchone():
+            raise HTTPException(
+                409, "An Eval Run is already running. Its results show here when it finishes."
+            )
+        _start_run(conn, user_id)
+    return get_eval_plan(user_id)
 
 
 def eval_status(conn: Any, user_id: UUID) -> EvalStatus:

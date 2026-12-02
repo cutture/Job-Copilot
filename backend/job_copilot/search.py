@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from job_copilot import sources
+from job_copilot import eval_runs, sources
 from job_copilot.db import UserId, connect
 from job_copilot.profile import ensure_profile
 
@@ -177,7 +177,14 @@ def search_now(user_id: UserId) -> SearchStatus:
             "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, 'search', %s)",
             (user_id, Jsonb({"search_id": row["id"]})),
         )
-        return _search_status(conn, user_id)
+        status = _search_status(conn, user_id)
+    # A search is the day's use of the app, so it starts that day's Eval Run, behind the search.
+    # The search is already queued, so a failure here never turns its reply into an error.
+    try:
+        eval_runs.queue_search_day_runs(user_id, datetime.now(UTC))
+    except Exception as error:
+        log.warning("Search day Eval Run not queued: %s", type(error).__name__)
+    return status
 
 
 # --- Search job --------------------------------------------------------------------------

@@ -423,3 +423,20 @@ def test_each_person_has_their_own_watchlist(client: TestClient, boards: FakeBoa
         assert client.post("/api/search").status_code == 409
     finally:
         app.dependency_overrides.clear()
+
+
+def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
+    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from job_copilot import eval_runs
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("the cases file is missing")
+
+    monkeypatch.setattr(eval_runs, "queue_search_day_runs", broken)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+
+    response = client.post("/api/search")
+
+    assert response.status_code == 202
+    assert response.json()["searching"] is True

@@ -11,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway
+from job_copilot import eval_runs, gateway, worker
 
 TEST_DB = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://postgres:test@127.0.0.1:55432/job_copilot_test"
@@ -97,6 +97,15 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
 
     monkeypatch.setattr(gateway, "call_provider", call)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def no_search_day_evals(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A search queues the day's Eval Runs for real; only tests marked for it run their cases,
+    so a test that searches and drains the queue doesn't run every case as well."""
+    if request.node.get_closest_marker("search_day_evals") is None:
+        skipped = (lambda *args: None, lambda *args: None)
+        monkeypatch.setitem(worker.HANDLERS, eval_runs.EVAL_CASE_JOB, skipped)
 
 
 @pytest.fixture(autouse=True)

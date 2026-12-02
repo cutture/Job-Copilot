@@ -84,10 +84,61 @@ function KeptClaims() {
   );
 }
 
+type EvalPlan = {
+  running: boolean;
+  // About what a run costs, from the last few; null before any finished.
+  estimate_usd: string | null;
+  cap_usd: string;
+  spent_usd: string;
+  // When the next run happens without Run evals now.
+  next_run: string;
+};
+
+// Nothing runs on its own: a run starts with the first search of a day, or here.
+// `loads` counts the page's loads, so the plan is read again whenever the runs are.
+function RunEvalsNow({ loads, onStarted }: { loads: number; onStarted: () => void }) {
+  const [plan, setPlan] = useState<EvalPlan | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    getJson<EvalPlan>("/api/eval-plan")
+      .then(setPlan)
+      .catch(() => setError("We couldn't load when the next Eval Run happens. Try refreshing the page."));
+  }, [loads]);
+
+  async function start() {
+    setError("");
+    const response = await fetch("/api/eval-runs/now", { method: "POST" }).catch(() => null);
+    if (!response?.ok) {
+      const detail = await response?.json().then((body) => body.detail).catch(() => null);
+      setError(typeof detail === "string" ? detail : "We couldn't start an Eval Run. Try again.");
+      return;
+    }
+    setPlan(await response.json());
+    onStarted();
+  }
+
+  if (!plan) return error ? <p style={{ fontSize: 13 }}>{error}</p> : null;
+  return (
+    <div style={{ fontSize: 13, margin: "8px 0" }}>
+      <b>Next run:</b> {plan.next_run} Nothing runs on a day you don't use the app.{" "}
+      <button disabled={plan.running} onClick={start}>
+        {plan.running ? "A run is under way" : "Run evals now"}
+      </button>{" "}
+      {plan.estimate_usd
+        ? `A run costs about ${dollars(plan.estimate_usd)}`
+        : "The cost isn't known until the first run finishes"}
+      , counted against the evals' own monthly cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)} spent so
+      far).
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function EvalRuns() {
   const [runs, setRuns] = useState<EvalRunSummary[] | null>(null);
   const [run, setRun] = useState<EvalRun | null>(null);
   const [error, setError] = useState("");
+  const [loads, setLoads] = useState(0);
 
   function open(id: number) {
     getJson<EvalRun>(`/api/eval-runs/${id}`)
@@ -95,26 +146,36 @@ export function EvalRuns() {
       .catch(() => setError("We couldn't load this Eval Run. Try again."));
   }
 
-  useEffect(() => {
+  function load() {
+    setLoads((n) => n + 1);
     getJson<EvalRunSummary[]>("/api/eval-runs")
       .then((loaded) => {
         setRuns(loaded);
         if (loaded.length) open(loaded[0].id);
       })
       .catch(() => setError("We couldn't load the Eval Runs. Try refreshing the page."));
-  }, []);
+  }
+
+  useEffect(load, []);
 
   if (error) return <p role="alert">{error}</p>;
   if (!runs) return <p>Loading Eval Runs…</p>;
-  if (!runs.length) return <p>No Eval Runs yet. The worker runs every Eval Case once a day.</p>;
+  if (!runs.length)
+    return (
+      <section>
+        <p>No Eval Runs yet. One runs with your first search on a day, or now.</p>
+        <RunEvalsNow loads={loads} onStarted={load} />
+      </section>
+    );
   return (
     <section>
       <h2>Eval Runs</h2>
+      <RunEvalsNow loads={loads} onStarted={load} />
       <Recommendations />
       <KeptClaims />
       <p style={{ fontSize: 13 }}>
-        Every Eval Case runs once a day on invented data. Results of cases whose labels you haven't checked aren't
-        trusted yet, and don't turn on the warning.
+        Every Eval Case runs on invented data. Results of cases whose labels you haven't checked aren't trusted yet,
+        and don't turn on the warning.
       </p>
       <ul style={{ listStyle: "none", padding: 0 }}>
         {runs.map((summary) => (

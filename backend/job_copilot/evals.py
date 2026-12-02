@@ -1,7 +1,9 @@
 """Eval Runs: invented Eval Cases through the real Filter, rating and Pack steps.
 
-The worker runs every case once a day, after EVAL_HOUR_UTC, each case as its own job behind
-the person's own work. The owner can also run them all at once by hand:
+A search starts the day's run, at most once a day (weekly on free models), and the Eval Runs
+page's Run evals now starts one at any time; each case runs as its own job behind the person's
+own work. Nothing starts one on a day the app isn't used. The owner can also run them all at
+once by hand:
 
     docker compose exec worker python -m job_copilot.evals          # run every case now
     docker compose exec worker python -m job_copilot.evals show     # the latest results
