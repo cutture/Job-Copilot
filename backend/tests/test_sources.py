@@ -368,3 +368,11 @@ def test_recruitee_dates_by_published_at_never_updated_at(
     ]
     second = postings["7002"].text.split("\n")
     assert second[1:4] == ["Location: Remote", "Workplace: Remote", "Type: Part-time, fixed term"]
+
+
+def test_an_older_workable_careers_url_is_credited_to_its_current_page() -> None:
+    board = sources.find_board("https://northwind-labs.workable.com/")
+    assert board is not None
+
+    # northwind-labs.workable.com redirects to this page.
+    assert sources.WORKABLE.credit_url(board) == "https://apply.workable.com/northwind-labs/"
