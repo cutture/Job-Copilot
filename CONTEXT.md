@@ -57,7 +57,7 @@ An item from the resume, public GitHub or a Profile entry that a factual claim c
 _Avoid_: Proof, source, facts
 
 **Confirmed Evidence**:
-Evidence the person has checked: a resume item they confirmed or corrected, or one they wrote themselves. Only Confirmed Evidence can support a Claim or a Requirement Result.
+Evidence the person has checked: a resume or GitHub item they confirmed or corrected, or one they wrote themselves. Only Confirmed Evidence can support a Claim or a Requirement Result.
 _Avoid_: Approved, verified, accepted Evidence
 
 **Self-reported**:
@@ -65,7 +65,7 @@ Evidence that the person wrote themselves as a Profile entry, which counts as Ev
 _Avoid_: Unverified, manual Evidence
 
 **Direct Evidence**:
-Evidence taken from the person's resume, as opposed to Self-reported Evidence. The Evidence panel labels each item one or the other.
+Evidence taken from the person's resume, as opposed to Self-reported Evidence or GitHub items. The Evidence panel labels each item by where it came from: Resume, GitHub or Self-reported.
 _Avoid_: Verified Evidence, resume proof
 
 ### Rating
@@ -99,7 +99,7 @@ Judging a Match again against the current Profile, at the person's request. It i
 _Avoid_: Refresh, re-rank
 
 **Profile changed**:
-A label on a Match whose rating relied on Evidence the person has since deleted. It stays until the Match is rated again.
+A label on an unapplied Match whose rating relied on Evidence the person has since deleted, or that has a missing or partly met Requirement that newly Confirmed Evidence may cover. It stays until the Match is rated again.
 _Avoid_: Stale, outdated
 
 ### Applying
