@@ -74,7 +74,7 @@ def plain_text(markup: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
-class EmployerBoard:
+class EmployerSource:
     """One employer's board, added to the Watchlist by its careers URL and listed whole."""
 
     source: str
@@ -112,7 +112,7 @@ class EmployerBoard:
         return None
 
 
-class Greenhouse(EmployerBoard):
+class Greenhouse(EmployerSource):
     source = "Greenhouse"
     date_field = "first_published"
     # Shown after the employer: "Northwind Labs on Greenhouse job board".
@@ -184,34 +184,72 @@ def _date(value: Any) -> date | None:
 PERIODS = {"yearly": "a year", "monthly": "a month", "weekly": "a week", "hourly": "an hour"}
 
 
-def _pay(low: Any, high: Any, currency: Any, period: str) -> str | None:
-    """A pay range as a line the Filter's minimum-pay check can read."""
+def _pay_line(low: Any, high: Any, currency: Any, period: str) -> str:
+    """A pay range as a line the Filter's minimum-pay check can read, or "" without one."""
     bounds = [
         f"{value:,.0f}" for value in (low, high) if isinstance(value, int | float) and value > 0
     ]
     if not bounds:
-        return None
+        return ""
     pay = "–".join(dict.fromkeys(bounds))
-    currency = strip_controls(str(currency or ""))
-    return " ".join(part for part in ("Salary:", pay, currency, period) if part)
+    return " ".join(part for part in ("Salary:", pay, _one_line(currency), period) if part)
 
 
-def _salary(job: dict[str, Any]) -> str | None:
+def _salary(job: dict[str, Any]) -> str:
     """Jobicy's pay."""
     period = PERIODS.get(str(job.get("salaryPeriod") or ""), "")
-    return _pay(job.get("salaryMin"), job.get("salaryMax"), job.get("salaryCurrency"), period)
+    return _pay_line(job.get("salaryMin"), job.get("salaryMax"), job.get("salaryCurrency"), period)
 
 
-def _text(lines: list[str]) -> str:
-    """A posting's text: its non-empty lines, capped, with no NUL characters."""
-    return "\n".join(line for line in lines if line).replace(chr(0), "")[:MAX_POSTING_LENGTH]
-
-
-def _clean(value: Any) -> str:
+def _one_line(value: Any) -> str:
+    """A short field as one tidy line, with control characters removed."""
     return " ".join(strip_controls(str(value or "")).split())
 
 
-class Ashby(EmployerBoard):
+def _line(label: str, value: str | None) -> str:
+    return f"{label}: {value}" if value else ""
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _employer_posting(
+    *,
+    external_id: str,
+    title: str,
+    places: list[str],
+    workplace: str | None,
+    kind: str | None,
+    salary: str,
+    body: list[str],
+    posted_on: date | None,
+    apply_url: str,
+) -> SourcePosting:
+    """An employer's posting in the shared layout: title, Location, Workplace, Type, Salary, body.
+
+    Every place goes on the Location line, because Filter reads locations from the text.
+    """
+    lines = [
+        title,
+        _line("Location", "; ".join(places)),
+        _line("Workplace", workplace),
+        _line("Type", kind),
+        salary,
+        *body,
+    ]
+    text = "\n".join(line for line in lines if line).replace(chr(0), "")
+    return SourcePosting(
+        external_id=external_id,
+        title=title,
+        location=places[0] if places else "",
+        text=text[:MAX_POSTING_LENGTH],
+        posted_on=posted_on,
+        apply_url=apply_url,
+    )
+
+
+class Ashby(EmployerSource):
     """An employer's board on Ashby, through its public job posting API.
 
     Source test, checked 2026-12-03 against the job posting API docs (updated 23 Oct 2026), the
@@ -242,13 +280,12 @@ class Ashby(EmployerBoard):
 
     def _place(self, name: Any, address: Any) -> str:
         """A location's name, with any city, region or country its address adds in brackets."""
-        name = _clean(name)
-        postal = address.get("postalAddress") if isinstance(address, dict) else None
-        parts = postal if isinstance(postal, dict) else {}
+        name = _one_line(name)
+        parts = _dict(_dict(address).get("postalAddress"))
         extras = [
             part
             for part in dict.fromkeys(
-                _clean(parts.get(key))
+                _one_line(parts.get(key))
                 for key in ("addressLocality", "addressRegion", "addressCountry")
             )
             if part and part.lower() not in name.lower()
@@ -266,32 +303,22 @@ class Ashby(EmployerBoard):
             title = strip_controls(str(job.get("title") or ""))[:MAX_TITLE_LENGTH]
             if not title or not job.get("id") or job.get("isListed") is False:
                 continue
-            location = self._place(job.get("location"), job.get("address"))
-            others = [
-                self._place(other.get("location"), other.get("address"))
-                for other in job.get("secondaryLocations") or []
-                if isinstance(other, dict)
-            ]
-            places = [place for place in dict.fromkeys([location, *others]) if place]
-            pay = job.get("compensation") if isinstance(job.get("compensation"), dict) else {}
-            salary = _clean(pay.get("scrapeableCompensationSalarySummary"))
-            shown = job.get("shouldDisplayCompensationOnJobPostings") is not False
-            text = _text(
-                [
-                    title,
-                    f"Location: {'; '.join(places)}" if places else "",
-                    _line("Workplace", self.WORKPLACES.get(str(job.get("workplaceType")))),
-                    _line("Type", self.TYPES.get(str(job.get("employmentType")))),
-                    f"Salary: {salary}" if salary and shown else "",
-                    plain_text(html.unescape(str(job.get("descriptionHtml") or ""))),
-                ]
+            locations = [job, *filter(None, map(_dict, job.get("secondaryLocations") or []))]
+            places = dict.fromkeys(
+                self._place(x.get("location"), x.get("address")) for x in locations
             )
+            # Pay shows only when the employer chose to show it.
+            shown = job.get("shouldDisplayCompensationOnJobPostings") is True
+            summary = _dict(job.get("compensation")).get("scrapeableCompensationSalarySummary")
             postings.append(
-                SourcePosting(
+                _employer_posting(
                     external_id=str(job["id"]),
                     title=title,
-                    location=location or (places[0] if places else ""),
-                    text=text,
+                    places=[place for place in places if place],
+                    workplace=self.WORKPLACES.get(str(job.get("workplaceType"))),
+                    kind=self.TYPES.get(str(job.get("employmentType"))),
+                    salary=_line("Salary", _one_line(summary) if shown else ""),
+                    body=[plain_text(str(job.get("descriptionHtml") or ""))],
                     posted_on=_date(job.get(self.date_field)),
                     apply_url=str(job.get(self.apply_url_field) or ""),
                 )
@@ -299,7 +326,7 @@ class Ashby(EmployerBoard):
         return postings
 
 
-class Lever(EmployerBoard):
+class Lever(EmployerSource):
     """An employer's board on Lever, through its public Postings API.
 
     Source test, checked 2026-12-03 against the Postings API README and the Terms of Service
@@ -316,7 +343,8 @@ class Lever(EmployerBoard):
     apply_url_field = "hostedUrl"
     HOSTS = {"jobs.lever.co": "api.lever.co", "jobs.eu.lever.co": "api.eu.lever.co"}
     WORKPLACES = {"on-site": "On-site", "remote": "Remote", "hybrid": "Hybrid"}
-    PERIODS = {
+    # Lever's salaryRange.interval values.
+    INTERVALS = {
         "per-year-salary": "a year",
         "per-month-salary": "a month",
         "per-week-salary": "a week",
@@ -344,53 +372,47 @@ class Lever(EmployerBoard):
             title = strip_controls(str(job.get("text") or ""))[:MAX_TITLE_LENGTH]
             if not title or not job.get("id"):
                 continue
-            categories = job.get("categories") or {}
-            places = [_clean(place) for place in categories.get("allLocations") or []]
-            places = [p for p in dict.fromkeys(places) if p] or [_clean(categories.get("location"))]
-            places = [p for p in places if p]
-            pay = job.get("salaryRange") or {}
-            salary = _pay(
-                pay.get("min"),
-                pay.get("max"),
-                pay.get("currency"),
-                self.PERIODS.get(str(pay.get("interval")), ""),
-            )
+            categories = _dict(job.get("categories"))
+            # Every place the posting lists, or its one location when it lists none.
+            places = [
+                place
+                for place in dict.fromkeys(
+                    map(_one_line, categories.get("allLocations") or [categories.get("location")])
+                )
+                if place
+            ]
+            pay = _dict(job.get("salaryRange"))
             sections = [
                 part
-                for item in job.get("lists") or []
-                if isinstance(item, dict)
+                for item in map(_dict, job.get("lists") or [])
                 for part in (
-                    _clean(item.get("text")),
-                    plain_text(f"<ul>{html.unescape(str(item.get('content') or ''))}</ul>"),
+                    _one_line(item.get("text")),
+                    plain_text(f"<ul>{item.get('content') or ''}</ul>"),
                 )
             ]
-            text = _text(
-                [
-                    title,
-                    f"Location: {'; '.join(places)}" if places else "",
-                    _line("Workplace", self.WORKPLACES.get(str(job.get("workplaceType")))),
-                    _line("Type", _clean(categories.get("commitment"))),
-                    salary or "",
-                    plain_text(html.unescape(str(job.get("description") or ""))),
-                    *sections,
-                    plain_text(html.unescape(str(job.get("additional") or ""))),
-                ]
-            )
             postings.append(
-                SourcePosting(
+                _employer_posting(
                     external_id=str(job["id"]),
                     title=title,
-                    location=places[0] if places else "",
-                    text=text,
+                    places=places,
+                    workplace=self.WORKPLACES.get(str(job.get("workplaceType"))),
+                    kind=_one_line(categories.get("commitment")),
+                    salary=_pay_line(
+                        pay.get("min"),
+                        pay.get("max"),
+                        pay.get("currency"),
+                        self.INTERVALS.get(str(pay.get("interval")), ""),
+                    ),
+                    body=[
+                        plain_text(str(job.get("description") or "")),
+                        *sections,
+                        plain_text(str(job.get("additional") or "")),
+                    ],
                     posted_on=self._posted_on(job.get(self.date_field)),
                     apply_url=str(job.get(self.apply_url_field) or ""),
                 )
             )
         return postings
-
-
-def _line(label: str, value: str | None) -> str:
-    return f"{label}: {value}" if value else ""
 
 
 class Jobicy:
@@ -476,13 +498,13 @@ class Jobicy:
             location = " ".join(strip_controls(str(job.get("jobGeo") or "")).split()) or "Anywhere"
             kinds = ", ".join(strip_controls(str(k)) for k in job.get("jobType") or [])
             level = strip_controls(str(job.get("jobLevel") or ""))
-            body = plain_text(html.unescape(str(job.get("jobDescription") or "")))
+            body = plain_text(str(job.get("jobDescription") or ""))
             lines = [
                 title,
                 f"Location: {location}",
                 f"Type: {kinds}" if kinds else "",
                 f"Level: {level}" if level else "",
-                _salary(job) or "",
+                _salary(job),
                 body,
             ]
             text = "\n".join(line for line in lines if line).replace(chr(0), "")

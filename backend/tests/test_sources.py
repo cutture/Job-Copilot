@@ -1,6 +1,7 @@
 """The shared Source adapter contract, run against every adapter with saved responses."""
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -88,9 +89,8 @@ def test_an_adapter_normalises_postings(adapter: sources.Adapter) -> None:
     for posting in postings:
         assert posting.title and posting.location
         assert posting.location in posting.text and posting.title in posting.text
-        assert (
-            "<" not in posting.text and "&amp;" not in posting.text and "&lt;" not in posting.text
-        )
+        # No markup or entities survive, while text that only mentions a tag does.
+        assert not re.search(r"</?(p|li|ul|div|br|strong)\b|&(amp|lt|gt);", posting.text)
         assert posting.apply_url.startswith("https://")
         assert (posting.credit_url or adapter.credit_url(board_of(adapter))).startswith("https://")
 
@@ -123,6 +123,7 @@ def test_jobicy_dates_postings_by_pubdate_keeps_apply_on_jobicy_and_credits_it(
         "Level: Senior",
         "Salary: 90,000–125,000 EUR a year",
     ]
+    assert "\nUse <template> tags well.\n" in first.text
     assert sources.JOBICY.poll_interval.total_seconds() >= 3600
 
 
@@ -224,7 +225,7 @@ def test_ashby_and_lever_careers_urls_are_recognised(
     assert (board.source, board.token, board.api_host) == (source, token, api_host)
 
 
-def test_a_boards_name_comes_tidied_from_its_careers_url() -> None:
+def test_an_employers_name_comes_tidied_from_its_careers_url() -> None:
     def name(token: str) -> str:
         return sources.LEVER.employer_name(sources.Board("Lever", "api.lever.co", token))
 
@@ -242,7 +243,6 @@ def test_the_ashby_posting_date_is_published_at_never_updated_at_and_unlisted_jo
 
     postings = {p.external_id: p for p in sources.ASHBY.postings(board)}
 
-    assert sources.ASHBY.date_field == "publishedAt"
     # ...5002 has only updatedAt, and ...5003 isn't listed.
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Ashby"]
     first = postings[f"{ASHBY_ID}1"]
@@ -255,6 +255,7 @@ def test_the_ashby_posting_date_is_published_at_never_updated_at_and_unlisted_jo
         "Type: Full-time",
         "Salary: £90K - £120K",
     ]
+    assert "\nUse <template> tags well." in first.text
     # Pay the employer chose not to show stays out.
     assert "Salary" not in postings[f"{ASHBY_ID}2"].text
 
@@ -268,7 +269,6 @@ def test_the_lever_posting_date_is_created_at_never_updated_at(
 
     postings = {p.external_id: p for p in sources.LEVER.postings(board)}
 
-    assert sources.LEVER.date_field == "createdAt"
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Lever"]
     first = postings[f"{LEVER_ID}1"]
     assert first.apply_url == f"https://jobs.lever.co/northwind-labs/{LEVER_ID}1"
@@ -282,7 +282,7 @@ def test_the_lever_posting_date_is_created_at_never_updated_at(
         "What you'll do",
         "Ship evaluation suites",
         "Own training pipelines",
-        "Visa sponsorship is available.",
+        "Visa sponsorship is available. Use <template> tags well.",
     ]
     # Without allLocations, the posting's one location is used.
     assert postings[f"{LEVER_ID}2"].text.split("\n")[1] == "Location: Remote"

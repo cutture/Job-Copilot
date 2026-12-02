@@ -17,7 +17,7 @@
     "lists": [
       {"text": "What you'll do", "content": "<li>Ship evaluation suites</li><li>Own training pipelines</li>"}
     ],
-    "additional": "<div>Visa sponsorship is available.</div>",
+    "additional": "<div>Visa sponsorship is available. Use &lt;template&gt; tags well.</div>",
     "additionalPlain": "Visa sponsorship is available.",
     "salaryRange": {"min": 120000, "max": 160000, "currency": "EUR", "interval": "per-year-salary"},
     "hostedUrl": "https://jobs.lever.co/northwind-labs/00000000-0000-4000-8000-000000006001",

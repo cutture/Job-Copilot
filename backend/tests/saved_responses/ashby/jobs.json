@@ -21,7 +21,7 @@
       "address": {"postalAddress": {"addressLocality": "London", "addressRegion": "England", "addressCountry": "United Kingdom"}},
       "jobUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005001",
       "applyUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005001/application",
-      "descriptionHtml": "<p>Build retrieval systems &amp; evals for our customers.</p><ul><li>Python</li><li>LLM evaluation</li></ul>",
+      "descriptionHtml": "<p>Build retrieval systems &amp; evals for our customers.</p><p>Use &lt;template&gt; tags well.</p><ul><li>Python</li><li>LLM evaluation</li></ul>",
       "descriptionPlain": "Build retrieval systems & evals for our customers.",
       "shouldDisplayCompensationOnJobPostings": true,
       "compensation": {

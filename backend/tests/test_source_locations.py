@@ -1,7 +1,6 @@
-"""Location filter tests for Ashby and Lever: every place a board lists reaches Filter, so a
-posting whose second location is a preferred place isn't set aside."""
+"""Location filter tests for Ashby and Lever: every place an employer lists reaches Filter, so
+a posting whose second location is a preferred place isn't set aside."""
 
-import copy
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -20,16 +19,15 @@ from tests.test_sources import CAREERS_URLS, SAVED
 NOW = datetime.now(UTC)
 
 
-def fresh_board(source: str) -> Any:
-    """The saved board with every posting published today, so the Search Window keeps them."""
-    jobs = json.loads((SAVED / source.lower() / "jobs.json").read_text(encoding="utf-8"))
-    jobs = copy.deepcopy(jobs)
-    for job in jobs["jobs"] if isinstance(jobs, dict) else jobs:
-        if source == "Ashby":
-            job["publishedAt"] = NOW.isoformat()
-        else:
-            job["createdAt"] = int(NOW.timestamp() * 1000)
-    return jobs
+def fresh_listing(source: str) -> Any:
+    """The saved listing with every posting published today, so the Search Window keeps them."""
+    listing = json.loads((SAVED / source.lower() / "jobs.json").read_text(encoding="utf-8"))
+    field = sources.ADAPTERS[source].date_field
+    for job in listing["jobs"] if isinstance(listing, dict) else listing:
+        # Each date in the format its Source uses: Lever's are milliseconds, Ashby's ISO text.
+        stamp = int(NOW.timestamp() * 1000) if source == "Lever" else NOW.isoformat()
+        job[field] = stamp
+    return listing
 
 
 @pytest.mark.parametrize(
@@ -47,7 +45,7 @@ def test_a_posting_whose_second_location_is_preferred_passes_filter(
     title: str,
     first_place: str,
 ) -> None:
-    monkeypatch.setattr(sources, "fetch_json", lambda url: fresh_board(source))
+    monkeypatch.setattr(sources, "fetch_json", lambda url: fresh_listing(source))
     monkeypatch.setattr(sources.ADAPTERS[source], "poll_interval", timedelta(seconds=0))
     prefer(client, location_arrangements=["hybrid", "on_site"], location_places=["San Francisco"])
     added = client.post("/api/watchlist", json={"url": CAREERS_URLS[source]})
