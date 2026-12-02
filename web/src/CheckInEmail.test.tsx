@@ -10,10 +10,11 @@ const off = {
   port: null,
   username: null,
   password_saved: false,
+  password_readable: false,
   offer_answered: false,
   last_sent_at: null,
 };
-const saved = { ...off, enabled: true, address: "person@example.com", host: "smtp.example.com", port: 587, username: "person@example.com", password_saved: true, offer_answered: true };
+const saved = { ...off, enabled: true, address: "person@example.com", host: "smtp.example.com", port: 587, username: "person@example.com", password_saved: true, password_readable: true, offer_answered: true };
 
 function serve(routes: Record<string, () => Response>) {
   const calls: string[] = [];
@@ -45,7 +46,8 @@ describe("CheckInEmailSettings", () => {
     fireEvent.change(screen.getByLabelText("SMTP host"), { target: { value: "smtp.example.com" } });
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "person@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "invented" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save and turn on" }));
+    fireEvent.click(screen.getByLabelText("Send Check-in emails"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("On")).toBeTruthy();
     expect(calls).toContain(
@@ -53,6 +55,13 @@ describe("CheckInEmailSettings", () => {
     );
     // The saved password is never shown back.
     expect((screen.getByLabelText(/^Password/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("asks for the password again when the key changed", async () => {
+    serve({ "GET /api/check-in-email": json({ ...saved, password_readable: false }) });
+    render(<CheckInEmailSettings />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Type it again and save");
   });
 
   it("says what to do without the encryption key", async () => {
@@ -83,11 +92,12 @@ describe("CheckInEmailOffer", () => {
     render(<CheckInEmailOffer onSetUp={onSetUp} />);
 
     expect((await screen.findByRole("region", { name: "Check-in email offer" })).textContent).toContain(
-      "names no employers or jobs",
+      "names no employers or Job Postings",
     );
     fireEvent.click(screen.getByRole("button", { name: "Set up email" }));
 
     await vi.waitFor(() => expect(onSetUp).toHaveBeenCalled());
+    expect(window.location.hash).toBe("#check-in-email");
     expect(calls).toContain("POST /api/check-in-email/offer-answered");
     expect(screen.queryByRole("region", { name: "Check-in email offer" })).toBeNull();
   });

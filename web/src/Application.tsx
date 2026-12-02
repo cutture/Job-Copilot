@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
@@ -636,6 +636,8 @@ type FinishProps = {
   onDownload: (path: string) => void;
   // Why the last download was refused, shown beside the buttons.
   downloadError: string;
+  // The Check-in email offer, under the Submitted line once it's just been marked.
+  offer?: ReactNode;
 };
 
 // The cover letter as plain text for pasting into a form: its paragraphs, signed with the name.
@@ -644,7 +646,7 @@ export function letterText(letter: NonNullable<Pack["cover_letter"]>, name: stri
   return [...paragraphs, ...(name ? [name] : [])].join("\n\n");
 }
 
-function Finish({ application, pair, onReview, onSubmitted, onOutcome, onDownload, downloadError }: FinishProps) {
+function Finish({ application, pair, onReview, onSubmitted, onOutcome, onDownload, downloadError, offer }: FinishProps) {
   const { reviewed, submitted_at } = application;
   // What was copied, so "copied" shows only while that's still the letter shown and reviewed.
   const [copied, setCopied] = useState<{ text: string; failed: boolean } | null>(null);
@@ -713,6 +715,7 @@ function Finish({ application, pair, onReview, onSubmitted, onOutcome, onDownloa
           {submitted_at ? `✓ Submitted ${new Date(submitted_at).toLocaleString()}` : "I submitted it on their site"}
         </button>
       </div>
+      {offer}
       {submitted_at && (
         <OutcomeButtons outcome={application.outcome} onOutcome={onOutcome} />
       )}
@@ -805,6 +808,7 @@ export function Application({
   const review = (reviewed: boolean) =>
     update("review", "PUT", "We couldn't save your review. Try again.", { reviewed });
   const [justSubmitted, setJustSubmitted] = useState(false);
+  const offer = justSubmitted && <CheckInEmailOffer onSetUp={onOpenSettings} />;
   const submitted = async () => {
     if (await update("submitted", "POST", "We couldn't mark it as Submitted. Try again.")) setJustSubmitted(true);
   };
@@ -864,13 +868,13 @@ export function Application({
         </h2>
       )}
       {error && <p role="alert">{error}</p>}
-      {justSubmitted && <CheckInEmailOffer onSetUp={onOpenSettings} />}
       {application && !pack && application.submitted_at && (
         <div style={card}>
           <p style={{ marginTop: 0 }}>
             Submitted with your own resume on {new Date(application.submitted_at).toLocaleString()}, with no
             Application Pack.
           </p>
+          {offer}
           <OutcomeButtons outcome={application.outcome} onOutcome={report} />
         </div>
       )}
@@ -961,6 +965,7 @@ export function Application({
               onOutcome={report}
               onDownload={downloadFile}
               downloadError={downloadError}
+              offer={offer}
             />
           )}
         </>

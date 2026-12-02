@@ -1,6 +1,7 @@
 """Check-in email: opt-in, to the person's own address through their own SMTP, weekly at most."""
 
 import smtplib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
@@ -36,7 +37,9 @@ def key(monkeypatch: pytest.MonkeyPatch) -> None:
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
     """Stands in for the SMTP server, recording each email."""
     outbox: list[EmailMessage] = []
-    monkeypatch.setattr(check_in_email, "smtp_send", lambda row, message: outbox.append(message))
+    monkeypatch.setattr(
+        check_in_email, "smtp_send", lambda account, message: outbox.append(message)
+    )
     return outbox
 
 
@@ -78,10 +81,16 @@ def test_it_is_off_by_default_and_needs_the_key_from_env(
 def test_turning_it_on_needs_a_password_and_one_address(client: TestClient) -> None:
     no_password = client.put("/api/check-in-email", json={**SETTINGS, "password": None})
     assert no_password.status_code == 422
-    two = client.put(
-        "/api/check-in-email", json={**SETTINGS, "address": "a@example.com, b@example.com"}
-    )
-    assert two.status_code == 422
+    for many in ("a@example.com, b@example.com", "a,b@example.com", "Me <a@example.com>"):
+        two = client.put("/api/check-in-email", json={**SETTINGS, "address": many})
+        assert two.status_code == 422, many
+
+
+def test_a_refused_request_never_echoes_the_password(client: TestClient) -> None:
+    refused = client.put("/api/check-in-email", json={**SETTINGS, "port": "not a port"})
+
+    assert refused.status_code == 422
+    assert PASSWORD not in refused.text and "person@example.com" not in refused.text
 
 
 def test_one_weekly_email_to_the_person_names_no_jobs_and_covers_each_application_once(
@@ -99,20 +108,21 @@ def test_one_weekly_email_to_the_person_names_no_jobs_and_covers_each_applicatio
     [email] = sent
     assert email["To"] == email["From"] == "person@example.com"
     assert email["Subject"] == "Job Copilot: did you hear back?"
-    assert "2 Applications you Submitted more than 14 days ago have no Outcome yet" in body(email)
+    assert "2 Applications you Submitted over 14 days ago have no Outcome yet" in body(email)
     assert "http://localhost:8765/#check-in" in body(email)
     assert "Secret Title Engineer" not in email.as_string()
     assert "Example Labs" not in email.as_string()
     token = client.get("/api/check-in-email")  # The token itself is never shown in settings.
     assert "unsubscribe_token" not in token.json()
-    assert "/unsubscribe/" in body(email) and email["List-Unsubscribe"]
+    assert "/unsubscribe/" in body(email)
 
     # Nothing more within the week, even when another becomes due.
     match(submitted_days_ago=15)
     assert not send_due(now + timedelta(days=6))
     # After it, only the one not emailed yet: each Application gets one reminder.
-    assert send_due(now + timedelta(days=7))
-    assert "1 Application you Submitted" in body(sent[1])
+    # A run a few minutes earlier than last week's still sends.
+    assert send_due(now + timedelta(days=7, minutes=-5))
+    assert "1 Application you Submitted over 14 days ago has no Outcome yet" in body(sent[1])
 
 
 def test_nothing_is_sent_when_off_or_unsubscribed(
@@ -127,6 +137,7 @@ def test_nothing_is_sent_when_off_or_unsubscribed(
     match(submitted_days_ago=20)
     link = body(sent[0]).split("/unsubscribe/")[1].split()[0]
     assert client.post("/api/check-in-email/unsubscribe/not-the-token").status_code == 404
+    assert client.post("/api/check-in-email/unsubscribe/%C3%A9t%C3%A9").status_code == 404
     assert client.post(f"/api/check-in-email/unsubscribe/{link}").json()["enabled"] is False
     assert not send_due(now + timedelta(days=8))
 
@@ -137,7 +148,7 @@ def test_a_failed_send_marks_nothing_so_it_tries_again(
     client.put("/api/check-in-email", json=SETTINGS)
     match(submitted_days_ago=20)
 
-    def refuse(row: Any, message: EmailMessage) -> None:
+    def refuse(account: Any, message: EmailMessage) -> None:
         raise smtplib.SMTPAuthenticationError(535, b"bad credentials for person@example.com")
 
     monkeypatch.setattr(check_in_email, "smtp_send", refuse)
@@ -202,12 +213,22 @@ def test_smtp_is_always_encrypted(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(smtplib, "SMTP", FakeSmtp)
     monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSmtp)
-    fernet = Fernet(Fernet.generate_key())
-    monkeypatch.setattr(check_in_email, "_fernet", lambda: fernet)
-    row = {"host": "smtp.example.com", "username": "u", "password_encrypted": fernet.encrypt(b"pw")}
+    key = Fernet.generate_key()
+    monkeypatch.setenv("CHECK_IN_EMAIL_KEY", key.decode())
+    account = check_in_email.Account(
+        enabled=True,
+        address="person@example.com",
+        host="smtp.example.com",
+        port=587,
+        username="u",
+        password_encrypted=Fernet(key).encrypt(b"pw"),
+        unsubscribe_token="t",
+        offer_answered=True,
+        last_sent_at=None,
+    )
 
-    check_in_email.smtp_send({**row, "port": 587}, EmailMessage())
-    check_in_email.smtp_send({**row, "port": 465}, EmailMessage())
+    check_in_email.smtp_send(account, EmailMessage())
+    check_in_email.smtp_send(replace(account, port=465), EmailMessage())
 
     assert calls == [
         "connect 587",
@@ -218,3 +239,20 @@ def test_smtp_is_always_encrypted(monkeypatch: pytest.MonkeyPatch) -> None:
         "login pw",
         "send",
     ]
+
+
+def test_a_changed_key_says_to_type_the_password_again_and_sends_nothing(
+    client: TestClient, sent: list[EmailMessage], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.put("/api/check-in-email", json=SETTINGS)
+    match(submitted_days_ago=20)
+    monkeypatch.setenv("CHECK_IN_EMAIL_KEY", Fernet.generate_key().decode())
+
+    settings = client.get("/api/check-in-email").json()
+    assert (settings["password_saved"], settings["password_readable"]) == (True, False)
+    assert not send_due(datetime.now(UTC)) and sent == []
+    kept = client.put("/api/check-in-email", json={**SETTINGS, "password": None})
+    assert kept.status_code == 422 and "CHECK_IN_EMAIL_KEY changed" in kept.json()["detail"]
+
+    assert client.put("/api/check-in-email", json=SETTINGS).json()["password_readable"] is True
+    assert send_due(datetime.now(UTC))

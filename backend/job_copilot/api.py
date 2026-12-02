@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -47,6 +48,16 @@ app.include_router(check_in_email.router)
 app.include_router(challengers.router)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.exception_handler(RequestValidationError)
+async def refuse_without_echo(request: Request, error: RequestValidationError) -> JSONResponse:
+    """Say which field was refused and why, never what was sent: it may be a password or a
+    resume."""
+    return JSONResponse(
+        {"detail": [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in error.errors()]},
+        status_code=422,
+    )
 
 
 @app.middleware("http")

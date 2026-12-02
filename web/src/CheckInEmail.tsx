@@ -9,9 +9,14 @@ type EmailSettings = {
   username: string | null;
   // The password itself never comes back from the server.
   password_saved: boolean;
+  // False when the saved password can't be decrypted, as after CHECK_IN_EMAIL_KEY changes.
+  password_readable: boolean;
   offer_answered: boolean;
   last_sent_at: string | null;
 };
+
+const loadSettings = (): Promise<EmailSettings> =>
+  fetch("/api/check-in-email").then((response) => (response.ok ? response.json() : Promise.reject()));
 
 const card = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0" };
 
@@ -27,7 +32,7 @@ async function detail(response: Response | null, fallback: string): Promise<stri
 // Settings: opt-in Check-in emails through the person's own SMTP account.
 export function CheckInEmailSettings() {
   const [settings, setSettings] = useState<EmailSettings | null>(null);
-  const [form, setForm] = useState({ address: "", host: "", port: "587", username: "", password: "" });
+  const [form, setForm] = useState({ enabled: false, address: "", host: "", port: "587", username: "", password: "" });
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,6 +40,7 @@ export function CheckInEmailSettings() {
   function show(found: EmailSettings) {
     setSettings(found);
     setForm({
+      enabled: found.enabled,
       address: found.address ?? "",
       host: found.host ?? "",
       port: String(found.port ?? 587),
@@ -44,9 +50,13 @@ export function CheckInEmailSettings() {
   }
 
   useEffect(() => {
-    fetch("/api/check-in-email")
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then(show)
+    loadSettings()
+      .then((found) => {
+        show(found);
+        // "Set up email" on the offer opens Settings at this section.
+        if (window.location.hash === "#check-in-email")
+          requestAnimationFrame(() => document.getElementById("check-in-email")?.scrollIntoView?.());
+      })
       .catch(() => setError("We couldn't load your Check-in email settings. Try refreshing the page."));
   }, []);
 
@@ -67,9 +77,9 @@ export function CheckInEmailSettings() {
     return true;
   }
 
-  const save = (enabled: boolean) =>
+  const save = () =>
     send("/api/check-in-email", "PUT", "We couldn't save your email settings. Try again.", {
-      enabled,
+      enabled: form.enabled,
       address: form.address,
       host: form.host,
       port: Number(form.port),
@@ -78,7 +88,7 @@ export function CheckInEmailSettings() {
     });
 
   if (!settings) return error ? <p role="alert">{error}</p> : null;
-  const field = (name: keyof typeof form, label: string, type = "text") => (
+  const field = (name: Exclude<keyof typeof form, "enabled">, label: string, type = "text") => (
     <label style={{ display: "block", marginTop: 4 }}>
       {label}{" "}
       <input
@@ -97,7 +107,7 @@ export function CheckInEmailSettings() {
       </h3>
       <p style={{ fontSize: 13 }}>
         A weekly reminder at most, when Applications you Submitted over 14 days ago have no Outcome. It goes only to
-        your own address, through your own email account, and names no employers or jobs. Job Copilot never reads
+        your own address, through your own email account, and names no employers or Job Postings. Job Copilot never reads
         your mailbox. Without it, the Check-in on Job Postings still works.
       </p>
       {!settings.key_configured ? (
@@ -111,6 +121,20 @@ export function CheckInEmailSettings() {
             <b>{settings.enabled ? "On" : "Off"}</b>
             {settings.last_sent_at && ` · last sent ${new Date(settings.last_sent_at).toLocaleDateString()}`}
           </p>
+          <label style={{ display: "block" }}>
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
+            />{" "}
+            Send Check-in emails
+          </label>
+          {settings.password_saved && !settings.password_readable && (
+            <p role="alert">
+              Your saved email password can't be read, probably because CHECK_IN_EMAIL_KEY changed. Type it again and
+              save. Nothing is sent until you do.
+            </p>
+          )}
           {field("address", "Your email address")}
           {field("host", "SMTP host")}
           {field("port", "Port (587 for STARTTLS, 465 for SSL)", "number")}
@@ -124,11 +148,8 @@ export function CheckInEmailSettings() {
             Gmail and Outlook need an app password, not your usual one. It's stored encrypted, and only ever sent to
             your SMTP host over an encrypted connection.
           </p>
-          <button disabled={busy} onClick={() => save(settings.enabled)}>
+          <button disabled={busy} onClick={save}>
             Save
-          </button>{" "}
-          <button disabled={busy} onClick={() => save(!settings.enabled)}>
-            {settings.enabled ? "Turn off" : "Save and turn on"}
           </button>{" "}
           <button
             disabled={busy || !settings.password_saved}
@@ -161,23 +182,25 @@ export function CheckInEmailSettings() {
 export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
-    fetch("/api/check-in-email")
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then((found: EmailSettings) => setShow(!found.offer_answered && !found.enabled))
+    loadSettings()
+      .then((found) => setShow(!found.offer_answered && !found.enabled))
       .catch(() => {});
   }, []);
 
   async function answer(setUp: boolean) {
     setShow(false);
     await fetch("/api/check-in-email/offer-answered", { method: "POST" }).catch(() => null);
-    if (setUp) onSetUp?.();
+    if (setUp) {
+      window.location.hash = "check-in-email";
+      onSetUp?.();
+    }
   }
 
   if (!show) return null;
   return (
     <section aria-label="Check-in email offer" style={{ ...card, background: "#e3edff" }}>
       Want a Check-in email after 14 days? It goes only to you, through your own email account, and names no
-      employers or jobs. <button onClick={() => answer(true)}>Set up email</button>{" "}
+      employers or Job Postings. <button onClick={() => answer(true)}>Set up email</button>{" "}
       <button onClick={() => answer(false)}>No thanks</button>
     </section>
   );
