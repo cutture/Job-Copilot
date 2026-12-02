@@ -34,6 +34,7 @@ USER_TABLES = {
     "step_models": "Approved models",
     "dismissed_recommendations": "Dismissed model recommendations",
     "step_pauses": "Paused model steps",
+    "check_in_email": "Check-in email settings",
     "evidence": "Evidence items",
     "profiles": "Profile",
 }

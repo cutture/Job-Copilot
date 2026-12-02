@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
 import { ACCENTS, KINDS as REQUIREMENT_KINDS, OUTCOMES, PHOTO_STYLE, RESULTS, dollars, splitDates } from "./labels";
@@ -803,7 +804,10 @@ export function Application({
   const retry = () => update("retry", "POST", "We couldn't retry. Try again in a moment.");
   const review = (reviewed: boolean) =>
     update("review", "PUT", "We couldn't save your review. Try again.", { reviewed });
-  const submitted = () => update("submitted", "POST", "We couldn't mark it as Submitted. Try again.");
+  const [justSubmitted, setJustSubmitted] = useState(false);
+  const submitted = async () => {
+    if (await update("submitted", "POST", "We couldn't mark it as Submitted. Try again.")) setJustSubmitted(true);
+  };
   const report = (outcome: Outcome) =>
     update("outcome", "PUT", "We couldn't save the Outcome. Try again.", { outcome });
   const deletePack = () => update("pack", "DELETE", "We couldn't delete the Pack. Try again.");
@@ -860,6 +864,7 @@ export function Application({
         </h2>
       )}
       {error && <p role="alert">{error}</p>}
+      {justSubmitted && <CheckInEmailOffer onSetUp={onOpenSettings} />}
       {application && !pack && application.submitted_at && (
         <div style={card}>
           <p style={{ marginTop: 0 }}>

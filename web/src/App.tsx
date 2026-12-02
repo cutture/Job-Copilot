@@ -11,6 +11,7 @@ import type { Match, PostingOrigin, RatedPosting, RatingState } from "./Matches"
 import { Profile } from "./Profile";
 import { Search } from "./Search";
 import { ModelSettings } from "./ModelSettings";
+import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
 import { Spending, SpendingBanner } from "./Spending";
 
@@ -293,6 +294,7 @@ export function App() {
           <Spending />
           <ModelSettings />
           <StepModels />
+          <CheckInEmailSettings />
         </>
       )}
       {view === "profile" && (

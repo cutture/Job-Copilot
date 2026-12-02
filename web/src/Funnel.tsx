@@ -139,6 +139,11 @@ export function CheckIns() {
       .catch(() => setLoadFailed(true));
   }
   useEffect(load, []);
+  // A Check-in email's link opens the app at #check-in.
+  useEffect(() => {
+    if (checkIns.length && window.location.hash === "#check-in")
+      document.getElementById("check-in")?.scrollIntoView?.();
+  }, [checkIns.length]);
 
   async function report(checkIn: CheckIn, outcome: Outcome) {
     setError("");
@@ -163,6 +168,7 @@ export function CheckIns() {
   if (!checkIns.length) return null;
   return (
     <section
+      id="check-in"
       aria-label="Check-in"
       style={{ border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0", background: "#e3edff" }}
     >

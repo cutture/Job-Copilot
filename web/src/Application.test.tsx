@@ -360,6 +360,7 @@ describe("Application", () => {
         ...application("waiting", { submitted_at: "2026-11-16T10:00:00Z" }),
         pack: null,
       }),
+      "GET /api/check-in-email": () => ({ offer_answered: false, enabled: false }),
     });
     const openSettings = vi.fn();
     render(<Application id="a" onBack={() => {}} onOpenSettings={openSettings} />);
@@ -374,6 +375,8 @@ describe("Application", () => {
     fireEvent.click(within(card).getByRole("button", { name: "I submitted it on their site" }));
     expect(await screen.findByText(/Submitted with your own resume/)).toBeTruthy();
     expect(calls).toContain("POST /api/applications/a/submitted");
+    // Marking it Submitted offers the Check-in email, which is off until set up.
+    expect(await screen.findByRole("region", { name: "Check-in email offer" })).toBeTruthy();
   });
 
   it("keeps downloads and Submitted locked until the review is ticked", async () => {

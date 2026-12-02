@@ -44,6 +44,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CHECK_IN_EMAIL_KEY: ${CHECK_IN_EMAIL_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -63,10 +64,13 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_KEY: ${CLOUDFLARE_API_KEY:-}
+      CHECK_IN_EMAIL_KEY: ${CHECK_IN_EMAIL_KEY:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_HOST: ${LANGFUSE_HOST:-}
       RATINGS_PER_RUN: ${RATINGS_PER_RUN:-50}
+      # Check-in emails link back to the app on this port.
+      WEB_PORT: ${WEB_PORT:-8765}
     depends_on:
       api:
         condition: service_healthy

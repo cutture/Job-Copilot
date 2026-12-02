@@ -8,6 +8,7 @@ from uuid import UUID
 
 from job_copilot import (
     applications,
+    check_in_email,
     eval_runs,
     filter,
     gateway,
@@ -158,6 +159,10 @@ def daily_clean_up(now: datetime) -> None:
         retention.send_trace_deletions()
     except Exception as error:  # Clean-up never stops the worker; it tries again tomorrow.
         log.warning("Retention clean-up failed: %s", type(error).__name__)
+    try:
+        check_in_email.send_due(current_user_id(), now)
+    except Exception as error:  # A failed email never stops the worker; it tries again tomorrow.
+        log.warning("Check-in email failed: %s", type(error).__name__)
 
 
 def finish_interrupted_evals() -> None:
