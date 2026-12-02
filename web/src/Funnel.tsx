@@ -1,0 +1,166 @@
+import { useEffect, useState } from "react";
+import type { CSSProperties } from "react";
+import { OUTCOMES } from "./labels";
+import type { Outcome } from "./labels";
+
+type Stages = {
+  matches: number;
+  applied: number;
+  submitted: number;
+  // Submitted with an Outcome, and still waiting for one.
+  reported: number;
+  waiting: number;
+  // An Offer counts as an Interview too.
+  interviews: number;
+  offers: number;
+};
+type BandRow = { band: string; reported: number; interviews: number; waiting: number; judged: boolean };
+type FunnelData = { sources: (Stages & { source: string })[]; total: Stages; bands: BandRow[] };
+type CheckIn = { application_id: string; title: string; employer: string | null; submitted_at: string };
+
+const cell: CSSProperties = { padding: "4px 10px", textAlign: "right", borderBottom: "1px solid #e4e7eb" };
+const head: CSSProperties = { ...cell, fontWeight: 600 };
+
+// A rate between two stages; nothing to show until the earlier stage has any.
+function rate(part: number, whole: number): string {
+  return whole ? `${Math.round((100 * part) / whole)}%` : "–";
+}
+
+function StageRow({ label, stages }: { label: string; stages: Stages }) {
+  return (
+    <tr>
+      <th style={{ ...head, textAlign: "left" }}>{label}</th>
+      <td style={cell}>{stages.matches}</td>
+      <td style={cell}>
+        {stages.applied} <small>({rate(stages.applied, stages.matches)})</small>
+      </td>
+      <td style={cell}>
+        {stages.submitted} <small>({rate(stages.submitted, stages.applied)})</small>
+      </td>
+      <td style={cell}>
+        {stages.interviews} <small>({rate(stages.interviews, stages.reported)} of {stages.reported} reported)</small>
+      </td>
+      <td style={cell}>
+        {stages.offers} <small>({rate(stages.offers, stages.interviews)})</small>
+      </td>
+      <td style={cell}>{stages.waiting}</td>
+    </tr>
+  );
+}
+
+// How the search is working: each stage counted from the person's own records, split by Source.
+export function Funnel() {
+  const [funnel, setFunnel] = useState<FunnelData | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch("/api/funnel")
+      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
+      .then(setFunnel)
+      .catch(() => setError("We couldn't load the Funnel. Try refreshing the page."));
+  }, []);
+
+  if (error) return <p role="alert">{error}</p>;
+  if (!funnel) return <p>Loading the Funnel…</p>;
+  return (
+    <section>
+      <h2>Funnel</h2>
+      <p style={{ fontSize: 13 }}>
+        Counted from your own records. Outcomes are what you report. A Submitted Application still waiting for an
+        Outcome is counted apart, never as a miss, so Interviews are out of Outcomes reported.
+      </p>
+      <table aria-label="Funnel" style={{ borderCollapse: "collapse" }}>
+        <thead>
+          <tr>
+            <th style={{ ...head, textAlign: "left" }}>Source</th>
+            <th style={head}>Matches</th>
+            <th style={head}>Apply clicks</th>
+            <th style={head}>Submitted</th>
+            <th style={head}>Interviews</th>
+            <th style={head}>Offers</th>
+            <th style={head}>Waiting for an Outcome</th>
+          </tr>
+        </thead>
+        <tbody>
+          {funnel.sources.map((row) => (
+            <StageRow key={row.source} label={row.source} stages={row} />
+          ))}
+          <StageRow label="All Sources" stages={funnel.total} />
+        </tbody>
+      </table>
+      <h3>Interviews by Band</h3>
+      <p style={{ fontSize: 13 }}>
+        The Band each Application had when you applied, against the Outcomes you've reported. A Band is an estimate of
+        how well your Evidence covers a posting, not a prediction, so it's never shown as a percentage.
+      </p>
+      <table aria-label="Interviews by Band" style={{ borderCollapse: "collapse" }}>
+        <thead>
+          <tr>
+            <th style={{ ...head, textAlign: "left" }}>Band</th>
+            <th style={head}>Interviews</th>
+            <th style={head}>Waiting for an Outcome</th>
+          </tr>
+        </thead>
+        <tbody>
+          {funnel.bands.map((row) => (
+            <tr key={row.band}>
+              <th style={{ ...head, textAlign: "left" }}>{row.band}</th>
+              <td style={cell}>
+                {row.interviews} of {row.reported} reported{!row.judged && " · too few to judge"}
+              </td>
+              <td style={cell}>{row.waiting}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+// On the dashboard: Applications Submitted over 14 days ago with no Outcome yet.
+export function CheckIns() {
+  const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch("/api/check-ins")
+      .then((response) => (response.ok ? response.json() : []))
+      .then((found) => setCheckIns(Array.isArray(found) ? found : []))
+      .catch(() => {});
+  }, []);
+
+  async function report(checkIn: CheckIn, outcome: Outcome) {
+    setError("");
+    const response = await fetch(`/api/applications/${checkIn.application_id}/outcome`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      setError("We couldn't save the Outcome. Try again.");
+      return;
+    }
+    setCheckIns((before) => before.filter((c) => c.application_id !== checkIn.application_id));
+  }
+
+  if (!checkIns.length) return null;
+  return (
+    <section
+      aria-label="Check-in"
+      style={{ border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0", background: "#e3edff" }}
+    >
+      <b>Did you hear back?</b> These were Submitted over two weeks ago with no Outcome yet.
+      {checkIns.map((checkIn) => (
+        <div key={checkIn.application_id} role="group" aria-label={checkIn.title} style={{ marginTop: 6 }}>
+          {checkIn.title}
+          {checkIn.employer && ` at ${checkIn.employer}`}{" "}
+          <small>(Submitted {new Date(checkIn.submitted_at).toLocaleDateString()})</small>{" "}
+          {(Object.keys(OUTCOMES) as Outcome[]).map((outcome) => (
+            <button key={outcome} onClick={() => report(checkIn, outcome)}>
+              {OUTCOMES[outcome]}
+            </button>
+          ))}
+        </div>
+      ))}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

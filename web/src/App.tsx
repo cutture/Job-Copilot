@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Application } from "./Application";
 import { Applications } from "./Applications";
 import { EvalBanner, EvalRuns } from "./EvalRuns";
+import { CheckIns, Funnel } from "./Funnel";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { deletionNotice } from "./labels";
 import { Matches, Origin, deleteQuestion } from "./Matches";
@@ -114,7 +115,9 @@ export function App() {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState<"postings" | "applications" | "profile" | "evals" | "spending">("postings");
+  const [view, setView] = useState<"postings" | "applications" | "funnel" | "profile" | "evals" | "spending">(
+    "postings",
+  );
   const [showFiltered, setShowFiltered] = useState(false);
   const [evidenceDraft, setEvidenceDraft] = useState("");
   const [applicationId, setApplicationId] = useState<string | null>(null);
@@ -263,6 +266,9 @@ export function App() {
         <button aria-pressed={view === "applications"} onClick={() => setView("applications")}>
           Applications
         </button>{" "}
+        <button aria-pressed={view === "funnel"} onClick={() => setView("funnel")}>
+          Funnel
+        </button>{" "}
         <button
           aria-pressed={view === "profile"}
           onClick={() => {
@@ -280,6 +286,7 @@ export function App() {
         </button>
       </nav>
       {view === "applications" && <Applications onOpen={setApplicationId} />}
+      {view === "funnel" && <Funnel />}
       {view === "evals" && <EvalRuns />}
       {view === "spending" && (
         <>
@@ -292,6 +299,7 @@ export function App() {
         <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
       )}
       {view === "postings" && <>
+      <CheckIns />
       <Search onProgress={refreshPostings} firstRun={postings?.length === 0} />
       <form onSubmit={addPosting}>
         <label htmlFor="posting" style={{ display: "block", fontWeight: 600 }}>

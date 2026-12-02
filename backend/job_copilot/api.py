@@ -15,6 +15,7 @@ from job_copilot import (
     eval_runs,
     export,
     form_answers,
+    funnel,
     gateway,
     model_settings,
     profile,
@@ -40,6 +41,7 @@ app.include_router(export.router)
 app.include_router(eval_runs.router)
 app.include_router(spending.router)
 app.include_router(model_settings.router)
+app.include_router(funnel.router)
 app.include_router(challengers.router)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

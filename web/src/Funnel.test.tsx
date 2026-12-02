@@ -1,0 +1,83 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CheckIns, Funnel } from "./Funnel";
+
+const stages = { matches: 10, applied: 4, submitted: 3, reported: 2, waiting: 1, interviews: 1, offers: 0 };
+const funnel = {
+  sources: [{ source: "Greenhouse", ...stages }],
+  total: stages,
+  bands: [
+    { band: "High", reported: 31, interviews: 4, waiting: 0, judged: true },
+    { band: "Medium", reported: 2, interviews: 1, waiting: 1, judged: false },
+    { band: "Low", reported: 0, interviews: 0, waiting: 0, judged: false },
+  ],
+};
+
+function serve(routes: Record<string, () => Response>) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`.trim());
+      return routes[url]?.() ?? new Response("{}", { status: 404 });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Funnel", () => {
+  it("shows each stage and the rate between them, waiting Applications counted apart", async () => {
+    serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
+    render(<Funnel />);
+
+    const table = await screen.findByRole("table", { name: "Funnel" });
+    const greenhouse = within(table).getByRole("row", { name: /^Greenhouse/ });
+    expect(greenhouse.textContent).toBe("Greenhouse104 (40%)3 (75%)1 (50% of 2 reported)0 (0%)1");
+  });
+
+  it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
+    serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
+    render(<Funnel />);
+
+    const table = await screen.findByRole("table", { name: "Interviews by Band" });
+    expect(within(table).getByRole("row", { name: /^High/ }).textContent).toBe("High4 of 31 reported0");
+    expect(within(table).getByRole("row", { name: /^Medium/ }).textContent).toBe(
+      "Medium1 of 2 reported · too few to judge1",
+    );
+    expect(table.textContent).not.toContain("%");
+  });
+});
+
+describe("CheckIns", () => {
+  it("asks about an Application with no Outcome, and clears it once one is reported", async () => {
+    const calls = serve({
+      "/api/check-ins": () =>
+        new Response(
+          JSON.stringify([
+            { application_id: "a", title: "Applied AI Engineer", employer: "Example Labs", submitted_at: "2026-11-01T10:00:00Z" },
+          ]),
+        ),
+      "/api/applications/a/outcome": () => new Response("{}"),
+    });
+    render(<CheckIns />);
+
+    const check = await screen.findByRole("group", { name: "Applied AI Engineer" });
+    expect(check.textContent).toContain("Applied AI Engineer at Example Labs");
+    fireEvent.click(within(check).getByRole("button", { name: "No response" }));
+
+    await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Check-in" })).toBeNull());
+    expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"no_response"}');
+  });
+
+  it("shows nothing when nothing is waiting", async () => {
+    serve({ "/api/check-ins": () => new Response("[]") });
+    render(<CheckIns />);
+
+    await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Check-in" })).toBeNull());
+  });
+});
