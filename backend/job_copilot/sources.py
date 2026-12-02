@@ -565,6 +565,164 @@ class Jobicy:
         return found
 
 
+class FourDayWeek:
+    """Jobs with a 4-day week or shorter hours, through 4dayweek.io's public v2 API.
+
+    Source test, checked 2026-12-03 against the API docs and the API terms. The API is free with no
+    key, for job searches that credit 4dayweek.io and link to each job's page on it. The terms ask
+    users not to misstate a job's working hours, not to build a competing job board or database,
+    to stay within the rate limit (60 requests a minute) and to delete copies within 30 days of
+    4dayweek.io revoking access; Delete copies on the Watchlist does that at once.
+    """
+
+    source = "4dayweek.io"
+    # A job feed, added to the Watchlist as a whole rather than by a careers URL.
+    reads_careers_urls = False
+    # v2's name for v1's "posted".
+    date_field = "posted_at"
+    # At most one pass an hour keeps a search's calls well inside the rate limit.
+    poll_interval = timedelta(hours=1)
+    # Shown after the employer: "Northwind Labs via 4dayweek.io".
+    credit_text = "via 4dayweek.io"
+    # The job's page on 4dayweek.io, which the terms ask to link to.
+    apply_url_field = "url"
+    # A search lists only the newest matches, so a missing job hasn't closed: 4dayweek.io is asked.
+    expires_when_missing = False
+    API = "https://4dayweek.io/api/v2/jobs"
+    HOST = "4dayweek.io"
+    BOARD = Board("4dayweek.io", HOST, "jobs")
+    # One call per role, for at most this many roles.
+    MAX_ROLES = 5
+    # Each kept posting may be rated, so one call asks for this many.
+    COUNT = 25
+    # The newest days asked for, matching the longest Search Window.
+    POSTED_DAYS = 15
+    # Held postings asked about on one search, one call each.
+    STATUS_LIMIT = 30
+    SLUG = re.compile(r"^[a-z0-9-]{1,200}$")
+    WORKPLACES = {"onsite": "On-site", "hybrid": "Hybrid", "remote": "Remote"}
+    SCHEDULES = {"4_day_week": "4-day week"}
+
+    def board(self, url: str) -> Board | None:
+        return None
+
+    def employer_name(self, board: Board) -> str:
+        return self.source
+
+    def credit_url(self, board: Board) -> str:
+        return f"https://{self.HOST}/"
+
+    def _roles(self, roles: list[str]) -> list[str]:
+        return [role for role in dict.fromkeys(_one_line(r) for r in roles) if role]
+
+    def note(self, roles: list[str]) -> str | None:
+        """Says when only the first roles were searched."""
+        wanted = len(self._roles(roles))
+        if wanted <= self.MAX_ROLES:
+            return None
+        return (
+            f"4dayweek.io searched the first {self.MAX_ROLES} of your {wanted} roles: it's asked "
+            "once per role. Remove some, or put the ones you want most first."
+        )
+
+    def _schedule(self, job: dict[str, Any]) -> str:
+        """The schedule as 4dayweek.io states it, never more than it says."""
+        kind = _one_line(job.get("schedule_type"))
+        kind = self.SCHEDULES.get(kind, kind.replace("_", " "))
+        hours = [
+            f"{value:g}"
+            for value in (job.get("hours_per_week_min"), job.get("hours_per_week_max"))
+            if isinstance(value, int | float) and value > 0
+        ]
+        span = f"{'–'.join(dict.fromkeys(hours))} hours a week" if hours else ""
+        return ", ".join(part for part in (kind, span) if part)
+
+    def _posting(self, job: dict[str, Any], today: date) -> SourcePosting | None:
+        title = _title(job.get("title"))
+        slug = str(job.get("slug") or "")
+        url = str(job.get(self.apply_url_field) or "")
+        if not title or not self.SLUG.match(slug) or urlsplit(url).hostname != self.HOST:
+            return None
+        expires = _date(job.get("expires_at"))
+        if expires and expires < today:
+            return None
+        located = [_dict(place) for place in job.get("locations") or []]
+        # The primary location first.
+        located.sort(key=lambda place: place.get("is_primary") is not True)
+        places = _known(
+            [_place(p.get("city"), p.get("state"), p.get("country")) for p in located],
+            otherwise=["Remote"] if job.get("work_arrangement") == "remote" else [],
+        )
+        # Pay comes in cents.
+        low, high = (
+            value / 100 if isinstance(value, int | float) else None
+            for value in (job.get("salary_min"), job.get("salary_max"))
+        )
+        period = PERIODS.get(str(job.get("salary_period") or ""), "")
+        # Markdown's heading and bold markers go; the words stay.
+        body = re.sub(r"^#{1,6}[ \t]*", "", str(job.get("description") or ""), flags=re.M)
+        lines = [
+            title,
+            _line("Location", "; ".join(places)),
+            _line("Workplace", self.WORKPLACES.get(str(job.get("work_arrangement")))),
+            _line("Schedule", self._schedule(job)),
+            _pay_line(low, high, job.get("salary_currency"), period),
+            *filter(None, map(_one_line, body.replace("**", "").splitlines())),
+        ]
+        text = "\n".join(line for line in lines if line).replace(chr(0), "")
+        employer = _title(_dict(job.get("company")).get("name"))
+        return SourcePosting(
+            external_id=slug,
+            title=title,
+            location=places[0] if places else "",
+            text=text[:MAX_POSTING_LENGTH],
+            posted_on=_date(job.get(self.date_field)),
+            apply_url=url,
+            employer=employer or None,
+            credit_url=url,
+        )
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        wanted = self._roles(roles or [])[: self.MAX_ROLES]
+        if not wanted:
+            raise ValueError("4dayweek.io is searched by the roles in your Profile.")
+        today = datetime.now(UTC).date()
+        found: dict[str, SourcePosting] = {}
+        for role in wanted:
+            query = {
+                "q": role,
+                "posted_after": self.POSTED_DAYS,
+                "sort": "date",
+                "limit": self.COUNT,
+            }
+            for job in fetch_json(f"{self.API}?{urlencode(query)}").get("data") or []:
+                posting = self._posting(_dict(job), today)
+                if posting and posting.external_id not in found:
+                    found[posting.external_id] = posting
+        return list(found.values())
+
+    def closed(self, external_ids: list[str]) -> set[str]:
+        """The held postings 4dayweek.io no longer lists, asked one by one in the order given.
+
+        Only a "not found" answer or a passed expiry date counts as closed; any other error doesn't.
+        """
+        today = datetime.now(UTC).date()
+        found: set[str] = set()
+        for slug in [i for i in external_ids if self.SLUG.match(i)][: self.STATUS_LIMIT]:
+            try:
+                job = _dict(fetch_json(f"{self.API}/{slug}"))
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code == 404:
+                    found.add(slug)
+                continue
+            except (httpx.HTTPError, ValueError):
+                continue
+            expires = _date(job.get("expires_at"))
+            if expires and expires < today:
+                found.add(slug)
+        return found
+
+
 class Workable(EmployerSource):
     """An employer's board on Workable, through its public jobs API.
 
@@ -760,15 +918,17 @@ def _number(value: Any) -> float | None:
         return None
 
 
-Adapter = Greenhouse | Ashby | Lever | Workable | Recruitee | Jobicy
+Adapter = Greenhouse | Ashby | Lever | Workable | Recruitee | Jobicy | FourDayWeek
 GREENHOUSE = Greenhouse()
 ASHBY = Ashby()
 LEVER = Lever()
 WORKABLE = Workable()
 RECRUITEE = Recruitee()
 JOBICY = Jobicy()
+FOURDAYWEEK = FourDayWeek()
 ADAPTERS: dict[str, Adapter] = {
-    adapter.source: adapter for adapter in (GREENHOUSE, ASHBY, LEVER, WORKABLE, RECRUITEE, JOBICY)
+    adapter.source: adapter
+    for adapter in (GREENHOUSE, ASHBY, LEVER, WORKABLE, RECRUITEE, JOBICY, FOURDAYWEEK)
 }
 
 

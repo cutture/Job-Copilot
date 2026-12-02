@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from job_copilot import sources
 from job_copilot.applications import delete_packs, drop_queued_work, forget_evidence
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
@@ -104,6 +105,49 @@ def delete_posting(posting_id: UUID, user_id: UserId) -> None:
         conn.execute(
             "DELETE FROM job_postings WHERE id = %s AND user_id = %s", (posting_id, user_id)
         )
+
+
+class DeletedCopies(BaseModel):
+    deleted: int
+    kept_for_applications: int
+
+
+@router.delete("/api/job-postings/from/{source}")
+def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
+    """Delete every copy of a Source's postings, as a Source may ask when it withdraws access.
+
+    Each posting goes with its Match. A posting with an Application keeps only its title,
+    employer and links, so the Application stays for the person's own tracking.
+    """
+    if source not in sources.ADAPTERS:
+        raise HTTPException(404, "No such Source")
+    with connect() as conn:
+        postings = conn.execute(
+            """SELECT p.id, EXISTS (SELECT 1 FROM applications a
+                                    WHERE a.job_posting_id = p.id AND a.user_id = p.user_id)
+                            AS applied
+               FROM job_postings p WHERE p.user_id = %s AND p.source = %s FOR UPDATE""",
+            (user_id, source),
+        ).fetchall()
+        every = [p["id"] for p in postings]
+        applied = [p["id"] for p in postings if p["applied"]]
+        drop_queued_work(conn, user_id, "job_posting_id", every)
+        conn.execute(
+            "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)", (user_id, every)
+        )
+        conn.execute(
+            """UPDATE job_postings
+               SET text = %s, filter_reason = NULL, salary_note = NULL,
+                   expired_at = COALESCE(expired_at, now())
+               WHERE user_id = %s AND id = ANY(%s)""",
+            (f"Removed: {source}'s licence ended.", user_id, applied),
+        )
+        # Their IDs aren't kept either, so nothing of the Source's stays.
+        conn.execute(
+            "DELETE FROM job_postings WHERE user_id = %s AND id = ANY(%s) AND NOT (id = ANY(%s))",
+            (user_id, every, applied),
+        )
+    return DeletedCopies(deleted=len(every) - len(applied), kept_for_applications=len(applied))
 
 
 @router.delete("/api/applications/{application_id}", status_code=204)

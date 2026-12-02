@@ -1,0 +1,39 @@
+{
+  "id": "00000000-0000-4000-8000-000000008001",
+  "slug": "applied-ai-engineer-at-northwind-labs-8001",
+  "title": "Applied AI Engineer",
+  "description": "### About the role\n\nBuild **retrieval systems** & evals. You will work with the team on the evaluation of our models for customers.\n\n#### What you'll use\n\n- Python\n- Use <template> tags well.",
+  "url": "https://4dayweek.io/job/applied-ai-engineer-at-northwind-labs-8001",
+  "category": "engineering",
+  "role": "AI Engineer",
+  "level": "senior",
+  "schedule_type": "4_day_week",
+  "hours_per_week_min": 32,
+  "hours_per_week_max": 32,
+  "work_arrangement": "hybrid",
+  "locations": [
+    {
+      "city": "Amsterdam",
+      "country": "Netherlands",
+      "continent": "Europe",
+      "work_arrangement": "hybrid"
+    },
+    {
+      "city": "Berlin",
+      "country": "Germany",
+      "continent": "Europe",
+      "work_arrangement": "hybrid",
+      "is_primary": true
+    }
+  ],
+  "salary_min": 9000000,
+  "salary_max": 12000000,
+  "salary_currency": "EUR",
+  "salary_period": "year",
+  "posted_at": "2026-11-27T10:00:00Z",
+  "expires_at": null,
+  "company": {
+    "name": "Northwind Labs",
+    "slug": "northwind-labs"
+  }
+}

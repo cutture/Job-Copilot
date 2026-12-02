@@ -1,0 +1,21 @@
+{
+  "id": "00000000-0000-4000-8000-000000008002",
+  "slug": "ml-platform-engineer-at-example-co-8002",
+  "title": "ML Platform Engineer",
+  "description": "Run model serving. You will work with the team on the evaluation of our models for customers.",
+  "url": "https://4dayweek.io/job/ml-platform-engineer-at-example-co-8002",
+  "schedule_type": "reduced_hours",
+  "hours_per_week_min": 28,
+  "hours_per_week_max": 32,
+  "work_arrangement": "remote",
+  "locations": [],
+  "salary_min": null,
+  "salary_max": null,
+  "salary_currency": null,
+  "salary_period": "year",
+  "company": {
+    "name": "Example Co",
+    "slug": "example-co"
+  },
+  "expires_at": "2026-11-30T00:00:00Z"
+}

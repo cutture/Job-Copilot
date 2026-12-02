@@ -107,6 +107,52 @@ describe("Search", () => {
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/watchlist/feeds/jobicy")).toBe(true);
   });
 
+  it("removes 4dayweek.io and, when asked, deletes its copies", async () => {
+    let watched = true;
+    const entry = { id: "f", name: "4dayweek.io", source: "4dayweek.io", failure: null };
+    const calls = serve({
+      "GET /api/search": () => status(5),
+      "GET /api/watchlist": () => json(watched ? [entry] : []),
+      "DELETE /api/watchlist/f": () => {
+        watched = false;
+        return new Response(null, { status: 204 });
+      },
+      "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 3, kept_for_applications: 1 }),
+    });
+    render(<Search onProgress={() => {}} />);
+    expect(screen.queryByText(/4dayweek.io: jobs with a 4-day week/)).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remove 4dayweek.io" }));
+    fireEvent.click(
+      screen.getByLabelText("Also delete its Job Postings (do this if 4dayweek.io withdraws its licence)"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Deleted 3 4dayweek.io Job Postings. 1 with an Application keep only their title, employer and link.",
+    );
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([
+      "/api/watchlist/f",
+      "/api/job-postings/from/4dayweek.io",
+    ]);
+    expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week or shorter hours/)).toBeTruthy();
+  });
+
+  it("deletes 4dayweek.io copies after its entry is gone, once confirmed", async () => {
+    const calls = serve({
+      "GET /api/search": () => status(5),
+      "GET /api/watchlist": () => json([]),
+      "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 2, kept_for_applications: 0 }),
+    });
+    render(<Search onProgress={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete 4dayweek.io copies" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Deleted 2 4dayweek.io Job Postings.");
+  });
+
   it("starts a search and shows the runs left", async () => {
     let runsLeft = 1;
     serve({

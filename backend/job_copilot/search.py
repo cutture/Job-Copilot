@@ -100,10 +100,18 @@ def _add_entry(user_id: UUID, board: sources.Board, name: str) -> WatchlistEntry
     return WatchlistEntry(**row)
 
 
-@router.post("/api/watchlist/feeds/jobicy", status_code=201)
-def add_jobicy(user_id: UserId) -> WatchlistEntry:
-    """Jobicy is a job feed: added as a whole, then searched by the Profile's roles."""
-    return _add_entry(user_id, sources.JOBICY.BOARD, sources.JOBICY.source)
+FEEDS: dict[str, sources.Jobicy | sources.FourDayWeek] = {
+    "jobicy": sources.JOBICY,
+    "4dayweek": sources.FOURDAYWEEK,
+}
+
+
+@router.post("/api/watchlist/feeds/{feed}", status_code=201)
+def add_feed(feed: str, user_id: UserId) -> WatchlistEntry:
+    """A job feed is added as a whole, then searched by the Profile's roles."""
+    if feed not in FEEDS:
+        raise HTTPException(404, "No such job feed")
+    return _add_entry(user_id, FEEDS[feed].BOARD, FEEDS[feed].source)
 
 
 @router.delete("/api/watchlist/{entry_id}", status_code=204)
@@ -283,11 +291,13 @@ def _save_postings(
             (listed, user_id, entry["id"]),
         )
     else:
-        # A feed lists only its newest postings, so the Source is asked which have closed.
+        # A feed lists only its newest postings, so the Source is asked which have closed: about
+        # the last 30 days' postings, oldest first, as those are likeliest to have gone.
         held = conn.execute(
             """SELECT external_id FROM job_postings
                WHERE user_id = %s AND watchlist_id = %s AND expired_at IS NULL
-                 AND external_id IS NOT NULL""",
+                 AND external_id IS NOT NULL AND posted_on >= current_date - 30
+               ORDER BY posted_on, created_at""",
             (user_id, entry["id"]),
         ).fetchall()
         try:

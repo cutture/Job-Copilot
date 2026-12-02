@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { ConfirmDelete } from "./ConfirmDelete";
 
 type WatchlistEntry = { id: string; name: string; source: string; failure: string | null };
 type SearchStatus = { runs_left: number; daily_limit: number; searching: boolean };
 
 const REFRESH_MS = 2000;
+// Job feeds are added whole, then searched by the Profile's roles.
+const FEEDS = [
+  { slug: "jobicy", source: "Jobicy", about: "remote jobs from many employers" },
+  { slug: "4dayweek", source: "4dayweek.io", about: "jobs with a 4-day week or shorter hours" },
+];
+// A Source whose licence may be withdrawn, so its copies can all be deleted at once.
+const LICENSED = "4dayweek.io";
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -28,6 +36,8 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
+  const [removing, setRemoving] = useState<WatchlistEntry | null>(null);
+  const [alsoDelete, setAlsoDelete] = useState(false);
 
   async function refresh() {
     const [nextStatus, entries] = await Promise.all([
@@ -81,26 +91,46 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
     await refresh().catch(() => {});
   }
 
-  async function addJobicy() {
+  async function addFeed(feed: (typeof FEEDS)[number]) {
     setMessage("");
-    const response = await fetch("/api/watchlist/feeds/jobicy", { method: "POST" }).catch(() => null);
+    const response = await fetch(`/api/watchlist/feeds/${feed.slug}`, { method: "POST" }).catch(() => null);
     if (!response?.ok) {
-      setMessage(response ? await detail(response, "We couldn't add Jobicy.") : "We couldn't add Jobicy.");
+      const fallback = `We couldn't add ${feed.source}.`;
+      setMessage(response ? await detail(response, fallback) : fallback);
       return;
     }
     await refresh().catch(() => {});
   }
 
-  async function removeEmployer(entry: WatchlistEntry) {
+  async function deleteCopies(source: string) {
+    const response = await fetch(`/api/job-postings/from/${encodeURIComponent(source)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    if (!response?.ok) {
+      setMessage(`We couldn't delete ${source}'s Job Postings. Try again.`);
+      return;
+    }
+    const { deleted, kept_for_applications: kept } = await response.json();
+    setMessage(
+      `Deleted ${deleted} ${source} Job Postings.` +
+        (kept ? ` ${kept} with an Application keep only their title, employer and link.` : ""),
+    );
+    onProgress();
+  }
+
+  async function removeEmployer(entry: WatchlistEntry, withCopies = false) {
+    setRemoving(null);
     const response = await fetch(`/api/watchlist/${entry.id}`, { method: "DELETE" }).catch(() => null);
     if (!response?.ok) {
       setMessage(`We couldn't remove ${entry.name}. Try again.`);
       return;
     }
+    if (withCopies) await deleteCopies(entry.source);
     await refresh().catch(() => {});
   }
 
   const failures = watchlist.filter((entry) => entry.failure);
+  const unwatchedFeeds = FEEDS.filter((feed) => !watchlist.some((entry) => entry.source === feed.source));
   return (
     <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
       <button onClick={searchNow} disabled={searching || status?.runs_left === 0}>
@@ -129,10 +159,14 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
           </button>
         </form>
       )}
-      {status && !watchlist.some((entry) => entry.source === "Jobicy") && (
+      {status && unwatchedFeeds.length > 0 && (
         <p style={{ margin: "8px 0 0", fontSize: 13 }}>
-          Job feeds: Jobicy: remote jobs from many employers{" "}
-          <button onClick={addJobicy}>Add Jobicy</button>
+          Job feeds:{" "}
+          {unwatchedFeeds.map((feed) => (
+            <span key={feed.slug} style={{ marginRight: 8 }}>
+              {feed.source}: {feed.about} <button onClick={() => addFeed(feed)}>Add {feed.source}</button>
+            </span>
+          ))}
         </p>
       )}
       {message && <p role="alert">{message}</p>}
@@ -157,12 +191,40 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
           {watchlist.map((entry) => (
             <span key={entry.id} style={{ marginRight: 8 }}>
               {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}{" "}
-              <button aria-label={`Remove ${entry.name}`} onClick={() => removeEmployer(entry)}>
+              <button
+                aria-label={`Remove ${entry.name}`}
+                onClick={() => {
+                  if (entry.source === LICENSED) {
+                    setAlsoDelete(false);
+                    setRemoving(entry);
+                  } else void removeEmployer(entry);
+                }}
+              >
                 ×
               </button>
             </span>
           ))}
         </div>
+      )}
+      {removing && (
+        <div role="group" aria-label={`Remove ${removing.name}?`} style={{ fontSize: 13, marginTop: 4 }}>
+          Remove {removing.name} from your Watchlist?{" "}
+          <label>
+            <input type="checkbox" checked={alsoDelete} onChange={(event) => setAlsoDelete(event.target.checked)} />
+            Also delete its Job Postings (do this if {removing.name} withdraws its licence)
+          </label>{" "}
+          <button onClick={() => removeEmployer(removing, alsoDelete)}>Remove</button>{" "}
+          <button onClick={() => setRemoving(null)}>Cancel</button>
+        </div>
+      )}
+      {status && !watchlist.some((entry) => entry.source === LICENSED) && (
+        <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+          <ConfirmDelete
+            label={`Delete ${LICENSED} copies`}
+            question={`Delete every ${LICENSED} Job Posting and its Match? Ones with an Application keep only their title, employer and link.`}
+            onConfirm={() => deleteCopies(LICENSED)}
+          />
+        </p>
       )}
     </section>
   );

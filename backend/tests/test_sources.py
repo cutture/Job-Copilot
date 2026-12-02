@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from job_copilot import sources
@@ -21,6 +22,9 @@ CAREERS_URLS = {
 }
 ASHBY_ID = "00000000-0000-4000-8000-00000000500"
 LEVER_ID = "00000000-0000-4000-8000-00000000600"
+FDW = "applied-ai-engineer-at-northwind-labs-8001"
+FDW2 = "ml-platform-engineer-at-example-co-8002"
+GONE = "data-engineer-at-example-co-8003"
 # The posting dates in each adapter's saved responses, by posting ID.
 POSTED = {
     "Greenhouse": {"4001": date(2026, 10, 28), "4002": None},
@@ -29,6 +33,14 @@ POSTED = {
     "Workable": {"NW5001AA": date(2026, 11, 26), "NW5002BB": None},
     "Recruitee": {"7001": date(2026, 11, 25), "7002": None},
     "Jobicy": {"9001": date(2026, 11, 20), "9002": None},
+    "4dayweek.io": {FDW: date(2026, 11, 27), FDW2: None},
+}
+# What each job feed is asked about, and which of those it says have closed.
+STATUS = {
+    # "unknown" isn't closed.
+    "Jobicy": (["9001", "9002", "9005", "4001"], {"9002"}),
+    # Past its expiry date, or gone (not found).
+    "4dayweek.io": ([FDW, FDW2, GONE], {FDW2, GONE}),
 }
 # Enough plain English for Filter's local language check.
 ENGLISH = "You will work with the team on the evaluation of our models for customers."
@@ -41,6 +53,14 @@ def saved(source: str) -> Any:
         folder = SAVED / source.lower()
         if "/status" in url:
             name = "status.json"
+        elif "/api/v2/jobs/" in url:
+            # 4dayweek.io answers each held job on its own page, or 404 once it's gone.
+            name = f"{url.rsplit('/', 1)[1]}.json"
+            if not (folder / name).exists():
+                request = httpx.Request("GET", url)
+                raise httpx.HTTPStatusError(
+                    "Not found", request=request, response=httpx.Response(404, request=request)
+                )
         else:
             # Greenhouse answers its board's name apart from its jobs; the others list jobs only.
             has_board = (folder / "board.json").exists()
@@ -56,7 +76,9 @@ def board_of(adapter: sources.Adapter) -> sources.Board:
         board = sources.find_board(CAREERS_URLS[adapter.source])
         assert board is not None
         return board
-    return sources.JOBICY.BOARD
+    return {"Jobicy": sources.JOBICY.BOARD, "4dayweek.io": sources.FOURDAYWEEK.BOARD}[
+        adapter.source
+    ]
 
 
 @pytest.fixture(params=sorted(sources.ADAPTERS))
@@ -102,10 +124,10 @@ def test_an_adapter_normalises_postings(adapter: sources.Adapter) -> None:
 
 
 def test_an_adapter_says_which_postings_have_closed(adapter: sources.Adapter) -> None:
-    closed = adapter.closed(["9001", "9002", "9005", "4001"])
+    asked, closed = STATUS.get(adapter.source, (["9001", "4001"], set()))
 
-    # A board's postings close by leaving its list; a feed is asked, and "unknown" isn't closed.
-    assert closed == (set() if adapter.expires_when_missing else {"9002"})
+    # A board's postings close by leaving its list; a feed is asked.
+    assert adapter.closed(asked) == closed
 
 
 def test_jobicy_dates_postings_by_pubdate_keeps_apply_on_jobicy_and_credits_it(
@@ -376,3 +398,84 @@ def test_an_older_workable_careers_url_is_credited_to_its_current_page() -> None
 
     # northwind-labs.workable.com redirects to this page.
     assert sources.WORKABLE.credit_url(board) == "https://apply.workable.com/northwind-labs/"
+
+
+def test_4dayweek_is_asked_once_per_role_for_at_most_five_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    def fetch(url: str) -> Any:
+        asked.append(url)
+        return saved("4dayweek.io")(url)
+
+    monkeypatch.setattr(sources, "fetch_json", fetch)
+    roles = ["Applied AI Engineer", "ML Engineer", "ML Engineer", "A", "B", "C", "D"]
+
+    postings = sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, roles)
+
+    # The repeated role is asked once; the sixth distinct role isn't asked.
+    assert len(asked) == 5
+    assert all(
+        "posted_after=15" in url and "sort=date" in url and "limit=25" in url for url in asked
+    )
+    assert "q=Applied+AI+Engineer" in asked[0]
+    # Every call answers the same jobs, so each is kept once.
+    assert len(postings) == 2
+    assert sources.FOURDAYWEEK.note(roles) is not None
+    assert sources.FOURDAYWEEK.note(roles[:3]) is None
+    with pytest.raises(ValueError):
+        sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, [])
+
+
+def test_4dayweek_dates_by_posted_at_states_the_schedule_and_credits_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sources, "fetch_json", saved("4dayweek.io"))
+
+    postings = {
+        p.external_id: p for p in sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, ROLES)
+    }
+
+    # 8003 has passed its expiry date and 8004 leaves 4dayweek.io to apply.
+    assert {i: p.posted_on for i, p in postings.items()} == POSTED["4dayweek.io"]
+    first = postings[FDW]
+    assert first.apply_url == first.credit_url == f"https://4dayweek.io/job/{FDW}"
+    assert first.employer == "Northwind Labs"
+    assert first.text.split("\n") == [
+        "Applied AI Engineer",
+        "Location: Berlin, Germany; Amsterdam, Netherlands",
+        "Workplace: Hybrid",
+        "Schedule: 4-day week, 32 hours a week",
+        "Salary: 90,000–120,000 EUR a year",
+        "About the role",
+        f"Build retrieval systems & evals. {ENGLISH}",
+        "What you'll use",
+        "- Python",
+        "- Use <template> tags well.",
+    ]
+    second = postings["ml-platform-engineer-at-example-co-8002"].text.split("\n")
+    assert second[1:4] == [
+        "Location: Remote",
+        "Workplace: Remote",
+        "Schedule: reduced hours, 28–32 hours a week",
+    ]
+    assert not any(line.startswith("Salary:") for line in second)
+
+
+def test_4dayweek_counts_only_not_found_as_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def down(url: str) -> Any:
+        asked.append(url)
+        request = httpx.Request("GET", url)
+        raise httpx.HTTPStatusError(
+            "Busy", request=request, response=httpx.Response(429, request=request)
+        )
+
+    monkeypatch.setattr(sources, "fetch_json", down)
+    held = [f"job-{n}" for n in range(40)]
+
+    assert sources.FOURDAYWEEK.closed(held) == set()
+    # At most 30 a search, in the order given (oldest first).
+    assert len(asked) == 30 and asked[0].endswith("/job-0")
