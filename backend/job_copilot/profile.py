@@ -632,21 +632,33 @@ COMMON_WORDS = frozenset(
     """a an and are as at be by for from has have in into is it of on or our the their to was
     we were with you your using used use work worked working experience years year strong good
     skills skill knowledge ability able team teams project projects github language topics
-    last updated jan feb mar apr may jun jul aug sep oct nov dec plus etc including new""".split()
+    last updated jan feb mar apr may jun jul aug sep oct nov dec plus etc including new
+    development developing developer software data system systems engineering engineer design
+    designing management services service solutions solution tools tool platform platforms
+    building build built production modern based""".split()
 )
+# Languages named by one letter still count.
+ONE_LETTER_LANGUAGES = frozenset({"c", "r"})
 
 
-def _words(text: str) -> set[str]:
+def _telling_words(text: str) -> set[str]:
+    """The words that say what a piece of Evidence or a Requirement is about."""
     words = {word.strip(".") for word in re.findall(r"[a-z0-9+#.]+", text.casefold())}
-    return {w for w in words if len(w) > 1 and not w.isdigit() and w not in COMMON_WORDS}
+    return {
+        w
+        for w in words
+        if (len(w) > 1 or w in ONE_LETTER_LANGUAGES) and not w.isdigit() and w not in COMMON_WORDS
+    }
 
 
 def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
     """Mark unapplied Matches "Profile changed" when newly Confirmed Evidence may cover one of
     their unmet Requirements, so the person knows which are worth a Rescore."""
-    # ponytail: shared words only, no model; a Requirement worded differently isn't marked.
-    # Ask a model per Match if this misses too much.
-    new = set().union(*map(_words, texts)) if texts else set()
+    # ponytail: shared words only, no model. A Requirement worded differently isn't marked
+    # ("Node" vs "node.js"), and a shared word that means little marks one it shouldn't; it's
+    # only a label. Ask a model per Match if either happens too often.
+    # Kept here rather than with Matches in applications.py, which imports this module.
+    new = set().union(*map(_telling_words, texts)) if texts else set()
     if not new:
         return
     matches = conn.execute(
@@ -660,7 +672,8 @@ def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
         m["job_posting_id"]
         for m in matches
         if any(
-            r.get("result") != "met" and _words(r.get("requirement", "")) & new
+            r.get("result") in ("missing", "partial")
+            and _telling_words(r.get("requirement", "")) & new
             for r in m["requirements"]
         )
     ]

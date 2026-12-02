@@ -319,6 +319,29 @@ describe("GitHub", () => {
     expect(item.textContent).toContain("Not confirmed");
     expect(calls.find((c) => c.url === "/api/github")?.body).toBe('{"username":"invented-person"}');
     expect(screen.getByRole("button", { name: "Refresh from GitHub" })).toBeTruthy();
+    expect(screen.getByText(/Connected as/).textContent).toContain("invented-person, 1 repository read.");
+  });
+
+  it("asks before disconnecting, and nudges for a missing description", async () => {
+    const connected = {
+      ...baseProfile,
+      github_username: "invented-person",
+      evidence: [
+        { id: 3, text: "GitHub project bare (no description).", origin: "github", confirmed: false, created_at: "" },
+      ],
+    };
+    const calls = serve(connected, {
+      "DELETE /api/github": new Response(JSON.stringify({ ...connected, github_username: null, evidence: [] })),
+    });
+    render(<Profile />);
+
+    expect(await screen.findByText(/This repository has no description/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(screen.getByText(/Its 1 unconfirmed item is deleted; confirmed ones stay/)).toBeTruthy();
+    expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/github")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+
+    expect(await screen.findByLabelText("GitHub username")).toBeTruthy();
   });
 
   it("says why GitHub couldn't be read", async () => {

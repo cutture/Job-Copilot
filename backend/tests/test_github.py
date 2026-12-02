@@ -165,6 +165,8 @@ def test_newly_confirmed_evidence_marks_unapplied_matches_it_may_change(
     client: TestClient, repos: list[dict[str, Any]]
 ) -> None:
     rag = match([("Experience with RAG systems", "missing")])
+    unknown = match([("RAG evaluation", "unknown")])
+    generic = match([("Software development experience", "missing")])
     met = match([("RAG pipelines", "met")])
     applied = match([("RAG pipelines", "missing")], applied=True)
     unrelated = match([("Kubernetes in production", "missing")])
@@ -175,7 +177,7 @@ def test_newly_confirmed_evidence_marks_unapplied_matches_it_may_change(
     client.patch(f"/api/evidence/{item['id']}", json={"confirmed": True})
 
     assert changed() == {rag}
-    assert not {met, applied, unrelated} & changed()
+    assert not {met, applied, unrelated, unknown, generic} & changed()
 
 
 def test_self_reported_and_confirm_all_mark_matches_too(
@@ -193,11 +195,15 @@ def test_self_reported_and_confirm_all_mark_matches_too(
 
 
 def test_only_githubs_public_api_is_called_with_no_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The request itself is checked: it's the only proof that no login is sent, so only public
+    # repositories can be read.
     calls: list[tuple[str, dict[str, Any]]] = []
 
     def get(url: str, **kwargs: Any) -> httpx.Response:
         calls.append((url, kwargs))
-        status = {"invented-person": 200, "nobody-here": 404}.get(url.split("/")[4], 403)
+        status = {"invented-person": 200, "nobody-here": 404, "renamed": 301}.get(
+            url.split("/")[4], 403
+        )
         return httpx.Response(status, json=[repo("rag-search")] if status == 200 else {})
 
     monkeypatch.setattr(httpx, "get", get)
@@ -205,8 +211,34 @@ def test_only_githubs_public_api_is_called_with_no_login(monkeypatch: pytest.Mon
     assert [r["name"] for r in github.fetch_repos("invented-person")] == ["rag-search"]
     with pytest.raises(github.NoSuchUser):
         github.fetch_repos("nobody-here")
+    with pytest.raises(github.Moved):
+        github.fetch_repos("renamed")
     with pytest.raises(github.Unavailable):
         github.fetch_repos("rate-limited")
     url, kwargs = calls[0]
     assert url == "https://api.github.com/users/invented-person/repos"
     assert "Authorization" not in kwargs["headers"] and kwargs["follow_redirects"] is False
+
+
+def test_one_letter_languages_count_and_repository_text_is_cleaned(
+    client: TestClient, repos: list[dict[str, Any]]
+) -> None:
+    r_match = match([("Statistics in R", "partial")])
+    repos[:] = [repo("stats", description="Models\nin R\u200b", language="R", topics=[])]
+
+    [item] = github_items(client.post("/api/github", json={"username": "invented-person"}).json())
+    client.patch(f"/api/evidence/{item['id']}", json={"confirmed": True})
+
+    assert item["text"].startswith("GitHub project stats: Models in R. Language: R.")
+    assert changed() == {r_match}
+
+
+def test_a_renamed_account_says_to_use_the_new_name(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def moved(username: str) -> list[dict[str, Any]]:
+        raise github.Moved
+
+    monkeypatch.setattr(github, "fetch_repos", moved)
+    response = client.post("/api/github", json={"username": "old-name"})
+    assert response.status_code == 422 and "new username" in response.json()["detail"]

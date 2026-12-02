@@ -189,6 +189,11 @@ function EvidenceRow({
             <button onClick={() => setEditing(true)}>Edit</button>{" "}
             <ConfirmDelete question="Delete this Evidence item?" onConfirm={remove} />
           </div>
+          {item.origin === "github" && item.text.includes("(no description)") && (
+            <p style={{ fontSize: 13, margin: "4px 0 0" }}>
+              This repository has no description. Edit this item to say what the project does.
+            </p>
+          )}
         </>
       )}
     </li>
@@ -198,15 +203,18 @@ function EvidenceRow({
 // Public GitHub repositories, read as unconfirmed Evidence items.
 function GitHub({
   username,
+  items,
   onChanged,
   onError,
 }: {
   username: string | null;
+  items: Evidence[];
   onChanged: (profile: ProfileData) => void;
   onError: (error: string) => void;
 }) {
   const [typed, setTyped] = useState("");
   const [reading, setReading] = useState(false);
+  const unconfirmed = items.filter((item) => !item.confirmed).length;
 
   async function send(path: string, method: string, failure: string, body?: object) {
     onError("");
@@ -235,19 +243,18 @@ function GitHub({
       </p>
       {username ? (
         <p>
-          Connected as <b>{username}</b>.{" "}
+          Connected as <b>{username}</b>, {items.length} {items.length === 1 ? "repository" : "repositories"} read.{" "}
           <button
             disabled={reading}
             onClick={() => send("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
           >
             {reading ? "Reading GitHub…" : "Refresh from GitHub"}
           </button>{" "}
-          <button
-            disabled={reading}
-            onClick={() => send("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
-          >
-            Disconnect
-          </button>
+          <ConfirmDelete
+            label="Disconnect"
+            question={`Disconnect GitHub? Its ${unconfirmed} unconfirmed ${unconfirmed === 1 ? "item is" : "items are"} deleted; confirmed ones stay.`}
+            onConfirm={() => send("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
+          />
         </p>
       ) : (
         <p>
@@ -510,7 +517,12 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
               Add as self-reported
             </button>
             {profile && (
-              <GitHub username={profile.github_username} onChanged={setProfile} onError={setError} />
+              <GitHub
+                username={profile.github_username}
+                items={profile.evidence.filter((item) => item.origin === "github")}
+                onChanged={setProfile}
+                onError={setError}
+              />
             )}
           </div>
 

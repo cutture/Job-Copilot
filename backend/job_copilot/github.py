@@ -28,6 +28,8 @@ router = APIRouter()
 USERNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 # The most recently updated repositories read; older ones are left out.
 MOST_REPOSITORIES = 30
+# Shown in an item for a repository with no description, which the panel asks to fill in.
+NO_DESCRIPTION = "(no description)"
 TIMEOUT_SECONDS = 15
 
 
@@ -37,6 +39,10 @@ class Unavailable(Exception):
 
 class NoSuchUser(Exception):
     pass
+
+
+class Moved(Exception):
+    """The account was renamed; GitHub points to the new name."""
 
 
 def fetch_repos(username: str) -> list[dict[str, Any]]:
@@ -53,25 +59,31 @@ def fetch_repos(username: str) -> list[dict[str, Any]]:
         raise Unavailable from error
     if response.status_code == 404:
         raise NoSuchUser
+    if response.status_code in (301, 302, 307, 308):
+        raise Moved
     if response.status_code != 200:
         raise Unavailable
-    repos: list[dict[str, Any]] = response.json()
-    return repos
+    repos = response.json()
+    if not isinstance(repos, list):
+        raise Unavailable
+    return [r for r in repos if isinstance(r, dict)]
 
 
 def item_text(repo: dict[str, Any]) -> str:
-    """One Evidence item from a repository's public details; no model reads it."""
+    """One Evidence item from a repository's public details, written without a model. Once
+    confirmed it's Evidence like any other, so it reaches rating and Pack prompts."""
     parts = [f"GitHub project {repo['name']}"]
-    description = strip_controls(repo.get("description") or "")
-    parts[0] += f": {description.rstrip('.')}." if description else " (no description)."
+    description = " ".join((repo.get("description") or "").split())
+    parts[0] += f": {description.rstrip('.')}." if description else f" {NO_DESCRIPTION}."
     if repo.get("language"):
         parts.append(f"Language: {repo['language']}.")
     if repo.get("topics"):
-        parts.append(f"Topics: {', '.join(repo['topics'])}.")
+        parts.append(f"Topics: {', '.join(map(str, repo['topics']))}.")
     if repo.get("pushed_at"):
         updated = datetime.fromisoformat(repo["pushed_at"].replace("Z", "+00:00"))
         parts.append(f"Last updated {updated:%b %Y}.")
-    text = " ".join(parts)
+    # Repository details are someone else's text: cleaned like any other Evidence.
+    text = strip_controls(" ".join(parts))
     return text if len(text) <= MAX_ITEM_LENGTH else text[: MAX_ITEM_LENGTH - 1] + "…"
 
 
@@ -93,6 +105,10 @@ def _read(user_id: UUID, username: str) -> Profile:
         repos = fetch_repos(username)
     except NoSuchUser as error:
         raise HTTPException(422, f"GitHub has no user named {username}.") from error
+    except Moved as error:
+        raise HTTPException(
+            422, f"GitHub says {username} moved. Enter the account's new username."
+        ) from error
     except Unavailable as error:
         raise HTTPException(
             503,
