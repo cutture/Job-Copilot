@@ -220,6 +220,10 @@ _Avoid_: Reply, result, status
 A prompt asking whether a person heard back, shown on the dashboard after 14 days with no Outcome, and sent by email only if they opt in.
 _Avoid_: Notification, follow-up
 
+**Check-in email**:
+The opt-in weekly email, sent through the person's own SMTP account to their own address, covering each Application due a Check-in once. It names no employers or Job Postings, and its link opens the Check-in on the person's own computer.
+_Avoid_: Notification, newsletter
+
 **Funnel**:
 The stages Matches → Apply clicks → Submitted → Interview → Offer, with the rate between each.
 _Avoid_: Pipeline
