@@ -87,9 +87,11 @@ describe("pasting a Job Posting", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Working on the title…")).toBeNull();
 
-    const callsWhenDone = fetchMock.mock.calls.length;
+    // Polling for the title stops; other panels' one-off loads may still land on a slow machine.
+    const polls = () => fetchMock.mock.calls.filter(([url, init]) => url === "/api/job-postings" && !init).length;
+    const pollsWhenDone = polls();
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    expect(fetchMock.mock.calls.length).toBe(callsWhenDone);
+    expect(polls()).toBe(pollsWhenDone);
   }, 10000);
 
   it("clears the text and doesn't invite a retry when only the refresh fails", async () => {
