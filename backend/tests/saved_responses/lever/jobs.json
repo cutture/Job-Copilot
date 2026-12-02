@@ -1,0 +1,37 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000006001",
+    "text": "Machine Learning Engineer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Berlin",
+      "team": "AI",
+      "allLocations": ["Berlin", "San Francisco, California"]
+    },
+    "country": "DE",
+    "workplaceType": "hybrid",
+    "createdAt": 1794988800000,
+    "description": "<div>Train and ship models &amp; evals.</div>",
+    "descriptionPlain": "Train and ship models & evals.",
+    "lists": [
+      {"text": "What you'll do", "content": "<li>Ship evaluation suites</li><li>Own training pipelines</li>"}
+    ],
+    "additional": "<div>Visa sponsorship is available.</div>",
+    "additionalPlain": "Visa sponsorship is available.",
+    "salaryRange": {"min": 120000, "max": 160000, "currency": "EUR", "interval": "per-year-salary"},
+    "hostedUrl": "https://jobs.lever.co/northwind-labs/00000000-0000-4000-8000-000000006001",
+    "applyUrl": "https://jobs.lever.co/northwind-labs/00000000-0000-4000-8000-000000006001/apply"
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000006002",
+    "text": "Platform Engineer",
+    "categories": {"commitment": "Contract", "location": "Remote"},
+    "workplaceType": "remote",
+    "updatedAt": 1795680000000,
+    "description": "<div>Run our cloud platform.</div>",
+    "lists": [],
+    "hostedUrl": "https://jobs.lever.co/northwind-labs/00000000-0000-4000-8000-000000006002",
+    "applyUrl": "https://jobs.lever.co/northwind-labs/00000000-0000-4000-8000-000000006002/apply"
+  }
+]

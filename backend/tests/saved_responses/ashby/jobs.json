@@ -1,0 +1,60 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "00000000-0000-4000-8000-000000005001",
+      "title": "Applied AI Engineer",
+      "department": "Engineering",
+      "team": "AI Platform",
+      "employmentType": "FullTime",
+      "location": "London",
+      "secondaryLocations": [
+        {
+          "location": "SF Office",
+          "address": {"postalAddress": {"addressLocality": "San Francisco", "addressRegion": "California", "addressCountry": "United States"}}
+        }
+      ],
+      "publishedAt": "2026-11-24T09:30:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "address": {"postalAddress": {"addressLocality": "London", "addressRegion": "England", "addressCountry": "United Kingdom"}},
+      "jobUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005001",
+      "applyUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005001/application",
+      "descriptionHtml": "<p>Build retrieval systems &amp; evals for our customers.</p><ul><li>Python</li><li>LLM evaluation</li></ul>",
+      "descriptionPlain": "Build retrieval systems & evals for our customers.",
+      "shouldDisplayCompensationOnJobPostings": true,
+      "compensation": {
+        "compensationTierSummary": "£90K – £120K • Offers Equity",
+        "scrapeableCompensationSalarySummary": "£90K - £120K",
+        "compensationTiers": [],
+        "summaryComponents": []
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000005002",
+      "title": "Data Engineer",
+      "employmentType": "Contract",
+      "location": "Remote",
+      "secondaryLocations": [],
+      "updatedAt": "2026-11-30T12:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005002",
+      "applyUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005002/application",
+      "descriptionHtml": "<p>Own our data pipelines.</p>",
+      "shouldDisplayCompensationOnJobPostings": false,
+      "compensation": {"scrapeableCompensationSalarySummary": "$1 - $2"}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000005003",
+      "title": "Unlisted Role",
+      "location": "London",
+      "publishedAt": "2026-11-25T09:30:00.000+00:00",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005003",
+      "descriptionHtml": "<p>Not public.</p>"
+    }
+  ]
+}

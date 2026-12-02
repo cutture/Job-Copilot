@@ -11,10 +11,18 @@ from job_copilot import sources
 
 SAVED = Path(__file__).parent / "saved_responses"
 # A careers URL for each employer board's invented saved board.
-CAREERS_URLS = {"Greenhouse": "https://job-boards.greenhouse.io/northwindlabs"}
+CAREERS_URLS = {
+    "Greenhouse": "https://job-boards.greenhouse.io/northwindlabs",
+    "Ashby": "https://jobs.ashbyhq.com/northwind-labs",
+    "Lever": "https://jobs.lever.co/northwind-labs",
+}
+ASHBY_ID = "00000000-0000-4000-8000-00000000500"
+LEVER_ID = "00000000-0000-4000-8000-00000000600"
 # The posting dates in each adapter's saved responses, by posting ID.
 POSTED = {
     "Greenhouse": {"4001": date(2026, 10, 28), "4002": None},
+    "Ashby": {f"{ASHBY_ID}1": date(2026, 11, 24), f"{ASHBY_ID}2": None},
+    "Lever": {f"{LEVER_ID}1": date(2026, 11, 18), f"{LEVER_ID}2": None},
     "Jobicy": {"9001": date(2026, 11, 20), "9002": None},
 }
 # A job feed is searched by the Profile's roles.
@@ -23,11 +31,14 @@ ROLES = ["Applied AI Engineer"]
 
 def saved(source: str) -> Any:
     def fetch(url: str) -> Any:
+        folder = SAVED / source.lower()
         if "/status" in url:
             name = "status.json"
         else:
-            name = "jobs.json" if "/jobs" in url else "board.json"
-        return json.loads((SAVED / source.lower() / name).read_text(encoding="utf-8"))
+            # Greenhouse answers its board's name apart from its jobs; the others list jobs only.
+            has_board = (folder / "board.json").exists()
+            name = "board.json" if has_board and "/jobs" not in url else "jobs.json"
+        return json.loads((folder / name).read_text(encoding="utf-8"))
 
     return fetch
 
@@ -175,8 +186,10 @@ def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: 
 @pytest.mark.parametrize(
     "url",
     [
-        "https://jobs.lever.co/northwindlabs",
         "https://careers.example.com/jobs",
+        "https://jobs.ashbyhq.com/",
+        "http://jobs.lever.co/northwind-labs",
+        "https://jobs.lever.co.example.com/northwind-labs",
         "http://boards.greenhouse.io/northwindlabs",
         "https://boards.greenhouse.io.example.com/northwindlabs",
         "https://boards.greenhouse.io/",
@@ -186,3 +199,90 @@ def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: 
 )
 def test_other_urls_are_unsupported(url: str) -> None:
     assert sources.find_board(url) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "token", "api_host"),
+    [
+        ("https://jobs.ashbyhq.com/northwind-labs", "Ashby", "northwind-labs", "api.ashbyhq.com"),
+        (
+            "https://jobs.ashbyhq.com/northwind-labs/00000000-0000-4000-8000-000000005001",
+            "Ashby",
+            "northwind-labs",
+            "api.ashbyhq.com",
+        ),
+        ("https://jobs.lever.co/northwind-labs?team=AI", "Lever", "northwind-labs", "api.lever.co"),
+        ("https://jobs.eu.lever.co/northwind-labs", "Lever", "northwind-labs", "api.eu.lever.co"),
+    ],
+)
+def test_ashby_and_lever_careers_urls_are_recognised(
+    url: str, source: str, token: str, api_host: str
+) -> None:
+    board = sources.find_board(url)
+
+    assert board is not None
+    assert (board.source, board.token, board.api_host) == (source, token, api_host)
+
+
+def test_a_boards_name_comes_tidied_from_its_careers_url() -> None:
+    def name(token: str) -> str:
+        return sources.LEVER.employer_name(sources.Board("Lever", "api.lever.co", token))
+
+    assert name("northwind-labs") == "Northwind Labs"
+    assert name("NorthwindLabs") == "NorthwindLabs"
+    assert name("northwindlabs") == "northwindlabs"
+
+
+def test_the_ashby_posting_date_is_published_at_never_updated_at_and_unlisted_jobs_are_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sources, "fetch_json", saved("Ashby"))
+    board = sources.find_board(CAREERS_URLS["Ashby"])
+    assert board is not None
+
+    postings = {p.external_id: p for p in sources.ASHBY.postings(board)}
+
+    assert sources.ASHBY.date_field == "publishedAt"
+    # ...5002 has only updatedAt, and ...5003 isn't listed.
+    assert {i: p.posted_on for i, p in postings.items()} == POSTED["Ashby"]
+    first = postings[f"{ASHBY_ID}1"]
+    assert first.apply_url.startswith("https://jobs.ashbyhq.com/northwind-labs/")
+    assert first.text.split("\n")[:5] == [
+        "Applied AI Engineer",
+        "Location: London (England, United Kingdom); SF Office (San Francisco, California, "
+        "United States)",
+        "Workplace: Hybrid",
+        "Type: Full-time",
+        "Salary: £90K - £120K",
+    ]
+    # Pay the employer chose not to show stays out.
+    assert "Salary" not in postings[f"{ASHBY_ID}2"].text
+
+
+def test_the_lever_posting_date_is_created_at_never_updated_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sources, "fetch_json", saved("Lever"))
+    board = sources.find_board(CAREERS_URLS["Lever"])
+    assert board is not None
+
+    postings = {p.external_id: p for p in sources.LEVER.postings(board)}
+
+    assert sources.LEVER.date_field == "createdAt"
+    assert {i: p.posted_on for i, p in postings.items()} == POSTED["Lever"]
+    first = postings[f"{LEVER_ID}1"]
+    assert first.apply_url == f"https://jobs.lever.co/northwind-labs/{LEVER_ID}1"
+    assert first.text.split("\n") == [
+        "Machine Learning Engineer",
+        "Location: Berlin; San Francisco, California",
+        "Workplace: Hybrid",
+        "Type: Full-time",
+        "Salary: 120,000–160,000 EUR a year",
+        "Train and ship models & evals.",
+        "What you'll do",
+        "Ship evaluation suites",
+        "Own training pipelines",
+        "Visa sponsorship is available.",
+    ]
+    # Without allLocations, the posting's one location is used.
+    assert postings[f"{LEVER_ID}2"].text.split("\n")[1] == "Location: Remote"

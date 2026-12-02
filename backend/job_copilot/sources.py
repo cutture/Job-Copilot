@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 
 import httpx
 
@@ -74,19 +74,51 @@ def plain_text(markup: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
-class Greenhouse:
-    source = "Greenhouse"
-    # One employer's board, added to the Watchlist by its careers URL.
+class EmployerBoard:
+    """One employer's board, added to the Watchlist by its careers URL and listed whole."""
+
+    source: str
     reads_careers_urls = True
-    date_field = "first_published"
-    # ponytail: Greenhouse publishes no polling limit; 15 minutes keeps repeat searches polite.
+    # ponytail: these boards publish no polling limit; 15 minutes keeps repeat searches polite.
     poll_interval = timedelta(minutes=15)
+    # A posting gone from the board's list has closed.
+    expires_when_missing = True
+    # Careers page host -> API host.
+    HOSTS: dict[str, str]
+
+    def board(self, url: str) -> Board | None:
+        parts = urlsplit(url.strip())
+        api_host = self.HOSTS.get(parts.hostname or "")
+        if parts.scheme != "https" or api_host is None:
+            return None
+        token = self._token(parts)
+        return Board(self.source, api_host, token) if TOKEN.match(token) else None
+
+    def _token(self, parts: SplitResult) -> str:
+        segments = [s for s in parts.path.split("/") if s]
+        return segments[0] if segments else ""
+
+    def employer_name(self, board: Board) -> str:
+        """The board's name from its careers URL, tidied: "northwind-labs" -> "Northwind Labs"."""
+        words = " ".join(re.split(r"[-_]+", board.token)).strip()
+        return words.title() if words == words.lower() and " " in words else words
+
+    def closed(self, external_ids: list[str]) -> set[str]:
+        """A board's postings close by leaving its list, so none are asked about."""
+        return set()
+
+    def note(self, roles: list[str]) -> str | None:
+        """A board is searched whole, so roles never limit it."""
+        return None
+
+
+class Greenhouse(EmployerBoard):
+    source = "Greenhouse"
+    date_field = "first_published"
     # Shown after the employer: "Northwind Labs on Greenhouse job board".
     credit_text = "on Greenhouse job board"
     # The Apply link opens the posting on the employer's own board.
     apply_url_field = "absolute_url"
-    # A posting gone from the board's list has closed.
-    expires_when_missing = True
     HOSTS = {
         "boards.greenhouse.io": "boards-api.greenhouse.io",
         "job-boards.greenhouse.io": "boards-api.greenhouse.io",
@@ -94,17 +126,10 @@ class Greenhouse:
         "job-boards.eu.greenhouse.io": "boards-api.eu.greenhouse.io",
     }
 
-    def board(self, url: str) -> Board | None:
-        parts = urlsplit(url.strip())
-        api_host = self.HOSTS.get(parts.hostname or "")
-        if parts.scheme != "https" or api_host is None:
-            return None
-        segments = [s for s in parts.path.split("/") if s]
-        if segments[:2] == ["embed", "job_board"]:
-            token = parse_qs(parts.query).get("for", [""])[0]
-        else:
-            token = segments[0] if segments else ""
-        return Board(self.source, api_host, token) if TOKEN.match(token) else None
+    def _token(self, parts: SplitResult) -> str:
+        if [s for s in parts.path.split("/") if s][:2] == ["embed", "job_board"]:
+            return parse_qs(parts.query).get("for", [""])[0]
+        return super()._token(parts)
 
     def _api(self, board: Board) -> str:
         return f"https://{board.api_host}/v1/boards/{board.token}"
@@ -125,14 +150,6 @@ class Greenhouse:
         """The job's application form: its questions, and its compliance and demographic ones."""
         found: dict[str, Any] = fetch_json(f"{self._api(board)}/jobs/{external_id}?questions=true")
         return found
-
-    def closed(self, external_ids: list[str]) -> set[str]:
-        """Greenhouse postings close by leaving the board's list, so none are asked about."""
-        return set()
-
-    def note(self, roles: list[str]) -> str | None:
-        """A board is searched whole, so roles never limit it."""
-        return None
 
     def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
         answer = fetch_json(f"{self._api(board)}/jobs?content=true")
@@ -167,19 +184,213 @@ def _date(value: Any) -> date | None:
 PERIODS = {"yearly": "a year", "monthly": "a month", "weekly": "a week", "hourly": "an hour"}
 
 
-def _salary(job: dict[str, Any]) -> str | None:
-    """Jobicy's pay as a line the Filter's minimum-pay check can read."""
+def _pay(low: Any, high: Any, currency: Any, period: str) -> str | None:
+    """A pay range as a line the Filter's minimum-pay check can read."""
     bounds = [
-        f"{value:,.0f}"
-        for value in (job.get("salaryMin"), job.get("salaryMax"))
-        if isinstance(value, int | float) and value > 0
+        f"{value:,.0f}" for value in (low, high) if isinstance(value, int | float) and value > 0
     ]
     if not bounds:
         return None
-    currency = strip_controls(str(job.get("salaryCurrency") or ""))
-    period = PERIODS.get(str(job.get("salaryPeriod") or ""), "")
     pay = "–".join(dict.fromkeys(bounds))
+    currency = strip_controls(str(currency or ""))
     return " ".join(part for part in ("Salary:", pay, currency, period) if part)
+
+
+def _salary(job: dict[str, Any]) -> str | None:
+    """Jobicy's pay."""
+    period = PERIODS.get(str(job.get("salaryPeriod") or ""), "")
+    return _pay(job.get("salaryMin"), job.get("salaryMax"), job.get("salaryCurrency"), period)
+
+
+def _text(lines: list[str]) -> str:
+    """A posting's text: its non-empty lines, capped, with no NUL characters."""
+    return "\n".join(line for line in lines if line).replace(chr(0), "")[:MAX_POSTING_LENGTH]
+
+
+def _clean(value: Any) -> str:
+    return " ".join(strip_controls(str(value or "")).split())
+
+
+class Ashby(EmployerBoard):
+    """An employer's board on Ashby, through its public job posting API.
+
+    Source test, checked 2026-12-03 against the job posting API docs (updated 23 Oct 2026), the
+    Customer Terms of Service (updated 29 Sep 2025) and the AI Terms (updated 2 Dec 2026). The
+    public API needs no key, and the terms are silent on reading, storing or rating public
+    postings. Their one restrictive line bars customers from accessing the Service "to build a
+    competitive product"; a person's own job search doesn't compete with an applicant tracker.
+    """
+
+    source = "Ashby"
+    date_field = "publishedAt"
+    # Shown after the employer: "Northwind Labs on Ashby job board".
+    credit_text = "on Ashby job board"
+    # The Apply link opens the posting on the employer's own board.
+    apply_url_field = "jobUrl"
+    HOSTS = {"jobs.ashbyhq.com": "api.ashbyhq.com"}
+    WORKPLACES = {"OnSite": "On-site", "Remote": "Remote", "Hybrid": "Hybrid"}
+    TYPES = {
+        "FullTime": "Full-time",
+        "PartTime": "Part-time",
+        "Intern": "Internship",
+        "Contract": "Contract",
+        "Temporary": "Temporary",
+    }
+
+    def credit_url(self, board: Board) -> str:
+        return f"https://jobs.ashbyhq.com/{board.token}"
+
+    def _place(self, name: Any, address: Any) -> str:
+        """A location's name, with any city, region or country its address adds in brackets."""
+        name = _clean(name)
+        postal = address.get("postalAddress") if isinstance(address, dict) else None
+        parts = postal if isinstance(postal, dict) else {}
+        extras = [
+            part
+            for part in dict.fromkeys(
+                _clean(parts.get(key))
+                for key in ("addressLocality", "addressRegion", "addressCountry")
+            )
+            if part and part.lower() not in name.lower()
+        ]
+        if not name:
+            return ", ".join(extras)
+        return f"{name} ({', '.join(extras)})" if extras else name
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(
+            f"https://{board.api_host}/posting-api/job-board/{board.token}?includeCompensation=true"
+        )
+        postings = []
+        for job in answer.get("jobs") or []:
+            title = strip_controls(str(job.get("title") or ""))[:MAX_TITLE_LENGTH]
+            if not title or not job.get("id") or job.get("isListed") is False:
+                continue
+            location = self._place(job.get("location"), job.get("address"))
+            others = [
+                self._place(other.get("location"), other.get("address"))
+                for other in job.get("secondaryLocations") or []
+                if isinstance(other, dict)
+            ]
+            places = [place for place in dict.fromkeys([location, *others]) if place]
+            pay = job.get("compensation") if isinstance(job.get("compensation"), dict) else {}
+            salary = _clean(pay.get("scrapeableCompensationSalarySummary"))
+            shown = job.get("shouldDisplayCompensationOnJobPostings") is not False
+            text = _text(
+                [
+                    title,
+                    f"Location: {'; '.join(places)}" if places else "",
+                    _line("Workplace", self.WORKPLACES.get(str(job.get("workplaceType")))),
+                    _line("Type", self.TYPES.get(str(job.get("employmentType")))),
+                    f"Salary: {salary}" if salary and shown else "",
+                    plain_text(html.unescape(str(job.get("descriptionHtml") or ""))),
+                ]
+            )
+            postings.append(
+                SourcePosting(
+                    external_id=str(job["id"]),
+                    title=title,
+                    location=location or (places[0] if places else ""),
+                    text=text,
+                    posted_on=_date(job.get(self.date_field)),
+                    apply_url=str(job.get(self.apply_url_field) or ""),
+                )
+            )
+        return postings
+
+
+class Lever(EmployerBoard):
+    """An employer's board on Lever, through its public Postings API.
+
+    Source test, checked 2026-12-03 against the Postings API README and the Terms of Service
+    (updated 25 Aug 2023). The public API needs no key for reading, and its README says
+    published postings "may be scraped by third parties". The Terms are a customer agreement
+    and say nothing about reading, storing or rating public postings.
+    """
+
+    source = "Lever"
+    date_field = "createdAt"
+    # Shown after the employer: "Northwind Labs on Lever job board".
+    credit_text = "on Lever job board"
+    # The Apply link opens the posting on the employer's own board.
+    apply_url_field = "hostedUrl"
+    HOSTS = {"jobs.lever.co": "api.lever.co", "jobs.eu.lever.co": "api.eu.lever.co"}
+    WORKPLACES = {"on-site": "On-site", "remote": "Remote", "hybrid": "Hybrid"}
+    PERIODS = {
+        "per-year-salary": "a year",
+        "per-month-salary": "a month",
+        "per-week-salary": "a week",
+        "per-day-wage": "a day",
+        "per-hour-wage": "an hour",
+    }
+
+    def credit_url(self, board: Board) -> str:
+        host = "jobs.eu.lever.co" if ".eu." in board.api_host else "jobs.lever.co"
+        return f"https://{host}/{board.token}"
+
+    def _posted_on(self, value: Any) -> date | None:
+        """Lever's createdAt is milliseconds since 1970."""
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            return None
+        try:
+            return datetime.fromtimestamp(value / 1000, UTC).date()
+        except (OverflowError, OSError, ValueError):
+            return None
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(f"https://{board.api_host}/v0/postings/{board.token}?mode=json")
+        postings = []
+        for job in answer if isinstance(answer, list) else []:
+            title = strip_controls(str(job.get("text") or ""))[:MAX_TITLE_LENGTH]
+            if not title or not job.get("id"):
+                continue
+            categories = job.get("categories") or {}
+            places = [_clean(place) for place in categories.get("allLocations") or []]
+            places = [p for p in dict.fromkeys(places) if p] or [_clean(categories.get("location"))]
+            places = [p for p in places if p]
+            pay = job.get("salaryRange") or {}
+            salary = _pay(
+                pay.get("min"),
+                pay.get("max"),
+                pay.get("currency"),
+                self.PERIODS.get(str(pay.get("interval")), ""),
+            )
+            sections = [
+                part
+                for item in job.get("lists") or []
+                if isinstance(item, dict)
+                for part in (
+                    _clean(item.get("text")),
+                    plain_text(f"<ul>{html.unescape(str(item.get('content') or ''))}</ul>"),
+                )
+            ]
+            text = _text(
+                [
+                    title,
+                    f"Location: {'; '.join(places)}" if places else "",
+                    _line("Workplace", self.WORKPLACES.get(str(job.get("workplaceType")))),
+                    _line("Type", _clean(categories.get("commitment"))),
+                    salary or "",
+                    plain_text(html.unescape(str(job.get("description") or ""))),
+                    *sections,
+                    plain_text(html.unescape(str(job.get("additional") or ""))),
+                ]
+            )
+            postings.append(
+                SourcePosting(
+                    external_id=str(job["id"]),
+                    title=title,
+                    location=places[0] if places else "",
+                    text=text,
+                    posted_on=self._posted_on(job.get(self.date_field)),
+                    apply_url=str(job.get(self.apply_url_field) or ""),
+                )
+            )
+        return postings
+
+
+def _line(label: str, value: str | None) -> str:
+    return f"{label}: {value}" if value else ""
 
 
 class Jobicy:
@@ -308,10 +519,14 @@ class Jobicy:
         return found
 
 
-Adapter = Greenhouse | Jobicy
+Adapter = Greenhouse | Ashby | Lever | Jobicy
 GREENHOUSE = Greenhouse()
+ASHBY = Ashby()
+LEVER = Lever()
 JOBICY = Jobicy()
-ADAPTERS: dict[str, Adapter] = {GREENHOUSE.source: GREENHOUSE, JOBICY.source: JOBICY}
+ADAPTERS: dict[str, Adapter] = {
+    adapter.source: adapter for adapter in (GREENHOUSE, ASHBY, LEVER, JOBICY)
+}
 
 
 def find_board(url: str) -> Board | None:
