@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
@@ -46,6 +46,9 @@ class SourcePosting:
     posted_on: date | None
     # As the Source gives it; the search job keeps only https links.
     apply_url: str
+    # A job feed names each posting's employer and credit link; a board's come from the board.
+    employer: str | None = None
+    credit_url: str | None = None
 
 
 class _PlainText(HTMLParser):
@@ -73,6 +76,8 @@ def plain_text(markup: str) -> str:
 
 class Greenhouse:
     source = "Greenhouse"
+    # One employer's board, added to the Watchlist by its careers URL.
+    reads_careers_urls = True
     date_field = "first_published"
     # ponytail: Greenhouse publishes no polling limit; 15 minutes keeps repeat searches polite.
     poll_interval = timedelta(minutes=15)
@@ -120,7 +125,11 @@ class Greenhouse:
         found: dict[str, Any] = fetch_json(f"{self._api(board)}/jobs/{external_id}?questions=true")
         return found
 
-    def postings(self, board: Board) -> list[SourcePosting]:
+    def closed(self, external_ids: list[str]) -> set[str]:
+        """Greenhouse postings close by leaving the board's list, so none are asked about."""
+        return set()
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
         answer = fetch_json(f"{self._api(board)}/jobs?content=true")
         postings = []
         for job in answer.get("jobs") or []:
@@ -150,9 +159,139 @@ def _date(value: Any) -> date | None:
         return None
 
 
-Adapter = Greenhouse
+PERIODS = {"yearly": "a year", "monthly": "a month", "weekly": "a week", "hourly": "an hour"}
+
+
+def _salary(job: dict[str, Any]) -> str | None:
+    """Jobicy's pay as a line the Filter's minimum-pay check can read."""
+    bounds = [
+        f"{value:,.0f}"
+        for value in (job.get("salaryMin"), job.get("salaryMax"))
+        if isinstance(value, int | float) and value > 0
+    ]
+    if not bounds:
+        return None
+    currency = strip_controls(str(job.get("salaryCurrency") or ""))
+    period = PERIODS.get(str(job.get("salaryPeriod") or ""), "")
+    pay = "–".join(dict.fromkeys(bounds))
+    return " ".join(part for part in ("Salary:", pay, currency, period) if part)
+
+
+class Jobicy:
+    """Remote jobs from many employers, through Jobicy's free public API.
+
+    Source test, checked 2026-12-02 against the API docs (updated 26 Nov 2026), the API README and
+    the Terms of Service (updated Sep 2026). The API docs allow storing and processing job data
+    and using AI on it, with Jobicy credited as the source with a clickable link, and never
+    presenting listings as your own. The general Terms' limits on derivative works and
+    redistribution don't name the API, and they exempt "our official API under its terms".
+    """
+
+    source = "Jobicy"
+    # A job feed, added to the Watchlist as a whole rather than by a careers URL.
+    reads_careers_urls = False
+    date_field = "pubDate"
+    # Jobicy: start a new automated pass "no more than once per hour".
+    poll_interval = timedelta(hours=1)
+    credit_text = "Jobicy"
+    # The free API's url is the job's page on Jobicy, so Apply stays on Jobicy, as its terms ask.
+    apply_url_field = "url"
+    # The feed lists only the newest jobs, so a missing one hasn't closed: Jobicy is asked.
+    expires_when_missing = False
+    API = "https://jobicy.com/api/jobs"
+    HOST = "jobicy.com"
+    # Each kept posting may be rated, so one search asks for this many.
+    COUNT = 50
+    # Jobicy's status check takes at most this many IDs a call.
+    STATUS_BATCH = 100
+    # Jobicy's tag is 2 to 140 characters; commas mean any of them.
+    MAX_TAG = 140
+    BOARD = Board("Jobicy", HOST, "remote-jobs")
+
+    def board(self, url: str) -> Board | None:
+        return None
+
+    def employer_name(self, board: Board) -> str:
+        return "Jobicy"
+
+    def credit_url(self, board: Board) -> str:
+        return f"https://{self.HOST}/"
+
+    def tag(self, roles: list[str]) -> str:
+        """The Profile's roles as Jobicy's "any of these" keyword list."""
+        tag = ""
+        for role in roles:
+            cleaned = " ".join(re.sub(r'[,"]', " ", strip_controls(role)).split())
+            joined = f"{tag}, {cleaned}" if tag else cleaned
+            if cleaned and len(joined) <= self.MAX_TAG:
+                tag = joined
+        return tag
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        tag = self.tag(roles or [])
+        if len(tag) < 2:
+            raise ValueError("Jobicy is searched by the roles in your Profile.")
+        answer = fetch_json(f"{self.API}?{urlencode({'count': self.COUNT, 'tag': tag})}")
+        today = datetime.now().date()
+        postings = []
+        for job in answer.get("jobs") or []:
+            title = strip_controls(str(job.get("jobTitle") or ""))[:MAX_TITLE_LENGTH]
+            url = str(job.get(self.apply_url_field) or "")
+            if not title or job.get("id") is None or urlsplit(url).hostname != self.HOST:
+                continue
+            expires = _date(job.get("expiryDate"))
+            if expires and expires < today:
+                continue
+            location = strip_controls(str(job.get("jobGeo") or "")) or "Anywhere"
+            kinds = ", ".join(strip_controls(str(k)) for k in job.get("jobType") or [])
+            level = strip_controls(str(job.get("jobLevel") or ""))
+            body = plain_text(html.unescape(str(job.get("jobDescription") or "")))
+            lines = [
+                title,
+                f"Location: {location}",
+                f"Type: {kinds}" if kinds else "",
+                f"Level: {level}" if level else "",
+                _salary(job) or "",
+                body,
+            ]
+            text = "\n".join(line for line in lines if line).replace(chr(0), "")
+            employer = strip_controls(str(job.get("companyName") or ""))[:MAX_TITLE_LENGTH]
+            postings.append(
+                SourcePosting(
+                    external_id=str(job["id"]),
+                    title=title,
+                    location=location,
+                    text=text[:MAX_POSTING_LENGTH],
+                    posted_on=_date(job.get(self.date_field)),
+                    apply_url=url,
+                    employer=employer or None,
+                    credit_url=url,
+                )
+            )
+        return postings
+
+    def closed(self, external_ids: list[str]) -> set[str]:
+        """The postings Jobicy says have closed: expired, filled or past their expiry date.
+
+        "unknown" isn't treated as closed, as Jobicy asks.
+        """
+        ids = [i for i in external_ids if i.isdigit()]
+        found: set[str] = set()
+        for start in range(0, len(ids), self.STATUS_BATCH):
+            batch = ",".join(ids[start : start + self.STATUS_BATCH])
+            answer = fetch_json(f"{self.API}/status?{urlencode({'ids': batch})}")
+            found |= {
+                str(job.get("id"))
+                for job in answer.get("jobs") or []
+                if job.get("status") == "closed"
+            }
+        return found
+
+
+Adapter = Greenhouse | Jobicy
 GREENHOUSE = Greenhouse()
-ADAPTERS: dict[str, Adapter] = {GREENHOUSE.source: GREENHOUSE}
+JOBICY = Jobicy()
+ADAPTERS: dict[str, Adapter] = {GREENHOUSE.source: GREENHOUSE, JOBICY.source: JOBICY}
 
 
 def find_board(url: str) -> Board | None:

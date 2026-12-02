@@ -87,6 +87,27 @@ describe("Search", () => {
     expect(await screen.findByText(/Northwind Labs \(Greenhouse\)/)).toBeTruthy();
   });
 
+  it("adds Jobicy as a job feed, then lists it as removable", async () => {
+    let added = false;
+    const calls = serve({
+      "GET /api/search": () => status(5),
+      "GET /api/watchlist": () => json(added ? [{ id: "j", name: "Jobicy", source: "Jobicy", failure: null }] : []),
+      "POST /api/watchlist/feeds/jobicy": () => {
+        added = true;
+        return json({ id: "j", name: "Jobicy", source: "Jobicy", failure: null }, 201);
+      },
+    });
+    render(<Search onProgress={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a job source" }));
+    expect(screen.getByText(/Jobicy: remote jobs from many employers/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Jobicy" }));
+
+    expect(await screen.findByRole("button", { name: "Remove Jobicy" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Jobicy" })).toBeNull();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/watchlist/feeds/jobicy")).toBe(true);
+  });
+
   it("starts a search and shows the runs left", async () => {
     let runsLeft = 1;
     serve({

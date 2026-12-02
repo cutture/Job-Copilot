@@ -1,0 +1,60 @@
+{
+  "apiVersion": "2.4.1",
+  "friendlyNotice": "Invented saved response for tests.",
+  "jobCount": 4,
+  "lastUpdate": "2026-11-29T08:00:00+00:00",
+  "hasMore": false,
+  "success": true,
+  "jobs": [
+    {
+      "id": 9001,
+      "url": "https://jobicy.com/jobs/9001-applied-ai-engineer",
+      "jobTitle": "Applied AI Engineer",
+      "companyName": "Northwind Labs",
+      "companySlug": "northwind-labs",
+      "companyLogo": false,
+      "jobIndustry": ["Engineering"],
+      "jobType": ["Full-Time"],
+      "jobGeo": "Europe",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Build retrieval systems.",
+      "jobDescription": "<p>Build retrieval systems with <strong>Python</strong> &amp; evaluate them.</p><ul><li>RAG</li></ul>",
+      "pubDate": "2026-11-20T12:26:09+00:00",
+      "expiryDate": null,
+      "salaryMin": 90000,
+      "salaryMax": 125000,
+      "salaryCurrency": "EUR",
+      "salaryPeriod": "yearly"
+    },
+    {
+      "id": 9002,
+      "url": "https://jobicy.com/jobs/9002-ml-platform-engineer",
+      "jobTitle": "ML Platform Engineer",
+      "companyName": "Example Co",
+      "jobType": ["Contract"],
+      "jobGeo": "Anywhere",
+      "jobLevel": "Midweight",
+      "jobDescription": "<p>Run model serving.</p>",
+      "updatedDate": "2026-11-28T09:00:00+00:00"
+    },
+    {
+      "id": 9003,
+      "url": "https://ats.example.com/apply/9003",
+      "jobTitle": "Leaves Jobicy",
+      "companyName": "Example Co",
+      "jobGeo": "Anywhere",
+      "jobDescription": "<p>Apply elsewhere.</p>",
+      "pubDate": "2026-11-21T12:00:00+00:00"
+    },
+    {
+      "id": 9004,
+      "url": "https://jobicy.com/jobs/9004-closed-role",
+      "jobTitle": "Closed Role",
+      "companyName": "Example Co",
+      "jobGeo": "Anywhere",
+      "jobDescription": "<p>Gone.</p>",
+      "pubDate": "2026-01-10T12:00:00+00:00",
+      "expiryDate": "2026-02-10T00:00:00+00:00"
+    }
+  ]
+}

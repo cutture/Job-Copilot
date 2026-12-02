@@ -70,7 +70,7 @@ def list_watchlist(user_id: UserId) -> list[WatchlistEntry]:
 def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntry:
     board = sources.find_board(entry.url)
     if board is None:
-        supported = ", ".join(sources.ADAPTERS)
+        supported = ", ".join(s for s, a in sources.ADAPTERS.items() if a.reads_careers_urls)
         raise HTTPException(
             422, f"This careers page isn't supported yet. Supported Sources: {supported}."
         )
@@ -91,6 +91,22 @@ def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntr
         ).fetchone()
     if row is None:
         raise HTTPException(409, f"{name} is already on your Watchlist.")
+    return WatchlistEntry(**row)
+
+
+@router.post("/api/watchlist/feeds/jobicy", status_code=201)
+def add_jobicy(user_id: UserId) -> WatchlistEntry:
+    """Jobicy is a job feed: added as a whole, then searched by the Profile's roles."""
+    board = sources.JOBICY.BOARD
+    with connect() as conn:
+        row: Any = conn.execute(
+            f"""INSERT INTO watchlist (user_id, source, api_host, token, name)
+                VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+                RETURNING {WATCHLIST_FIELDS}""",
+            (user_id, board.source, board.api_host, board.token, sources.JOBICY.source),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(409, "Jobicy is already on your Watchlist.")
     return WatchlistEntry(**row)
 
 
@@ -154,7 +170,7 @@ def search_now(user_id: UserId) -> SearchStatus:
         # One search at a time per person, so two clicks can't both pass the limit check.
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"search:{user_id}",))
         if not conn.execute("SELECT 1 FROM watchlist WHERE user_id = %s", (user_id,)).fetchone():
-            raise HTTPException(409, "Add an employer to your Watchlist first.")
+            raise HTTPException(409, "Add an employer or a job feed to your Watchlist first.")
         next_due = _next_due(conn, user_id)
         if next_due:
             minutes = int((next_due - datetime.now(UTC)).total_seconds() // 60) + 1
@@ -220,7 +236,7 @@ def _save_postings(
     search_id: int | None = None,
 ) -> None:
     adapter = sources.ADAPTERS[board.source]
-    credit_url = adapter.credit_url(board)
+    board_credit_url = adapter.credit_url(board)
     today = datetime.now(UTC).date()
     # Postings the person deleted stay deleted.
     deleted = {
@@ -252,10 +268,10 @@ def _save_postings(
                 posting.text,
                 entry["id"],
                 posting.external_id,
-                entry["name"],
+                posting.employer or entry["name"],
                 posted_on,
                 posting.posted_on is not None,
-                credit_url,
+                posting.credit_url or board_credit_url,
                 posting.apply_url,
                 search_id,
             ),
@@ -270,13 +286,29 @@ def _save_postings(
                WHERE user_id = %s AND watchlist_id = %s""",
             (listed, user_id, entry["id"]),
         )
+    else:
+        # A feed lists only its newest postings, so the Source is asked which have closed.
+        held = conn.execute(
+            """SELECT external_id FROM job_postings
+               WHERE user_id = %s AND watchlist_id = %s AND expired_at IS NULL
+                 AND external_id IS NOT NULL""",
+            (user_id, entry["id"]),
+        ).fetchall()
+        closed = adapter.closed([row["external_id"] for row in held])
+        if closed:
+            conn.execute(
+                """UPDATE job_postings SET expired_at = now()
+                   WHERE user_id = %s AND watchlist_id = %s AND external_id = ANY(%s)""",
+                (user_id, entry["id"], list(closed)),
+            )
 
 
 def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
     with connect() as conn:
         ensure_profile(conn, user_id)
         profile: Any = conn.execute(
-            "SELECT search_window_days, recheck_due FROM profiles WHERE user_id = %s", (user_id,)
+            "SELECT search_window_days, recheck_due, roles FROM profiles WHERE user_id = %s",
+            (user_id,),
         ).fetchone()
         window = profile["search_window_days"]
         if profile["recheck_due"]:
@@ -291,8 +323,18 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
         if checked and now - checked < adapter.poll_interval:
             continue
         board = sources.Board(entry["source"], entry["api_host"], entry["token"])
+        if not adapter.reads_careers_urls and not profile["roles"]:
+            with connect() as conn:
+                conn.execute(
+                    "UPDATE watchlist SET failure = %s WHERE id = %s",
+                    (
+                        f"Add a role to your Profile so {entry['name']} can be searched.",
+                        entry["id"],
+                    ),
+                )
+            continue
         try:
-            postings = adapter.postings(board)
+            postings = adapter.postings(board, profile["roles"])
             with connect() as conn:
                 _save_postings(
                     conn, user_id, entry, board, postings, window, payload.get("search_id")

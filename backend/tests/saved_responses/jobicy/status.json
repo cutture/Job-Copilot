@@ -1,0 +1,12 @@
+{
+  "apiVersion": "2.4.1",
+  "checkedAt": "2026-12-02T10:00:00Z",
+  "count": 3,
+  "jobs": [
+    {"id": 9001, "status": "active"},
+    {"id": 9002, "status": "closed"},
+    {"id": 9005, "status": "unknown"}
+  ],
+  "statusCode": 200,
+  "success": true
+}

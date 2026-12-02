@@ -81,6 +81,16 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
     await refresh().catch(() => {});
   }
 
+  async function addJobicy() {
+    setMessage("");
+    const response = await fetch("/api/watchlist/feeds/jobicy", { method: "POST" }).catch(() => null);
+    if (!response?.ok) {
+      setMessage(response ? await detail(response, "We couldn't add Jobicy.") : "We couldn't add Jobicy.");
+      return;
+    }
+    await refresh().catch(() => {});
+  }
+
   async function removeEmployer(entry: WatchlistEntry) {
     const response = await fetch(`/api/watchlist/${entry.id}`, { method: "DELETE" }).catch(() => null);
     if (!response?.ok) {
@@ -119,6 +129,16 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
           </button>
         </form>
       )}
+      {adding && (
+        <p style={{ margin: "8px 0 0" }}>
+          Job feeds: Jobicy: remote jobs from many employers{" "}
+          {watchlist.some((entry) => entry.source === "Jobicy") ? (
+            <em>(on your Watchlist)</em>
+          ) : (
+            <button onClick={addJobicy}>Add Jobicy</button>
+          )}
+        </p>
+      )}
       {message && <p role="alert">{message}</p>}
       {firstRun && !adding && (
         <div style={{ border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", marginTop: 8 }}>
@@ -140,7 +160,7 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
           Watchlist:{" "}
           {watchlist.map((entry) => (
             <span key={entry.id} style={{ marginRight: 8 }}>
-              {entry.name} ({entry.source}){" "}
+              {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}{" "}
               <button aria-label={`Remove ${entry.name}`} onClick={() => removeEmployer(entry)}>
                 ×
               </button>
