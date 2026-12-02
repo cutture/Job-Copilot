@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CheckIns, Funnel } from "./Funnel";
 
-const stages = { matches: 10, applied: 4, submitted: 3, reported: 2, waiting: 1, interviews: 1, offers: 0 };
+const stages = { matches: 10, apply_clicks: 4, submitted: 3, reported: 2, waiting: 1, interviews: 1, offers: 0 };
 const funnel = {
   sources: [{ source: "Greenhouse", ...stages }],
   total: stages,
@@ -35,9 +35,10 @@ describe("Funnel", () => {
     serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
     render(<Funnel />);
 
-    const table = await screen.findByRole("table", { name: "Funnel" });
+    const table = await screen.findByRole("table", { name: "Stages by Source" });
     const greenhouse = within(table).getByRole("row", { name: /^Greenhouse/ });
     expect(greenhouse.textContent).toBe("Greenhouse104 (40%)3 (75%)1 (50% of 2 reported)0 (0%)1");
+    expect(screen.getByText("1 Submitted is still waiting for an Outcome.")).toBeTruthy();
   });
 
   it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
@@ -45,9 +46,9 @@ describe("Funnel", () => {
     render(<Funnel />);
 
     const table = await screen.findByRole("table", { name: "Interviews by Band" });
-    expect(within(table).getByRole("row", { name: /^High/ }).textContent).toBe("High4 of 31 reported0");
+    expect(within(table).getByRole("row", { name: /^High/ }).textContent).toBe("High314 of 31 reported0");
     expect(within(table).getByRole("row", { name: /^Medium/ }).textContent).toBe(
-      "Medium1 of 2 reported · too few to judge1",
+      "Medium21 of 2 reported · too few to judge1",
     );
     expect(table.textContent).not.toContain("%");
   });
@@ -66,12 +67,23 @@ describe("CheckIns", () => {
     });
     render(<CheckIns />);
 
-    const check = await screen.findByRole("group", { name: "Applied AI Engineer" });
+    const check = await screen.findByRole("group", { name: "Applied AI Engineer at Example Labs" });
     expect(check.textContent).toContain("Applied AI Engineer at Example Labs");
     fireEvent.click(within(check).getByRole("button", { name: "No response" }));
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Check-in" })).toBeNull());
     expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"no_response"}');
+  });
+
+  it("says when the Check-in couldn't load, and retries", async () => {
+    let fail = true;
+    serve({ "/api/check-ins": () => (fail ? new Response("{}", { status: 500 }) : new Response("[]")) });
+    render(<CheckIns />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain("couldn't check");
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("shows nothing when nothing is waiting", async () => {

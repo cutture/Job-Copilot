@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -19,6 +20,8 @@ TEST_DB = os.environ.get(
 os.environ["DATABASE_URL"] = TEST_DB
 
 BACKEND = Path(__file__).resolve().parent.parent
+# A second person, for checking one never sees the other's rows.
+OTHER = UUID("00000000-0000-0000-0000-000000000002")
 
 real_call_provider = gateway.call_provider
 real_send_trace = gateway.send_trace

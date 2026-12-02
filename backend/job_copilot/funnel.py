@@ -4,12 +4,13 @@ apart, never as a miss.
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from job_copilot.bands import Band
 from job_copilot.db import UserId, connect
 
 router = APIRouter()
@@ -18,13 +19,12 @@ router = APIRouter()
 JUDGE_AFTER = 30
 # A Submitted Application with no Outcome this long asks the person whether they heard back.
 CHECK_IN_DAYS = 14
-BANDS = ("High", "Medium", "Low")
 
 
 class Stages(BaseModel):
     matches: int = 0
     # Applications: one is started by each click on Apply.
-    applied: int = 0
+    apply_clicks: int = 0
     submitted: int = 0
     # Submitted Applications with an Outcome, and those still waiting for one.
     reported: int = 0
@@ -39,7 +39,7 @@ class SourceStages(Stages):
 
 
 class BandRow(BaseModel):
-    band: str
+    band: Band
     reported: int
     interviews: int
     waiting: int
@@ -54,7 +54,7 @@ class Funnel(BaseModel):
 
 
 # Each Application's stage, counted the same way by Source and by Band.
-COUNTS = """count(*) AS applied,
+COUNTS = """count(*) AS apply_clicks,
             count(*) FILTER (WHERE a.submitted_at IS NOT NULL) AS submitted,
             count(*) FILTER (WHERE a.outcome IS NOT NULL) AS reported,
             count(*) FILTER (WHERE a.submitted_at IS NOT NULL AND a.outcome IS NULL) AS waiting,
@@ -72,7 +72,10 @@ def get_funnel(user_id: UserId) -> Funnel:
             (user_id,),
         ).fetchall()
         applications = conn.execute(
-            f"SELECT a.source, {COUNTS} FROM applications a WHERE a.user_id = %s GROUP BY a.source",
+            # By the posting's Source, as Matches are, so the two stages always line up.
+            f"""SELECT p.source, {COUNTS} FROM applications a
+                JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
+                WHERE a.user_id = %s GROUP BY p.source""",
             (user_id,),
         ).fetchall()
         bands = {
@@ -94,16 +97,18 @@ def get_funnel(user_id: UserId) -> Funnel:
     return Funnel(
         sources=sources,
         total=total,
-        bands=[
-            BandRow(
-                band=band,
-                reported=bands[band]["reported"] if band in bands else 0,
-                interviews=bands[band]["interviews"] if band in bands else 0,
-                waiting=bands[band]["waiting"] if band in bands else 0,
-                judged=band in bands and bands[band]["reported"] >= JUDGE_AFTER,
-            )
-            for band in BANDS
-        ],
+        bands=[_band_row(band, bands.get(band, {})) for band in get_args(Band)],
+    )
+
+
+def _band_row(band: Band, counts: dict[str, Any]) -> BandRow:
+    reported = counts.get("reported", 0)
+    return BandRow(
+        band=band,
+        reported=reported,
+        interviews=counts.get("interviews", 0),
+        waiting=counts.get("waiting", 0),
+        judged=reported >= JUDGE_AFTER,
     )
 
 
@@ -116,8 +121,8 @@ class CheckIn(BaseModel):
 
 @router.get("/api/check-ins")
 def get_check_ins(user_id: UserId) -> list[CheckIn]:
-    """Submitted Applications with no Outcome after 14 days, oldest first. Reporting an Outcome,
-    No response included, is what clears one."""
+    """Submitted Applications with no Outcome after CHECK_IN_DAYS, oldest first. Reporting an
+    Outcome, No response included, is what clears one."""
     with connect() as conn:
         rows = conn.execute(
             """SELECT a.id AS application_id, p.title, p.employer, a.submitted_at

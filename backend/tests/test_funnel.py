@@ -6,15 +6,14 @@ import psycopg
 from fastapi.testclient import TestClient
 
 from job_copilot.db import SEEDED_USER_ID
-from tests.conftest import TEST_DB
-from tests.test_deletion import OTHER
+from tests.conftest import OTHER, TEST_DB
 
 
 def match(
     source: str = "Greenhouse",
     band: str = "High",
     *,
-    applied: bool = False,
+    apply_clicked: bool = False,
     submitted_days_ago: int | None = None,
     outcome: str | None = None,
     title: str = "Applied AI Engineer",
@@ -34,7 +33,7 @@ def match(
                VALUES (%s, %s, %s, 0, '[]', '[]', '[]', '[]', 3)""",
             (posting_id, user, band),
         )
-        if applied or submitted_days_ago is not None:
+        if apply_clicked or submitted_days_ago is not None:
             conn.execute(
                 """INSERT INTO applications (user_id, job_posting_id, source, band, requirements,
                                              rubric_version, submitted_at, outcome)
@@ -52,7 +51,7 @@ def by_source(funnel: Any) -> dict[str, Any]:
 
 def test_the_funnel_counts_each_stage_from_records_split_by_source(client: TestClient) -> None:
     match("Greenhouse")
-    match("Greenhouse", applied=True)
+    match("Greenhouse", apply_clicked=True)
     match("Greenhouse", submitted_days_ago=3)
     match("Greenhouse", submitted_days_ago=20, outcome="interview")
     match("Greenhouse", submitted_days_ago=30, outcome="offer")
@@ -63,10 +62,10 @@ def test_the_funnel_counts_each_stage_from_records_split_by_source(client: TestC
 
     greenhouse = by_source(funnel)["Greenhouse"]
     assert {
-        k: greenhouse[k] for k in ("matches", "applied", "submitted", "interviews", "offers")
+        k: greenhouse[k] for k in ("matches", "apply_clicks", "submitted", "interviews", "offers")
     } == {
         "matches": 5,
-        "applied": 4,
+        "apply_clicks": 4,
         "submitted": 3,
         "interviews": 2,
         "offers": 1,
@@ -124,3 +123,14 @@ def test_the_funnel_and_check_ins_are_only_the_persons_own(client: TestClient) -
 
     assert client.get("/api/funnel").json()["total"]["matches"] == 0
     assert client.get("/api/check-ins").json() == []
+
+
+def test_apply_clicks_count_under_the_same_source_as_their_match(client: TestClient) -> None:
+    match("Greenhouse", apply_clicked=True)
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute("UPDATE applications SET source = 'Manual Source'")
+
+    sources = by_source(client.get("/api/funnel").json())
+
+    assert list(sources) == ["Greenhouse"]
+    assert (sources["Greenhouse"]["matches"], sources["Greenhouse"]["apply_clicks"]) == (1, 1)
