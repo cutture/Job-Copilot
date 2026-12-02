@@ -8,7 +8,7 @@ import type { AccentColour, Kind, Outcome, Result } from "./labels";
 
 type EvidenceRef = {
   text: string;
-  origin: "resume" | "self_reported" | "profile";
+  origin: "resume" | "self_reported" | "github" | "profile";
   // Deleted after this Pack was Submitted; the Pack stays as it was sent.
   deleted?: boolean;
   // The Evidence item's ID; null for a Profile fact.
@@ -123,6 +123,7 @@ const sectionHeading: CSSProperties = { margin: "12px 0 2px", borderBottom: "1px
 const ORIGINS = {
   resume: { badge: "Direct Evidence", from: "Your resume" },
   self_reported: { badge: "Self-reported", from: "A Profile entry you wrote" },
+  github: { badge: "GitHub", from: "Your public GitHub repositories" },
   profile: { badge: "Your Profile", from: "Your Profile's details" },
 };
 

@@ -174,7 +174,7 @@ def read_resume(filename: str, content: bytes) -> str:
 class EvidenceItem(BaseModel):
     id: int
     text: str
-    origin: Literal["resume", "self_reported"]
+    origin: Literal["resume", "self_reported", "github"]
     confirmed: bool
     created_at: datetime
 
@@ -418,6 +418,8 @@ class Profile(Preferences):
     resume_filename: str | None
     resume_text: str | None
     extraction_status: Literal["queued", "done", "failed"] | None
+    # Public repositories are read from this GitHub account; None until one is connected.
+    github_username: str | None
     evidence: list[EvidenceItem]
 
 
@@ -625,6 +627,51 @@ def read_again(user_id: UserId) -> Profile:
     return get_profile(user_id)
 
 
+# Words too common in Evidence and Requirements to say a new item covers anything.
+COMMON_WORDS = frozenset(
+    """a an and are as at be by for from has have in into is it of on or our the their to was
+    we were with you your using used use work worked working experience years year strong good
+    skills skill knowledge ability able team teams project projects github language topics
+    last updated jan feb mar apr may jun jul aug sep oct nov dec plus etc including new""".split()
+)
+
+
+def _words(text: str) -> set[str]:
+    words = {word.strip(".") for word in re.findall(r"[a-z0-9+#.]+", text.casefold())}
+    return {w for w in words if len(w) > 1 and not w.isdigit() and w not in COMMON_WORDS}
+
+
+def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
+    """Mark unapplied Matches "Profile changed" when newly Confirmed Evidence may cover one of
+    their unmet Requirements, so the person knows which are worth a Rescore."""
+    # ponytail: shared words only, no model; a Requirement worded differently isn't marked.
+    # Ask a model per Match if this misses too much.
+    new = set().union(*map(_words, texts)) if texts else set()
+    if not new:
+        return
+    matches = conn.execute(
+        """SELECT m.job_posting_id, m.requirements FROM matches m
+           WHERE m.user_id = %s AND NOT m.profile_changed
+             AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = m.user_id
+                             AND a.job_posting_id = m.job_posting_id)""",
+        (user_id,),
+    ).fetchall()
+    affected = [
+        m["job_posting_id"]
+        for m in matches
+        if any(
+            r.get("result") != "met" and _words(r.get("requirement", "")) & new
+            for r in m["requirements"]
+        )
+    ]
+    if affected:
+        conn.execute(
+            """UPDATE matches SET profile_changed = true
+               WHERE user_id = %s AND job_posting_id = ANY(%s)""",
+            (user_id, affected),
+        )
+
+
 @router.post("/api/evidence", status_code=201)
 def add_evidence(item: NewEvidence, user_id: UserId) -> EvidenceItem:
     with connect() as conn:
@@ -633,6 +680,7 @@ def add_evidence(item: NewEvidence, user_id: UserId) -> EvidenceItem:
                 VALUES (%s, 'self_reported', %s, true) RETURNING {EVIDENCE_COLUMNS}""",
             (user_id, item.text),
         ).fetchone()
+        notice_new_evidence(conn, user_id, [item.text])
     return EvidenceItem(**row)
 
 
@@ -645,9 +693,10 @@ def confirm_all(user_id: UserId) -> ConfirmedCount:
     with connect() as conn:
         rows = conn.execute(
             """UPDATE evidence SET confirmed = true
-               WHERE user_id = %s AND NOT confirmed RETURNING id""",
+               WHERE user_id = %s AND NOT confirmed RETURNING text""",
             (user_id,),
         ).fetchall()
+        notice_new_evidence(conn, user_id, [row["text"] for row in rows])
     return ConfirmedCount(confirmed=len(rows))
 
 
@@ -656,12 +705,19 @@ def change_evidence(evidence_id: int, change: EvidenceChange, user_id: UserId) -
     # Correcting an item's text confirms it, because the person has now checked it.
     confirmed = True if change.text is not None else change.confirmed
     with connect() as conn:
+        before: Any = conn.execute(
+            "SELECT text, confirmed FROM evidence WHERE id = %s AND user_id = %s FOR UPDATE",
+            (evidence_id, user_id),
+        ).fetchone()
         row: Any = conn.execute(
             f"""UPDATE evidence SET text = COALESCE(%s, text),
                    confirmed = COALESCE(%s, confirmed)
                 WHERE id = %s AND user_id = %s RETURNING {EVIDENCE_COLUMNS}""",
             (change.text, confirmed, evidence_id, user_id),
         ).fetchone()
+        # Newly confirmed, or corrected to say something new.
+        if row and row["confirmed"] and (not before["confirmed"] or row["text"] != before["text"]):
+            notice_new_evidence(conn, user_id, [row["text"]])
     if row is None:
         raise HTTPException(404, "Evidence not found")
     return EvidenceItem(**row)

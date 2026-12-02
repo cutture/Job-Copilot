@@ -123,11 +123,18 @@ def delete_application(application_id: UUID, user_id: UserId) -> None:
 def delete_evidence(evidence_id: int, user_id: UserId) -> None:
     with connect() as conn:
         deleted: Any = conn.execute(
-            "DELETE FROM evidence WHERE id = %s AND user_id = %s RETURNING text",
+            "DELETE FROM evidence WHERE id = %s AND user_id = %s RETURNING text, github_repo",
             (evidence_id, user_id),
         ).fetchone()
         if deleted is None:
             raise HTTPException(404, "Evidence not found")
+        if deleted["github_repo"]:
+            # A refresh from GitHub never adds a deleted repository back.
+            conn.execute(
+                """UPDATE profiles SET github_skipped = array_append(github_skipped, %s)
+                   WHERE user_id = %s""",
+                (deleted["github_repo"], user_id),
+            )
         forget_evidence(conn, user_id, evidence_id, deleted["text"])
 
 

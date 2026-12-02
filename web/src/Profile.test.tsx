@@ -24,6 +24,7 @@ const baseProfile = {
   min_pay: [],
   location_arrangements: ["remote"],
   location_places: [],
+  github_username: null,
   evidence: [
     { id: 1, text: "Python Developer at Example Co", origin: "resume", confirmed: false, created_at: "" },
     { id: 2, text: "Ran Kubernetes services", origin: "self_reported", confirmed: true, created_at: "" },
@@ -292,5 +293,45 @@ describe("Profile setup", () => {
     render(<Profile />);
 
     expect(await screen.findByText(/couldn't read Evidence from your resume/)).toBeTruthy();
+  });
+});
+
+describe("GitHub", () => {
+  it("connects a username and shows its repositories as GitHub items to confirm", async () => {
+    const connected = {
+      ...baseProfile,
+      github_username: "invented-person",
+      evidence: [
+        ...baseProfile.evidence,
+        { id: 3, text: "GitHub project rag-search: Hybrid retrieval.", origin: "github", confirmed: false, created_at: "" },
+      ],
+    };
+    const calls = serve(baseProfile, { "POST /api/github": new Response(JSON.stringify(connected)) });
+    render(<Profile />);
+
+    expect(await screen.findByText(/Only public repositories are read/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("GitHub username"), { target: { value: "invented-person" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    expect(await screen.findByText(/Connected as/)).toBeTruthy();
+    const item = screen.getByText("GitHub project rag-search: Hybrid retrieval.").closest("li")!;
+    expect(item.textContent).toContain("GitHub ·");
+    expect(item.textContent).toContain("Not confirmed");
+    expect(calls.find((c) => c.url === "/api/github")?.body).toBe('{"username":"invented-person"}');
+    expect(screen.getByRole("button", { name: "Refresh from GitHub" })).toBeTruthy();
+  });
+
+  it("says why GitHub couldn't be read", async () => {
+    serve(baseProfile, {
+      "POST /api/github": new Response(JSON.stringify({ detail: "GitHub has no user named nobody-here." }), {
+        status: 422,
+      }),
+    });
+    render(<Profile />);
+
+    fireEvent.change(await screen.findByLabelText("GitHub username"), { target: { value: "nobody-here" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("no user named nobody-here");
   });
 });

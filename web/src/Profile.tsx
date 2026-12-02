@@ -9,7 +9,7 @@ import type { AccentColour } from "./labels";
 type Evidence = {
   id: number;
   text: string;
-  origin: "resume" | "self_reported";
+  origin: "resume" | "self_reported" | "github";
   confirmed: boolean;
 };
 
@@ -38,6 +38,8 @@ type ProfileData = {
   has_photo: boolean;
   // The photo is the uploaded resume's own, used without asking.
   photo_from_resume: boolean;
+  // Public repositories are read from this GitHub account.
+  github_username: string | null;
   evidence: Evidence[];
 };
 
@@ -174,7 +176,7 @@ function EvidenceRow({
         </>
       ) : (
         <>
-          <span>{item.text}</span>{" "}
+          <span>{item.text}</span> {item.origin === "github" && <strong>GitHub ·</strong>}{" "}
           {item.origin === "self_reported" ? (
             <strong>Self-reported</strong>
           ) : item.confirmed ? (
@@ -190,6 +192,80 @@ function EvidenceRow({
         </>
       )}
     </li>
+  );
+}
+
+// Public GitHub repositories, read as unconfirmed Evidence items.
+function GitHub({
+  username,
+  onChanged,
+  onError,
+}: {
+  username: string | null;
+  onChanged: (profile: ProfileData) => void;
+  onError: (error: string) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [reading, setReading] = useState(false);
+
+  async function send(path: string, method: string, failure: string, body?: object) {
+    onError("");
+    setReading(true);
+    const response = await fetch(path, {
+      method,
+      ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    }).catch(() => null);
+    setReading(false);
+    if (!response?.ok) {
+      onError(response ? await detail(response, failure) : failure);
+      return;
+    }
+    setTyped("");
+    onChanged(await response.json());
+  }
+
+  return (
+    <section aria-labelledby="github-heading" style={{ marginTop: 16 }}>
+      <h3 id="github-heading" style={{ marginBottom: 4 }}>
+        GitHub
+      </h3>
+      <p style={{ fontSize: 13, marginTop: 0 }}>
+        Only public repositories are read, and nothing is ever written to GitHub. Each one becomes an item to confirm,
+        edit or delete.
+      </p>
+      {username ? (
+        <p>
+          Connected as <b>{username}</b>.{" "}
+          <button
+            disabled={reading}
+            onClick={() => send("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
+          >
+            {reading ? "Reading GitHub…" : "Refresh from GitHub"}
+          </button>{" "}
+          <button
+            disabled={reading}
+            onClick={() => send("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
+          >
+            Disconnect
+          </button>
+        </p>
+      ) : (
+        <p>
+          <label>
+            GitHub username{" "}
+            <input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
+          </label>{" "}
+          <button
+            disabled={reading || !typed.trim()}
+            onClick={() =>
+              send("/api/github", "POST", "We couldn't read GitHub. Try again.", { username: typed.trim() })
+            }
+          >
+            {reading ? "Reading GitHub…" : "Connect"}
+          </button>
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -433,6 +509,9 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
             <button onClick={addEvidence} disabled={!newItem.trim()}>
               Add as self-reported
             </button>
+            {profile && (
+              <GitHub username={profile.github_username} onChanged={setProfile} onError={setError} />
+            )}
           </div>
 
           {form && (
