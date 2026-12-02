@@ -19,8 +19,12 @@ The maximum age of a posting a search can add, counted back from the search date
 _Avoid_: Date range, freshness limit
 
 **Watchlist**:
-The employers a person has chosen to follow by adding their careers page.
+The employers a person has chosen to follow by adding their careers page. It can also hold job feeds, such as Jobicy.
 _Avoid_: Target list, favourites
+
+**Job feed**:
+A Source that lists jobs from many employers, such as Jobicy. It is added to the Watchlist as a whole and searched by the Profile's roles.
+_Avoid_: Aggregator, job board
 
 **Manual Source**:
 The Source for Job Posting text a person pastes in from an employer's own career page.
