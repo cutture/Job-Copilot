@@ -98,8 +98,7 @@ describe("Search", () => {
       },
     });
     render(<Search onProgress={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add a job source" }));
-    expect(screen.getByText(/Jobicy: remote jobs from many employers/)).toBeTruthy();
+    expect(await screen.findByText(/Jobicy: remote jobs from many employers/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Add Jobicy" }));
 

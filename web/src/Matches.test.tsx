@@ -37,13 +37,29 @@ describe("Origin", () => {
           employer: "Northwind Labs",
           created_at: new Date().toISOString(),
           credit_url: "https://job-boards.greenhouse.io/northwindlabs",
-          credit_text: "Greenhouse job board",
+          credit_text: "on Greenhouse job board",
         }}
       />,
     );
 
     const link = screen.getByRole("link", { name: "Northwind Labs on Greenhouse job board" });
     expect(link.getAttribute("href")).toBe("https://job-boards.greenhouse.io/northwindlabs");
+  });
+
+  it("credits a job feed as via the feed", () => {
+    render(
+      <Origin
+        posting={{
+          source: "Jobicy",
+          employer: "Northwind Labs",
+          created_at: new Date().toISOString(),
+          credit_url: "https://jobicy.com/jobs/9001-invented-role",
+          credit_text: "via Jobicy",
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Northwind Labs via Jobicy" })).toBeTruthy();
   });
 });
 

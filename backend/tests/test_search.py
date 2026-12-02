@@ -263,7 +263,7 @@ def test_a_posting_without_an_https_apply_link_isnt_added(
     search(client)
 
     assert set(listed(client)) == {"Applied AI Engineer"}
-    assert listed(client)["Applied AI Engineer"]["credit_text"] == "Greenhouse job board"
+    assert listed(client)["Applied AI Engineer"]["credit_text"] == "on Greenhouse job board"
 
 
 def test_a_search_left_unfinished_frees_search_now_after_30_minutes(

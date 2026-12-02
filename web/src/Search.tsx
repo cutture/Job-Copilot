@@ -129,14 +129,10 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
           </button>
         </form>
       )}
-      {adding && (
-        <p style={{ margin: "8px 0 0" }}>
+      {status && !watchlist.some((entry) => entry.source === "Jobicy") && (
+        <p style={{ margin: "8px 0 0", fontSize: 13 }}>
           Job feeds: Jobicy: remote jobs from many employers{" "}
-          {watchlist.some((entry) => entry.source === "Jobicy") ? (
-            <em>(on your Watchlist)</em>
-          ) : (
-            <button onClick={addJobicy}>Add Jobicy</button>
-          )}
+          <button onClick={addJobicy}>Add Jobicy</button>
         </p>
       )}
       {message && <p role="alert">{message}</p>}

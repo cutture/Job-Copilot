@@ -7,7 +7,7 @@ API at fixed hosts, so a pasted careers URL is read for its board name and never
 import html
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -81,7 +81,8 @@ class Greenhouse:
     date_field = "first_published"
     # ponytail: Greenhouse publishes no polling limit; 15 minutes keeps repeat searches polite.
     poll_interval = timedelta(minutes=15)
-    credit_text = "Greenhouse job board"
+    # Shown after the employer: "Northwind Labs on Greenhouse job board".
+    credit_text = "on Greenhouse job board"
     # The Apply link opens the posting on the employer's own board.
     apply_url_field = "absolute_url"
     # A posting gone from the board's list has closed.
@@ -128,6 +129,10 @@ class Greenhouse:
     def closed(self, external_ids: list[str]) -> set[str]:
         """Greenhouse postings close by leaving the board's list, so none are asked about."""
         return set()
+
+    def note(self, roles: list[str]) -> str | None:
+        """A board is searched whole, so roles never limit it."""
+        return None
 
     def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
         answer = fetch_json(f"{self._api(board)}/jobs?content=true")
@@ -193,7 +198,8 @@ class Jobicy:
     date_field = "pubDate"
     # Jobicy: start a new automated pass "no more than once per hour".
     poll_interval = timedelta(hours=1)
-    credit_text = "Jobicy"
+    # Shown after the employer: "Northwind Labs via Jobicy".
+    credit_text = "via Jobicy"
     # The free API's url is the job's page on Jobicy, so Apply stays on Jobicy, as its terms ask.
     apply_url_field = "url"
     # The feed lists only the newest jobs, so a missing one hasn't closed: Jobicy is asked.
@@ -217,22 +223,36 @@ class Jobicy:
     def credit_url(self, board: Board) -> str:
         return f"https://{self.HOST}/"
 
+    def _cleaned(self, roles: list[str]) -> list[str]:
+        cleaned = (" ".join(re.sub(r'[,"]', " ", strip_controls(r)).split()) for r in roles)
+        return [role for role in cleaned if role]
+
     def tag(self, roles: list[str]) -> str:
         """The Profile's roles as Jobicy's "any of these" keyword list."""
         tag = ""
-        for role in roles:
-            cleaned = " ".join(re.sub(r'[,"]', " ", strip_controls(role)).split())
-            joined = f"{tag}, {cleaned}" if tag else cleaned
-            if cleaned and len(joined) <= self.MAX_TAG:
+        for role in self._cleaned(roles):
+            joined = f"{tag}, {role}" if tag else role
+            if len(joined) <= self.MAX_TAG:
                 tag = joined
         return tag
+
+    def note(self, roles: list[str]) -> str | None:
+        """Says when some roles didn't fit in Jobicy's keyword limit."""
+        wanted = len(self._cleaned(roles))
+        used = len(self.tag(roles).split(", ")) if self.tag(roles) else 0
+        if used >= wanted:
+            return None
+        return (
+            f"Jobicy searched {used} of your {wanted} roles: it takes at most "
+            f"{self.MAX_TAG} characters of role names. Shorten or remove some to search them all."
+        )
 
     def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
         tag = self.tag(roles or [])
         if len(tag) < 2:
             raise ValueError("Jobicy is searched by the roles in your Profile.")
         answer = fetch_json(f"{self.API}?{urlencode({'count': self.COUNT, 'tag': tag})}")
-        today = datetime.now().date()
+        today = datetime.now(UTC).date()
         postings = []
         for job in answer.get("jobs") or []:
             title = strip_controls(str(job.get("jobTitle") or ""))[:MAX_TITLE_LENGTH]
@@ -242,7 +262,7 @@ class Jobicy:
             expires = _date(job.get("expiryDate"))
             if expires and expires < today:
                 continue
-            location = strip_controls(str(job.get("jobGeo") or "")) or "Anywhere"
+            location = " ".join(strip_controls(str(job.get("jobGeo") or "")).split()) or "Anywhere"
             kinds = ", ".join(strip_controls(str(k)) for k in job.get("jobType") or [])
             level = strip_controls(str(job.get("jobLevel") or ""))
             body = plain_text(html.unescape(str(job.get("jobDescription") or "")))

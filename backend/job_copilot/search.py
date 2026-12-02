@@ -70,7 +70,9 @@ def list_watchlist(user_id: UserId) -> list[WatchlistEntry]:
 def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntry:
     board = sources.find_board(entry.url)
     if board is None:
-        supported = ", ".join(s for s, a in sources.ADAPTERS.items() if a.reads_careers_urls)
+        supported = ", ".join(
+            source for source, adapter in sources.ADAPTERS.items() if adapter.reads_careers_urls
+        )
         raise HTTPException(
             422, f"This careers page isn't supported yet. Supported Sources: {supported}."
         )
@@ -82,6 +84,10 @@ def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntr
             422,
             f"We couldn't find that employer on {board.source}. Check the URL and try again.",
         ) from None
+    return _add_entry(user_id, board, name)
+
+
+def _add_entry(user_id: UUID, board: sources.Board, name: str) -> WatchlistEntry:
     with connect() as conn:
         row: Any = conn.execute(
             f"""INSERT INTO watchlist (user_id, source, api_host, token, name)
@@ -97,17 +103,7 @@ def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntr
 @router.post("/api/watchlist/feeds/jobicy", status_code=201)
 def add_jobicy(user_id: UserId) -> WatchlistEntry:
     """Jobicy is a job feed: added as a whole, then searched by the Profile's roles."""
-    board = sources.JOBICY.BOARD
-    with connect() as conn:
-        row: Any = conn.execute(
-            f"""INSERT INTO watchlist (user_id, source, api_host, token, name)
-                VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
-                RETURNING {WATCHLIST_FIELDS}""",
-            (user_id, board.source, board.api_host, board.token, sources.JOBICY.source),
-        ).fetchone()
-    if row is None:
-        raise HTTPException(409, "Jobicy is already on your Watchlist.")
-    return WatchlistEntry(**row)
+    return _add_entry(user_id, sources.JOBICY.BOARD, sources.JOBICY.source)
 
 
 @router.delete("/api/watchlist/{entry_id}", status_code=204)
@@ -294,7 +290,12 @@ def _save_postings(
                  AND external_id IS NOT NULL""",
             (user_id, entry["id"]),
         ).fetchall()
-        closed = adapter.closed([row["external_id"] for row in held])
+        try:
+            closed = adapter.closed([row["external_id"] for row in held])
+        except Exception as error:
+            # The new postings are still kept; closed ones are found on a later search.
+            log.warning("Status check on %s failed: %s", board.source, type(error).__name__)
+            closed = set()
         if closed:
             conn.execute(
                 """UPDATE job_postings SET expired_at = now()
@@ -319,20 +320,21 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
     now = datetime.now(UTC)
     for entry in entries:
         adapter = sources.ADAPTERS[entry["source"]]
+        if not adapter.reads_careers_urls and not profile["roles"]:
+            with connect() as conn:
+                conn.execute(
+                    "UPDATE watchlist SET failure = %s WHERE id = %s AND user_id = %s",
+                    (
+                        f"Add a role to your Profile so {entry['name']} can be searched.",
+                        entry["id"],
+                        user_id,
+                    ),
+                )
+            continue
         checked = entry["last_checked_at"]
         if checked and now - checked < adapter.poll_interval:
             continue
         board = sources.Board(entry["source"], entry["api_host"], entry["token"])
-        if not adapter.reads_careers_urls and not profile["roles"]:
-            with connect() as conn:
-                conn.execute(
-                    "UPDATE watchlist SET failure = %s WHERE id = %s",
-                    (
-                        f"Add a role to your Profile so {entry['name']} can be searched.",
-                        entry["id"],
-                    ),
-                )
-            continue
         try:
             postings = adapter.postings(board, profile["roles"])
             with connect() as conn:
@@ -340,8 +342,9 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
                     conn, user_id, entry, board, postings, window, payload.get("search_id")
                 )
                 conn.execute(
-                    "UPDATE watchlist SET failure = NULL, last_checked_at = now() WHERE id = %s",
-                    (entry["id"],),
+                    """UPDATE watchlist SET failure = %s, last_checked_at = now()
+                       WHERE id = %s AND user_id = %s""",
+                    (adapter.note(profile["roles"]), entry["id"], user_id),
                 )
         except Exception as error:
             # One failing Source never stops the others.
@@ -352,7 +355,8 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
             )
             with connect() as conn:
                 conn.execute(
-                    "UPDATE watchlist SET failure = %s WHERE id = %s", (failure, entry["id"])
+                    "UPDATE watchlist SET failure = %s WHERE id = %s AND user_id = %s",
+                    (failure, entry["id"], user_id),
                 )
     finish_search(user_id, payload)
 

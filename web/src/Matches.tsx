@@ -153,8 +153,9 @@ export function age(posting: PostingOrigin): string {
 }
 
 export function Origin({ posting }: { posting: PostingOrigin }) {
-  const where = posting.credit_text ?? posting.source;
-  const name = posting.employer ? `${posting.employer} on ${where}` : where;
+  // A Source's credit reads on from the employer: "on Greenhouse job board", "via Jobicy".
+  const credit = posting.credit_text ?? `on ${posting.source}`;
+  const name = posting.employer ? `${posting.employer} ${credit}` : (posting.credit_text ?? posting.source);
   return posting.credit_url ? (
     <a href={posting.credit_url} target="_blank" rel="noreferrer noopener">
       {name}
