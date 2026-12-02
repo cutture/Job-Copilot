@@ -23,8 +23,9 @@ def fresh_listing(source: str) -> Any:
     """The saved listing with every posting published today, so the Search Window keeps them."""
     listing = json.loads((SAVED / source.lower() / "jobs.json").read_text(encoding="utf-8"))
     field = sources.ADAPTERS[source].date_field
-    for job in listing["jobs"] if isinstance(listing, dict) else listing:
-        # Each date in the format its Source uses: Lever's are milliseconds, Ashby's ISO text.
+    jobs = (listing.get("jobs") or listing["offers"]) if isinstance(listing, dict) else listing
+    for job in jobs:
+        # Each date in the format its Source uses: Lever's are milliseconds, the others' text.
         stamp = int(NOW.timestamp() * 1000) if source == "Lever" else NOW.isoformat()
         job[field] = stamp
     return listing
@@ -35,6 +36,8 @@ def fresh_listing(source: str) -> Any:
     [
         ("Ashby", "Applied AI Engineer", "London, England, United Kingdom"),
         ("Lever", "Machine Learning Engineer", "Berlin, Germany"),
+        ("Workable", "Applied AI Engineer", "London, England, United Kingdom"),
+        ("Recruitee", "Machine Learning Engineer", "Berlin, Germany"),
     ],
 )
 def test_a_posting_whose_second_location_is_preferred_passes_filter(

@@ -1,0 +1,58 @@
+{
+  "offers": [
+    {
+      "id": 7001,
+      "slug": "machine-learning-engineer",
+      "title": "Machine Learning Engineer",
+      "company_name": "Northwind Labs",
+      "status": "published",
+      "location": "Berlin, Berlin, Germany",
+      "locations": [
+        {"id": 1, "name": "Berlin office", "city": "Berlin", "state": "Berlin", "country": "Germany", "country_code": "DE"},
+        {"id": 2, "name": "SF office", "city": "San Francisco", "state": "California", "country": "United States", "country_code": "US"}
+      ],
+      "remote": false,
+      "hybrid": true,
+      "on_site": false,
+      "employment_type_code": "fulltime_permanent",
+      "salary": {"min": "60000", "max": "80000", "period": "year", "currency": "EUR"},
+      "created_at": "2026-11-20 08:00:00 UTC",
+      "published_at": "2026-11-25 10:00:00 UTC",
+      "updated_at": "2026-11-30 09:00:00 UTC",
+      "careers_url": "https://northwind-labs.recruitee.com/o/machine-learning-engineer",
+      "careers_apply_url": "https://northwind-labs.recruitee.com/o/machine-learning-engineer/c/new",
+      "description": "<p>Train and ship models &amp; evals. You will work with the team on the evaluation of our models for customers.</p>",
+      "requirements": "<ul><li>Python</li><li>Use &lt;template&gt; tags well.</li></ul>"
+    },
+    {
+      "id": 7002,
+      "slug": "platform-engineer",
+      "title": "Platform Engineer",
+      "company_name": "Northwind Labs",
+      "status": "published",
+      "location": "Remote",
+      "locations": [],
+      "remote": true,
+      "hybrid": false,
+      "on_site": false,
+      "employment_type_code": "parttime_fixed_term",
+      "salary": {"min": null, "max": null, "period": null, "currency": null},
+      "created_at": "2026-11-21 08:00:00 UTC",
+      "updated_at": "2026-11-29 09:00:00 UTC",
+      "careers_url": "https://northwind-labs.recruitee.com/o/platform-engineer",
+      "description": "<p>Run our cloud platform.</p>",
+      "requirements": ""
+    },
+    {
+      "id": 7003,
+      "slug": "closed-role",
+      "title": "Closed Role",
+      "company_name": "Northwind Labs",
+      "status": "closed",
+      "location": "Berlin",
+      "published_at": "2026-11-24 10:00:00 UTC",
+      "careers_url": "https://northwind-labs.recruitee.com/o/closed-role",
+      "description": "<p>No longer open.</p>"
+    }
+  ]
+}

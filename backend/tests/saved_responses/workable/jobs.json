@@ -1,0 +1,43 @@
+{
+  "name": "Northwind Labs",
+  "description": "",
+  "jobs": [
+    {
+      "title": "Applied AI Engineer",
+      "shortcode": "NW5001AA",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Engineering",
+      "url": "https://apply.workable.com/j/NW5001AA",
+      "shortlink": "https://apply.workable.com/j/NW5001AA",
+      "application_url": "https://apply.workable.com/j/NW5001AA/apply",
+      "published_on": "2026-11-26",
+      "created_at": "2026-11-20",
+      "country": "United Kingdom",
+      "city": "London",
+      "state": "England",
+      "locations": [
+        {"country": "United Kingdom", "countryCode": "GB", "city": "London", "region": "England", "hidden": false},
+        {"country": "France", "countryCode": "FR", "city": "Paris", "region": "Île-de-France", "hidden": true},
+        {"country": "United States", "countryCode": "US", "city": "San Francisco", "region": "California", "hidden": false}
+      ],
+      "description": "<p>Build retrieval systems &amp; evals. You will work with the team on the evaluation of our models for customers.</p><p>Use &lt;template&gt; tags well.</p>"
+    },
+    {
+      "title": "Remote Data Engineer",
+      "shortcode": "NW5002BB",
+      "employment_type": "Contract",
+      "telecommuting": true,
+      "url": "https://apply.workable.com/j/NW5002BB",
+      "created_at": "2026-11-29",
+      "country": "France",
+      "city": "Paris",
+      "state": "Île-de-France",
+      "locations": [
+        {"country": "France", "countryCode": "FR", "city": "Paris", "region": "Île-de-France", "hidden": true}
+      ],
+      "description": "<p>Own our data pipelines.</p>"
+    }
+  ]
+}

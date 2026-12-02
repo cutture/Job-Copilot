@@ -107,8 +107,8 @@ def test_an_employer_is_added_from_its_careers_url(client: TestClient, boards: F
     ("url", "message"),
     [
         (
-            "https://apply.workable.com/northwindlabs",
-            "Supported Sources: Greenhouse, Ashby, Lever.",
+            "https://jobs.smartrecruiters.com/northwindlabs",
+            "Supported Sources: Greenhouse, Ashby, Lever, Workable, Recruitee.",
         ),
         ("https://careers.example.com/jobs", "isn't supported yet"),
         ("https://job-boards.greenhouse.io/nosuchboard", "couldn't find that employer"),

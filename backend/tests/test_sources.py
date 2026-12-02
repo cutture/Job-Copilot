@@ -16,6 +16,8 @@ CAREERS_URLS = {
     "Greenhouse": "https://job-boards.greenhouse.io/northwindlabs",
     "Ashby": "https://jobs.ashbyhq.com/northwind-labs",
     "Lever": "https://jobs.lever.co/northwind-labs",
+    "Workable": "https://apply.workable.com/northwind-labs/",
+    "Recruitee": "https://northwind-labs.recruitee.com/",
 }
 ASHBY_ID = "00000000-0000-4000-8000-00000000500"
 LEVER_ID = "00000000-0000-4000-8000-00000000600"
@@ -24,8 +26,12 @@ POSTED = {
     "Greenhouse": {"4001": date(2026, 10, 28), "4002": None},
     "Ashby": {f"{ASHBY_ID}1": date(2026, 11, 24), f"{ASHBY_ID}2": None},
     "Lever": {f"{LEVER_ID}1": date(2026, 11, 18), f"{LEVER_ID}2": None},
+    "Workable": {"NW5001AA": date(2026, 11, 26), "NW5002BB": None},
+    "Recruitee": {"7001": date(2026, 11, 25), "7002": None},
     "Jobicy": {"9001": date(2026, 11, 20), "9002": None},
 }
+# Enough plain English for Filter's local language check.
+ENGLISH = "You will work with the team on the evaluation of our models for customers."
 # A job feed is searched by the Profile's roles.
 ROLES = ["Applied AI Engineer"]
 
@@ -191,6 +197,11 @@ def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: 
         "https://jobs.ashbyhq.com/",
         "http://jobs.lever.co/northwind-labs",
         "https://jobs.lever.co.example.com/northwind-labs",
+        "https://www.workable.com/",
+        "https://jobs.workable.com/northwind-labs",
+        "https://www.recruitee.com/",
+        "https://careers.northwind.example.com/o/machine-learning-engineer",
+        "https://northwind.recruitee.com.example.com/",
         "http://boards.greenhouse.io/northwindlabs",
         "https://boards.greenhouse.io.example.com/northwindlabs",
         "https://boards.greenhouse.io/",
@@ -286,3 +297,74 @@ def test_the_lever_posting_date_is_created_at_never_updated_at(
     ]
     # Without allLocations, the posting's one location is used.
     assert postings[f"{LEVER_ID}2"].text.split("\n")[1] == "Location: Remote"
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "token"),
+    [
+        ("https://apply.workable.com/northwind-labs/", "Workable", "northwind-labs"),
+        ("https://apply.workable.com/northwind-labs/j/NW5001AA/", "Workable", "northwind-labs"),
+        ("https://northwind-labs.workable.com/", "Workable", "northwind-labs"),
+        ("https://northwind-labs.recruitee.com/", "Recruitee", "northwind-labs"),
+        ("https://northwind-labs.recruitee.com/o/platform-engineer", "Recruitee", "northwind-labs"),
+    ],
+)
+def test_workable_and_recruitee_careers_urls_are_recognised(
+    url: str, source: str, token: str
+) -> None:
+    board = sources.find_board(url)
+
+    assert board is not None
+    assert (board.source, board.token) == (source, token)
+
+
+def test_workable_dates_by_published_on_and_leaves_hidden_locations_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sources, "fetch_json", saved("Workable"))
+    board = sources.find_board(CAREERS_URLS["Workable"])
+    assert board is not None
+
+    postings = {p.external_id: p for p in sources.WORKABLE.postings(board)}
+
+    # NW5002BB has only created_at, so its date isn't provided.
+    assert {i: p.posted_on for i, p in postings.items()} == POSTED["Workable"]
+    first = postings["NW5001AA"]
+    assert first.apply_url == "https://apply.workable.com/j/NW5001AA"
+    assert first.text.split("\n") == [
+        "Applied AI Engineer",
+        "Location: London, England, United Kingdom; San Francisco, California, United States",
+        "Type: Full-time",
+        f"Build retrieval systems & evals. {ENGLISH}",
+        "Use <template> tags well.",
+    ]
+    # A remote job whose only location is hidden reads as remote.
+    assert postings["NW5002BB"].text.split("\n")[1:3] == ["Location: Remote", "Workplace: Remote"]
+    assert "Paris" not in postings["NW5002BB"].text
+
+
+def test_recruitee_dates_by_published_at_never_updated_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sources, "fetch_json", saved("Recruitee"))
+    board = sources.find_board(CAREERS_URLS["Recruitee"])
+    assert board is not None
+
+    postings = {p.external_id: p for p in sources.RECRUITEE.postings(board)}
+
+    # 7002 has only created and updated dates; 7003 isn't published.
+    assert {i: p.posted_on for i, p in postings.items()} == POSTED["Recruitee"]
+    first = postings["7001"]
+    assert first.apply_url == "https://northwind-labs.recruitee.com/o/machine-learning-engineer"
+    assert first.text.split("\n") == [
+        "Machine Learning Engineer",
+        "Location: Berlin, Germany; San Francisco, California, United States",
+        "Workplace: Hybrid",
+        "Type: Full-time, permanent",
+        "Salary: 60,000–80,000 EUR a year",
+        f"Train and ship models & evals. {ENGLISH}",
+        "Python",
+        "Use <template> tags well.",
+    ]
+    second = postings["7002"].text.split("\n")
+    assert second[1:4] == ["Location: Remote", "Workplace: Remote", "Type: Part-time, fixed term"]

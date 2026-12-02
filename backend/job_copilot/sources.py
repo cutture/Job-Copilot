@@ -541,13 +541,241 @@ class Jobicy:
         return found
 
 
-Adapter = Greenhouse | Ashby | Lever | Jobicy
+class Workable(EmployerSource):
+    """An employer's board on Workable, through its public jobs API.
+
+    Source test, checked 2026-12-03 against the public jobs API docs (updated 10 Jun 2025) and the
+    Terms of Service (updated 24 Nov 2026). The API needs no key. The Terms are an agreement with
+    the employers and users who sign up, and are silent on reading, storing or rating public
+    postings. Among signed-up users' duties they bar using "information made available through
+    the Services for any purpose" beyond the Agreement, and going past "fair usage limitations";
+    those bind the people who signed it, not readers of the jobs widget employers publish through.
+
+    Locations, checked live the same day: every job sampled had a location matching its city, and
+    the widget listed the same jobs as each careers page. Locations an employer hides stay out.
+    """
+
+    source = "Workable"
+    # The documented www.workable.com/api/accounts endpoint redirects here.
+    API_HOST = "apply.workable.com"
+    date_field = "published_on"
+    # Shown after the employer: "Northwind Labs on Workable job board".
+    credit_text = "on Workable job board"
+    # The Apply link opens the posting on the employer's own board.
+    apply_url_field = "url"
+    HOSTS = {"apply.workable.com": API_HOST}
+    # Workable's own sites, never an employer's.
+    RESERVED = {"www", "apply", "help", "jobs", "resources", "api", "careers", "blog"}
+
+    def board(self, url: str) -> Board | None:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+        if parts.scheme == "https" and host.endswith(".workable.com"):
+            # An older careers page: northwind-labs.workable.com.
+            token = host.removesuffix(".workable.com")
+            if token not in self.RESERVED and TOKEN.match(token):
+                return Board(self.source, self.API_HOST, token)
+        return super().board(url)
+
+    def _api(self, board: Board) -> str:
+        return f"https://{board.api_host}/api/v1/widget/accounts/{board.token}?details=true"
+
+    def employer_name(self, board: Board) -> str:
+        name = _one_line(fetch_json(self._api(board)).get("name"))
+        return name[:MAX_TITLE_LENGTH] or super().employer_name(board)
+
+    def credit_url(self, board: Board) -> str:
+        return f"https://apply.workable.com/{board.token}/"
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(self._api(board))
+        postings = []
+        for job in answer.get("jobs") or []:
+            title = strip_controls(str(job.get("title") or ""))[:MAX_TITLE_LENGTH]
+            if not title or not job.get("shortcode"):
+                continue
+            remote = job.get("telecommuting") is True
+            # The places the careers page shows; a hidden one is the employer's to keep.
+            shown = [
+                place for place in map(_dict, job.get("locations") or []) if not place.get("hidden")
+            ]
+            places = [
+                _place(place.get("city"), place.get("region"), place.get("country"))
+                for place in shown
+            ]
+            if not job.get("locations"):
+                places.append(_place(job.get("city"), job.get("state"), job.get("country")))
+            places = [place for place in dict.fromkeys(places) if place] or (
+                ["Remote"] if remote else []
+            )
+            postings.append(
+                _employer_posting(
+                    external_id=str(job["shortcode"]),
+                    title=title,
+                    places=places,
+                    workplace="Remote" if remote else None,
+                    kind=_one_line(job.get("employment_type")),
+                    salary="",
+                    body=[plain_text(str(job.get("description") or ""))],
+                    posted_on=_date(job.get(self.date_field)),
+                    apply_url=str(job.get(self.apply_url_field) or ""),
+                )
+            )
+        return postings
+
+
+class Recruitee(EmployerSource):
+    """An employer's board on Recruitee, through its public Careers Site API.
+
+    Source test, checked 2026-12-03 against the Careers Site API docs (updated 9 Jun 2025) and the
+    Tellent Terms and Conditions (modified 15 Jun 2026). The API needs no key, and the Terms are
+    an agreement with subscribing employers that is silent on reading, storing or rating public
+    postings.
+    """
+
+    source = "Recruitee"
+    date_field = "published_at"
+    # Shown after the employer: "Northwind Labs on Recruitee job board".
+    credit_text = "on Recruitee job board"
+    # The Apply link opens the posting on the employer's careers site.
+    apply_url_field = "careers_url"
+    HOSTS: dict[str, str] = {}
+    # Recruitee's own sites, never an employer's.
+    RESERVED = {"www", "app", "api", "docs", "support", "blog", "help"}
+    WORDS = {
+        "fulltime": "Full-time",
+        "parttime": "Part-time",
+        "permanent": "permanent",
+        "fixed": "fixed",
+        "term": "term",
+        "freelance": "Freelance",
+        "internship": "Internship",
+        "traineeship": "Traineeship",
+        "volunteer": "Volunteer",
+        "temporary": "Temporary",
+    }
+    PERIODS = {
+        "year": "a year",
+        "month": "a month",
+        "week": "a week",
+        "day": "a day",
+        "hour": "an hour",
+    }
+
+    def board(self, url: str) -> Board | None:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+        token = host.removesuffix(".recruitee.com")
+        if (
+            parts.scheme != "https"
+            or not host.endswith(".recruitee.com")
+            or token in self.RESERVED
+            or not TOKEN.match(token)
+        ):
+            return None
+        return Board(self.source, host, token)
+
+    def _api(self, board: Board) -> str:
+        return f"https://{board.token}.recruitee.com/api/offers/"
+
+    def employer_name(self, board: Board) -> str:
+        offers = fetch_json(self._api(board)).get("offers") or []
+        name = _one_line(_dict(offers[0]).get("company_name")) if offers else ""
+        return name[:MAX_TITLE_LENGTH] or super().employer_name(board)
+
+    def credit_url(self, board: Board) -> str:
+        return f"https://{board.token}.recruitee.com/"
+
+    def _kind(self, code: Any) -> str:
+        """An employment type code in words: "fulltime_permanent" -> "Full-time, permanent"."""
+        words = [self.WORDS.get(word, word) for word in _one_line(code).split("_") if word]
+        text = ", ".join(words).replace("fixed, term", "fixed term")
+        return text[:1].upper() + text[1:]
+
+    def _posted_on(self, value: Any) -> date | None:
+        """Recruitee writes dates as "2026-11-27 15:40:24 UTC"."""
+        return _date(value[:10]) if isinstance(value, str) else None
+
+    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(self._api(board))
+        postings = []
+        for offer in answer.get("offers") or []:
+            title = strip_controls(str(offer.get("title") or ""))[:MAX_TITLE_LENGTH]
+            if (
+                not title
+                or offer.get("id") is None
+                or offer.get("status", "published") != "published"
+            ):
+                continue
+            places = [
+                _place(place.get("city"), place.get("state"), place.get("country"))
+                or _one_line(place.get("name"))
+                for place in map(_dict, offer.get("locations") or [])
+            ]
+            places = [place for place in dict.fromkeys(places) if place] or [
+                _one_line(offer.get("location"))
+            ]
+            workplace = next(
+                (
+                    label
+                    for flag, label in (
+                        ("remote", "Remote"),
+                        ("hybrid", "Hybrid"),
+                        ("on_site", "On-site"),
+                    )
+                    if offer.get(flag) is True
+                ),
+                None,
+            )
+            pay = _dict(offer.get("salary"))
+            postings.append(
+                _employer_posting(
+                    external_id=str(offer["id"]),
+                    title=title,
+                    places=[place for place in places if place],
+                    workplace=workplace,
+                    kind=self._kind(offer.get("employment_type_code")),
+                    salary=_pay_line(
+                        _number(pay.get("min")),
+                        _number(pay.get("max")),
+                        pay.get("currency"),
+                        self.PERIODS.get(str(pay.get("period")), ""),
+                    ),
+                    body=[
+                        plain_text(str(offer.get("description") or "")),
+                        plain_text(str(offer.get("requirements") or "")),
+                    ],
+                    posted_on=self._posted_on(offer.get(self.date_field)),
+                    apply_url=str(offer.get(self.apply_url_field) or ""),
+                )
+            )
+        return postings
+
+
+def _place(city: Any, region: Any, country: Any) -> str:
+    """A place as "City, Region, Country", leaving out empty or repeated parts."""
+    return ", ".join(
+        part for part in dict.fromkeys(map(_one_line, (city, region, country))) if part
+    )
+
+
+def _number(value: Any) -> float | None:
+    """A pay bound a Source may send as text."""
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+Adapter = Greenhouse | Ashby | Lever | Workable | Recruitee | Jobicy
 GREENHOUSE = Greenhouse()
 ASHBY = Ashby()
 LEVER = Lever()
+WORKABLE = Workable()
+RECRUITEE = Recruitee()
 JOBICY = Jobicy()
 ADAPTERS: dict[str, Adapter] = {
-    adapter.source: adapter for adapter in (GREENHOUSE, ASHBY, LEVER, JOBICY)
+    adapter.source: adapter for adapter in (GREENHOUSE, ASHBY, LEVER, WORKABLE, RECRUITEE, JOBICY)
 }
 
 
