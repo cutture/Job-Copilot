@@ -596,8 +596,11 @@ class FourDayWeek:
     BOARD = Board("4dayweek.io", HOST, "jobs")
     # One call per role, for at most this many roles.
     MAX_ROLES = 5
-    # Each kept posting may be rated, so one call asks for this many.
-    COUNT = 25
+    # q matches any one word anywhere, so a role's newest matches are read a page of 100 at a
+    # time, up to 3 pages, and only titles naming the role are kept. At most 5 roles x 3 pages
+    # plus 30 status checks stays inside 60 calls a minute.
+    COUNT = 100
+    PAGES = 3
     # The newest days asked for, matching the longest Search Window.
     POSTED_DAYS = 15
     # Held postings asked about on one search, one call each, from this many recent days.
@@ -700,16 +703,21 @@ class FourDayWeek:
         today = datetime.now(UTC).date()
         found: dict[str, SourcePosting] = {}
         for role in wanted:
-            query = {
-                "q": role,
-                "posted_after": self.POSTED_DAYS,
-                "sort": "date",
-                "limit": self.COUNT,
-            }
-            for job in fetch_json(f"{self.API}?{urlencode(query)}").get("data") or []:
-                posting = self._posting(_dict(job), role, today)
-                if posting and posting.external_id not in found:
-                    found[posting.external_id] = posting
+            for page in range(1, self.PAGES + 1):
+                query = {
+                    "q": role,
+                    "posted_after": self.POSTED_DAYS,
+                    "sort": "date",
+                    "limit": self.COUNT,
+                    "page": page,
+                }
+                answer = _dict(fetch_json(f"{self.API}?{urlencode(query)}"))
+                for job in answer.get("data") or []:
+                    posting = self._posting(_dict(job), role, today)
+                    if posting and posting.external_id not in found:
+                        found[posting.external_id] = posting
+                if answer.get("has_more") is not True:
+                    break
         return list(found.values())
 
     def closed(self, external_ids: list[str]) -> set[str]:

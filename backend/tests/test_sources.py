@@ -417,7 +417,8 @@ def test_4dayweek_is_asked_once_per_role_for_at_most_five_roles(
     # The repeated role is asked once; the sixth distinct role isn't asked.
     assert len(asked) == 5
     assert all(
-        "posted_after=15" in url and "sort=date" in url and "limit=25" in url for url in asked
+        "posted_after=15" in url and "sort=date" in url and "limit=100" in url and "page=1" in url
+        for url in asked
     )
     assert "q=Applied+AI+Engineer" in asked[0]
     # Every call answers the same jobs, so each is kept once.
@@ -479,3 +480,19 @@ def test_4dayweek_counts_only_not_found_as_closed(monkeypatch: pytest.MonkeyPatc
     assert sources.FOURDAYWEEK.closed(held) == set()
     # At most 30 a search, in the order given (oldest first).
     assert len(asked) == 30 and asked[0].endswith("/job-0")
+
+
+def test_4dayweek_reads_up_to_three_pages_per_role_while_more_remain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    def endless(url: str) -> Any:
+        asked.append(url)
+        return {"data": [], "has_more": True}
+
+    monkeypatch.setattr(sources, "fetch_json", endless)
+
+    sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, ["Applied AI Engineer", "ML Engineer"])
+
+    assert [url.rsplit("page=", 1)[1] for url in asked] == ["1", "2", "3", "1", "2", "3"]
