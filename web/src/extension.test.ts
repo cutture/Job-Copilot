@@ -173,6 +173,14 @@ describe("the extension's code", () => {
     }
   });
 
+  it("fills only the job its plan was made for", () => {
+    const content = SOURCES["../../extension/content.js"];
+    const background = SOURCES["../../extension/background.js"];
+
+    expect(content).toMatch(/message\?\.type === "fill" && message\.jobId === jobId/);
+    expect(background).toMatch(/type: "fill", jobId: job\.jobId/);
+  });
+
   it("matches only Greenhouse's hosts and the local app, and stores nothing", () => {
     const manifest = JSON.parse(SOURCES["../../extension/manifest.json"]);
     const greenhouse = ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*"];

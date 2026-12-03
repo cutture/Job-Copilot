@@ -132,7 +132,8 @@ def fill_and_check(page: Page, sw: Worker, plan: list[dict[str, Any]]) -> dict[s
     tab = last_tab(sw)
     job = sw.evaluate("(tab) => chrome.tabs.sendMessage(tab, { type: 'job' })", tab)
     report = sw.evaluate(
-        "([tab, plan]) => chrome.tabs.sendMessage(tab, { type: 'fill', plan })", [tab, plan]
+        "([tab, jobId, plan]) => chrome.tabs.sendMessage(tab, { type: 'fill', jobId, plan })",
+        [tab, (job or {}).get("jobId"), plan],
     )
     filled_now = values(page, plan)
     # The person's own typing in another empty field makes the page re-render; the filled

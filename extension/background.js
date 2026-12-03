@@ -27,7 +27,7 @@ async function fillTab(tabId) {
   }
   if (!response.ok) return { error: "Job Copilot couldn't prepare this form. Try again." };
   const form = await response.json();
-  const report = await ask(tabId, { type: "fill", plan: form.plan });
+  const report = await ask(tabId, { type: "fill", jobId: job.jobId, plan: form.plan });
   if (!report) return { error: "The form changed before it could be filled. Try again." };
   return { title: form.title, filled: report.filled, left: [...report.left, ...form.left] };
 }
