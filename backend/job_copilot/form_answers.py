@@ -243,8 +243,7 @@ class AnswerView(BaseModel):
     origin: Origin
     required: bool
     options: list[str]
-    # A contact field's Greenhouse name and its value from the Profile.
-    field: str | None = None
+    # A contact field's value from the Profile.
     value: str | None
     # The verified answer, None until written; an empty list when nothing in Evidence answers.
     sentences: list[Claim] | None
@@ -336,7 +335,6 @@ def _view(user_id: UUID, application_id: UUID) -> FormView:
                 origin=row["origin"],
                 required=row["required"],
                 options=row["options"],
-                field=row["field"] if row["kind"] == "contact" else None,
                 value=contact_value(row["field"], app["name"], app["contact"])
                 if row["kind"] == "contact"
                 else None,
@@ -498,79 +496,3 @@ def remove_question(application_id: UUID, answer_id: int, user_id: UserId) -> Fo
             (answer_id, application_id, user_id),
         )
     return _view(user_id, application_id)
-
-
-# --- The extension's fill plan -------------------------------------------------------------
-
-
-class FillEntry(BaseModel):
-    # A contact field's Greenhouse name; written answers are found by their question's label.
-    name: str | None
-    label: str
-    value: str
-
-
-class LeftEntry(BaseModel):
-    label: str
-    reason: str
-
-
-class FillPlan(BaseModel):
-    title: str
-    plan: list[FillEntry]
-    left: list[LeftEntry]
-
-
-# Contact fields the extension fills. Greenhouse's phone field reformats what's entered, so a
-# real-browser test found it changed every number: the person types it.
-FILLED_CONTACT = {"first_name", "last_name", "email"}
-LEFT_REASONS = {
-    "attach": "attach it yourself",
-    "yourself": "yours to answer; type it yourself",
-    "demographic": "always left blank; it's your choice whether to answer",
-}
-NO_APPLICATION = "No Application for this Job Posting in Job Copilot. Start one there first."
-NOT_PREPARED = "Open this Application's Form answers in Job Copilot first, then fill again."
-
-
-@router.get("/api/extension/greenhouse/{job_id}")
-def fill_plan(job_id: str, user_id: UserId) -> FillPlan:
-    """What the extension fills on this Greenhouse Job Posting's form: name and email from the
-    Profile and the verified written answers. Everything else is listed for the person, with why.
-    Read-only: it uses only the Form answers already stored, so no request can make it fetch from
-    a Source, call a model or write anything."""
-    if not (job_id.isascii() and job_id.isdigit() and len(job_id) <= 20):
-        raise HTTPException(404, NO_APPLICATION)
-    with connect() as conn:
-        found: Any = conn.execute(
-            """SELECT a.id, p.title FROM applications a
-               JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
-               WHERE a.user_id = %s AND p.source = %s AND p.external_id = %s
-               ORDER BY a.created_at DESC LIMIT 1""",
-            (user_id, sources.GREENHOUSE.source, job_id),
-        ).fetchone()
-        prepared = found and _rows(conn, user_id, found["id"])
-    if found is None:
-        raise HTTPException(404, NO_APPLICATION)
-    if not prepared:
-        raise HTTPException(409, NOT_PREPARED)
-    plan: list[FillEntry] = []
-    left: list[LeftEntry] = []
-    for answer in _view(user_id, found["id"]).answers:
-        label = answer.question
-        if answer.kind == "contact":
-            if answer.field in FILLED_CONTACT and answer.value:
-                plan.append(FillEntry(name=answer.field, label=label, value=answer.value))
-            else:
-                left.append(LeftEntry(label=label, reason="type it yourself"))
-        elif answer.kind == "write":
-            if answer.sentences:
-                text = " ".join(s.text for s in answer.sentences)
-                plan.append(FillEntry(name=None, label=label, value=text))
-            else:
-                reason = "no written answer yet; write it in Job Copilot or type it yourself"
-                left.append(LeftEntry(label=label, reason=reason))
-        else:
-            reason = LEFT_REASONS.get(answer.kind, "type it yourself")
-            left.append(LeftEntry(label=label, reason=reason))
-    return FillPlan(title=found["title"], plan=plan, left=left)

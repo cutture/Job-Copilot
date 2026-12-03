@@ -89,22 +89,12 @@ Suggested guardrails for the extension:
 
 The order rests on form structure, not usage data. Market figures conflict and come from vendors with their own samples: one has [Workday at 29.4% and Greenhouse at 22% of 800 top employers](https://resumegeni.com/research/ats-market-share-2026), another has [Ashby at 15.6% and Greenhouse at 5.2% of 600+ recruiting teams](https://www.pin.com/blog/ats-market-share-report). I saw these only as search excerpts. Counting the ATS behind the postings the app actually finds would settle the order better.
 
-## Real-browser test (#52)
-
-Run 2026-12-03 with `scripts/extension_browser_test.py` on three public Greenhouse forms (GitLab, Anthropic and Figma), each hosted and embedded in an invented employer page. The extension was loaded unpacked into Playwright's Chromium and filled the forms with invented `example.com` data through its own content script. Nothing was clicked or submitted.
-
-- **Reach:** the content script answered in both the hosted form and the embedded `job-boards.greenhouse.io/embed/job_app` iframe, with no permission on the employer's page. That confirms the `all_frames` inference above.
-- **Labels:** each question's label on the page matched the question schema's label once `*` and spacing were removed. Contact fields carried their schema names as IDs (`first_name`, `last_name`, `email`, `phone`).
-- **Values sticking:** setting a value through the element's own setter, then firing `input` and `change`, is kept by the form's scripts. A form that is still starting up clears values it didn't see typed, sometimes several seconds after loading in an embed. The extension now checks each field a second after filling, refills a cleared one once, and reports any still cleared or changed. With that, every contact field and free-text answer stayed through the page re-rendering.
-- **Phone:** the phone field formats numbers as they're entered and turned `+1 555 0100` into `05 550100` on every form. Phone is left for the person.
-- **Bot checks:** reCAPTCHA loaded on every form and showed no challenge during or after filling, and no page errors appeared. The score is only taken at Submit, which a test can't press. **Pending:** the owner notes whether an emailed code or challenge appears the first time they submit a real application after filling.
-- **File attach:** a script can set the resume file input through `DataTransfer`, and Greenhouse then shows the file's name. Whether the attached file reaches the employer intact is only known after a real submit.
-
 ## Could not verify
 
-- Combobox behaviour, and bot-check scores at Submit. The real-browser test above covers filling and event handling on Greenhouse.
+- How any form behaves with a real extension. Nothing was run in a browser, so filling, event handling, combobox behaviour and bot-check scores are all untested.
 - Whether autofill affects bot-check scores or triggers email codes or rejections.
-- The content scripts' reach into Lever and Ashby iframes. Greenhouse's embed is confirmed above.
+- Whether a script can set the resume file input.
+- The content scripts' reach into cross-origin iframes, beyond the inference above.
 - Field names and fields on other jobs and employers. Each vendor was sampled once, and employers configure their forms.
 - Lever's use of hCaptcha on other employers' forms, and Lever's iframe mode for application forms.
 - Hosted forms for Workday, SmartRecruiters and Workable.
