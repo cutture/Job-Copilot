@@ -37,14 +37,16 @@ def load_cases(cases_file: Path = CASES_FILE) -> dict[str, Any]:
 
 # Challengers tried weekly; Sonnet elsewhere runs by hand, at about $0.70 a run.
 CHALLENGERS = (
+    # Free and from another model family; its terms allow training, so Filter only.
+    gateway.Challenger("filter", gateway.GEMINI_POSTING),
     gateway.Challenger("rating", gateway.GROQ_PERSONAL),
     gateway.Challenger("pack", gateway.GROQ_PERSONAL),
     # Paid: about $0.15 a run, with writing on Haiku, or $0.60 a month.
     gateway.Challenger("verification", gateway.SONNET),
 )
 CHALLENGER_EVERY_DAYS = 7
-# The model steps a Challenger can take over; all handle personal data.
-CHALLENGER_STEPS = ("rating", "pack", "verification")
+# The model steps a Challenger can take over; all but Filter handle personal data.
+CHALLENGER_STEPS = ("filter", "rating", "pack", "verification")
 # Labels on a case that writes a Pack, and the ones a rating Challenger is judged on.
 PACK_LABELS = {"not_in_resume", "not_in_pack", "in_pack"}
 RATING_LABELS = {"band", "hard_blocker", "requirements"}
@@ -54,6 +56,8 @@ Challenger = gateway.Challenger
 def uses_step(case: dict[str, Any], step: str) -> bool:
     """Whether a case reaches this model step: Filter-only cases never rate, and only cases
     labelled with what a Pack may hold write and verify one."""
+    if step == "filter":
+        return "passes" in case["expect"]
     if step == "rating":
         return "passes" not in case["expect"]
     return bool(PACK_LABELS & case["expect"].keys())
@@ -204,9 +208,7 @@ def queue_challenger_runs(owner: UUID, now: datetime, cases_file: Path = CASES_F
     cases = load_cases(cases_file)["cases"]
     for challenger in CHALLENGERS:
         step, model = challenger
-        if gateway.approved_model(owner, step) == model or not gateway.can_take_personal(
-            owner, model
-        ):
+        if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
             continue
         with connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('challenger run'))")

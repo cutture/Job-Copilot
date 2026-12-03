@@ -1,0 +1,186 @@
+"""The Filter's free Fallback List past Groq and Cloudflare: models whose terms allow training,
+so they get posting text only, with recruiter contact details stripped."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+
+from job_copilot import eval_runs, gateway
+from job_copilot.db import SEEDED_USER_ID
+from job_copilot.gateway import DataClass, NotEligible
+from tests.conftest import TEST_DB, FakeProvider
+
+GROQ_POSTING = "groq/openai/gpt-oss-20b"
+CLOUDFLARE_POSTING = "cloudflare/@cf/openai/gpt-oss-20b"
+TRAIN_ALLOWED = (gateway.GEMINI_POSTING, gateway.OPENROUTER_POSTING, gateway.MISTRAL_POSTING)
+KEYS = {
+    gateway.GEMINI_POSTING: "GEMINI_API_KEY",
+    gateway.OPENROUTER_POSTING: "OPENROUTER_API_KEY",
+    gateway.MISTRAL_POSTING: "MISTRAL_API_KEY",
+}
+POSTING = (
+    "Applied AI Engineer at Example Labs. Remote. Pay 120000 - 150000 USD a year, "
+    "or 120 000 - 150 000 EUR. Questions to sam.recruiter@example.com, +1 (555) 010-0100, "
+    "555-010-0199, +44 20 7946 0958 or 9876543210, or https://www.linkedin.com/in/sam-example."
+)
+CONTACTS = [
+    "sam.recruiter@example.com",
+    "555) 010-0100",
+    "555-010-0199",
+    "7946 0958",
+    "9876543210",
+    "linkedin.com/in/sam-example",
+]
+
+
+def ask(data_class: DataClass = DataClass.POSTING, models: Any = None) -> str:
+    return gateway.complete_first(
+        user_id=SEEDED_USER_ID,
+        models=models or gateway.POSTING_MODELS,
+        data_class=data_class,
+        step="filter",
+        messages=[{"role": "user", "content": POSTING}],
+        max_output_tokens=100,
+    ).model
+
+
+def only_keys(monkeypatch: pytest.MonkeyPatch, *models: str) -> None:
+    """Groq and Cloudflare have no keys; of the train-allowed models, only these do."""
+    monkeypatch.delenv("GROQ_API_KEY")
+    for model, key in KEYS.items():
+        if model in models:
+            monkeypatch.setenv(key, f"test-{key.lower()}")
+
+
+def test_the_filters_fallback_list_matches_the_spec() -> None:
+    assert gateway.POSTING_MODELS == (GROQ_POSTING, CLOUDFLARE_POSTING, *TRAIN_ALLOWED)
+
+
+@pytest.mark.parametrize("model", TRAIN_ALLOWED)
+def test_a_provider_without_its_key_is_skipped(
+    model: str, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_keys(monkeypatch, model)
+
+    assert ask() == model
+    assert [r["model"] for r in provider.received] == [model]
+
+
+def test_with_no_key_at_all_nothing_is_sent(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_keys(monkeypatch)
+
+    with pytest.raises(gateway.ModelUnavailable):
+        ask()
+    assert provider.received == []
+
+
+@pytest.mark.parametrize("model", TRAIN_ALLOWED)
+def test_models_that_may_train_get_posting_text_without_contact_details(
+    model: str, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_keys(monkeypatch, model)
+
+    ask()
+
+    sent = provider.received[0]["messages"][0]["content"]
+    assert [c for c in CONTACTS if c in sent] == []
+    # What the Filter needs stays: the role, where it's worked and the pay.
+    for kept in ("Applied AI Engineer", "Remote", "120000 - 150000", "120 000 - 150 000"):
+        assert kept in sent
+
+
+def test_groq_still_gets_the_whole_posting(provider: FakeProvider) -> None:
+    assert ask() == GROQ_POSTING
+    assert provider.received[0]["messages"][0]["content"] == POSTING
+
+
+@pytest.mark.parametrize("model", TRAIN_ALLOWED)
+def test_models_that_may_train_never_receive_personal_data(
+    model: str, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_keys(monkeypatch, model)
+
+    assert gateway.MODELS[model].may_train
+    with pytest.raises(NotEligible):
+        ask(DataClass.PERSONAL, (model,))
+    with pytest.raises(NotEligible):
+        ask(DataClass.PERSONAL, (*gateway.PERSONAL_MODELS, model))
+    assert provider.received == []
+
+
+@pytest.mark.parametrize("model", TRAIN_ALLOWED)
+def test_one_cant_be_put_first_on_a_personal_data_step(
+    model: str, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_keys(monkeypatch, model)
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO step_models (user_id, step, model) VALUES (%s, 'rating', %s)",
+            (SEEDED_USER_ID, model),
+        )
+
+    with pytest.raises(NotEligible):
+        gateway.complete_first(
+            user_id=SEEDED_USER_ID,
+            models=gateway.PERSONAL_MODELS,
+            data_class=DataClass.PERSONAL,
+            step="rating",
+            messages=[{"role": "user", "content": "hello"}],
+            max_output_tokens=100,
+        )
+    assert provider.received == []
+
+
+def test_every_model_that_may_train_takes_posting_text_only() -> None:
+    for model, rule in gateway.MODELS.items():
+        if rule.may_train:
+            assert rule.data_classes == {DataClass.POSTING}, model
+
+
+def test_openrouter_is_asked_to_avoid_hosts_that_collect_data() -> None:
+    options = gateway.provider_options(gateway.OPENROUTER_POSTING)
+
+    assert options["extra_body"]["provider"]["data_collection"] == "deny"
+    assert ":free" in gateway.OPENROUTER_POSTING
+
+
+def test_a_weekly_filter_challenger_runs_gemini_on_the_filter_cases_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        '{"cases": [{"id": "f1", "area": "filter", "posting": "p", "expect": {"passes": true}},'
+        ' {"id": "r1", "area": "scoring", "posting": "p", "expect": {"band": "high"}}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        eval_runs, "CHALLENGERS", (gateway.Challenger("filter", gateway.GEMINI_POSTING),)
+    )
+
+    eval_runs.queue_challenger_runs(SEEDED_USER_ID, datetime.now(UTC), cases)
+    assert queued_filter_cases() == []
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    eval_runs.queue_challenger_runs(SEEDED_USER_ID, datetime.now(UTC), cases)
+    assert queued_filter_cases() == ["f1"]
+
+
+def queued_filter_cases() -> list[str]:
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        rows = conn.execute(
+            """SELECT j.payload ->> 'case_id' FROM jobs j
+               JOIN eval_runs r ON r.id = (j.payload ->> 'run_id')::bigint
+               WHERE r.challenger_step = 'filter' AND r.challenger_model = %s""",
+            (gateway.GEMINI_POSTING,),
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def test_gemini_is_the_filters_weekly_challenger() -> None:
+    assert gateway.Challenger("filter", gateway.GEMINI_POSTING) in eval_runs.CHALLENGERS
+    assert "filter" in eval_runs.CHALLENGER_STEPS

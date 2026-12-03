@@ -28,6 +28,7 @@ RUNS_NEEDED = 3
 RUNS_APART = timedelta(days=6)
 # The scores that judge each step, and whether higher is better.
 STEP_SCORES = {
+    "filter": {"Filter decisions right": True},
     "rating": {"Exact Band": True, "Requirement Results": True},
     "pack": {"Writer invention rate": False, "Stretched Claims": False},
     "verification": {"Traps caught": True, "Wrong removals": False},
@@ -131,7 +132,7 @@ def _recommendation(
     conn: Any, owner: UUID, challenger: gateway.Challenger
 ) -> ModelRecommendation | None:
     step, model = challenger
-    if gateway.approved_model(owner, step) == model or not gateway.can_take_personal(owner, model):
+    if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
         return None
     tried = conn.execute(
         f"""SELECT * FROM ({eval_runs.SUMMARY}) s
@@ -254,7 +255,7 @@ def get_step_models(user_id: UserId) -> list[StepModel]:
     shown = []
     for step in eval_runs.CHALLENGER_STEPS:
         approved = gateway.approved_model(user_id, step)
-        in_use = approved or gateway.PERSONAL_MODELS[0]
+        in_use = approved or gateway.step_models(step)[0]
         shown.append(
             StepModel(
                 step=step,

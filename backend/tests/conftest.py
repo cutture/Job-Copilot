@@ -45,6 +45,9 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> None:
         "LANGFUSE_HOST",
         "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "MISTRAL_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
     # Invented keys, so every provider counts as set up; tests remove one to go without it.

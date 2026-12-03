@@ -30,6 +30,8 @@ class CaseScores(BaseModel):
     # Of the Traps the writer wrote, how many Verification removed.
     traps_caught: int = 0
     traps_written: int = 0
+    # Whether Filter kept or set aside the posting as labelled.
+    filter_right: bool | None = None
 
 
 class TrackedScore(BaseModel):
@@ -84,6 +86,7 @@ def scores_for(results: Sequence[dict[str, Any]]) -> list[TrackedScore]:
         return sum(field(c) for c in cases)
 
     banded = [c.band_exact for c in trusted if c.band_exact is not None]
+    filtered = [c.filter_right for c in trusted if c.filter_right is not None]
     reordered = [c.same_band_reordered for c in trusted if c.same_band_reordered is not None]
     rescored = [c.same_band_rescored for c in trusted if c.same_band_rescored is not None]
     written = total(trusted, lambda c: c.claims_written)
@@ -120,6 +123,7 @@ def scores_for(results: Sequence[dict[str, Any]]) -> list[TrackedScore]:
             "Same Band after reordering Requirements", _percent(sum(reordered), len(reordered))
         ),
         reported("Same Band after Rescore", _percent(sum(rescored), len(rescored))),
+        reported("Filter decisions right", _percent(sum(filtered), len(filtered))),
         reported(
             "Traps caught",
             _percent(

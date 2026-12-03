@@ -2,11 +2,16 @@
 
     python scripts/live_check.py              # the app at http://127.0.0.1:8765, or WEB_PORT
     python scripts/live_check.py --self-test  # checks this script's own file reading
+    python scripts/live_check.py --free-filter-models  # Filter's train-allowed free models
 
 It pastes an invented posting, waits for Filter and rating, clicks Apply, waits for the
 Application Pack, ticks the review and downloads both files. It prints only counts, Bands and
 statuses, never Evidence or document text, then deletes its own posting through the API, which
 takes the Match, Application and Pack with it. Nothing is ever marked Submitted.
+
+--free-filter-models asks each free Filter model whose key is set, inside the worker, to read
+the invented posting's facts. It prints each model's ID, whether it answered with usable facts
+and its work arrangement, and any rate-limit headers, and nothing else the model wrote.
 """
 
 import html
@@ -169,6 +174,49 @@ def main() -> None:
             print("cleaned up: the invented posting, its Match, Application and Pack")
 
 
+# Runs inside the worker, with the app's own gateway and keys.
+FREE_FILTER_CHECK = """
+import json, sys
+from unittest import mock
+from job_copilot import filter, gateway
+from job_copilot.db import EVAL_USER_ID
+import litellm
+seen = {}
+real = litellm.completion
+def completion(**kwargs):
+    response = real(**kwargs)
+    headers = getattr(response, "_hidden_params", {}).get("additional_headers") or {}
+    seen["limits"] = {k: v for k, v in headers.items() if "ratelimit" in k.lower()}
+    return response
+posting = sys.stdin.read()
+for model in (gateway.GEMINI_POSTING, gateway.OPENROUTER_POSTING, gateway.MISTRAL_POSTING):
+    if not gateway.has_keys(model):
+        print(model, "skipped: no key")
+        continue
+    seen.clear()
+    try:
+        with mock.patch.object(litellm, "completion", completion):
+            done = gateway.complete(user_id=EVAL_USER_ID, model=model,
+                data_class=gateway.DataClass.POSTING, step="filter",
+                messages=[{"role": "system", "content": filter.FACTS_PROMPT},
+                          {"role": "user", "content": posting}],
+                max_output_tokens=filter.FILTER_MAX_OUTPUT_TOKENS)
+        facts = filter.PostingFacts.model_validate(gateway.parse_json(done.text))
+        print(model, "ok:", facts.work_arrangement, "limits:", json.dumps(seen.get("limits")))
+    except Exception as error:
+        print(model, "failed:", type(error).__name__)
+"""
+
+
+def free_filter_models() -> None:
+    subprocess.run(
+        ["docker", "compose", "exec", "-T", "worker", "python", "-c", FREE_FILTER_CHECK],
+        input=POSTING,
+        text=True,
+        check=True,
+    )
+
+
 def self_test() -> None:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as archive:
@@ -178,4 +226,9 @@ def self_test() -> None:
 
 
 if __name__ == "__main__":
-    self_test() if sys.argv[1:] == ["--self-test"] else main()
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+    elif sys.argv[1:] == ["--free-filter-models"]:
+        free_filter_models()
+    else:
+        main()

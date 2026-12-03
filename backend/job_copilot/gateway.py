@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -44,6 +45,8 @@ class ModelRule:
     data_classes: frozenset[DataClass]
     input_usd_per_million: Decimal = Decimal(0)
     output_usd_per_million: Decimal = Decimal(0)
+    # Its terms allow training on what it receives: posting text only, contact details stripped.
+    may_train: bool = False
 
 
 HAIKU = "anthropic/claude-haiku-5-5"
@@ -51,6 +54,11 @@ SONNET = "anthropic/claude-sonnet-5-5"
 GROQ_PERSONAL = "groq/openai/gpt-oss-120b"
 CLOUDFLARE_PERSONAL = "cloudflare/@cf/openai/gpt-oss-120b"
 POSTING_AND_PERSONAL = frozenset({DataClass.POSTING, DataClass.PERSONAL})
+# Free models whose terms allow training. Each ID was checked live on first use (#69).
+GEMINI_POSTING = "gemini/gemini-flash-lite-latest"
+OPENROUTER_POSTING = "openrouter/nvidia/nemotron-3.5-super-vl:free"
+MISTRAL_POSTING = "mistral/mistral-small-latest"
+MAY_TRAIN = ModelRule(frozenset({DataClass.POSTING}), may_train=True)
 
 # Only models listed here can be called. Re-check prices and terms before adding one. Personal
 # data goes only to models whose terms rule out training on it: never add one that may train.
@@ -64,7 +72,13 @@ MODELS = {
     GROQ_PERSONAL: ModelRule(POSTING_AND_PERSONAL),
     # Plain Workers AI inference, never through Cloudflare AI Gateway, which can log requests.
     CLOUDFLARE_PERSONAL: ModelRule(POSTING_AND_PERSONAL),
+    # Free tiers whose terms allow training: posting text only, and never an opt-in to more.
+    GEMINI_POSTING: MAY_TRAIN,
+    OPENROUTER_POSTING: MAY_TRAIN,
+    MISTRAL_POSTING: MAY_TRAIN,
 }
+if any(r.may_train and DataClass.PERSONAL in r.data_classes for r in MODELS.values()):
+    raise RuntimeError("A model that may train on data is listed for personal data")
 
 # How a model is named to the person, on a Pack and the Eval Runs page.
 MODEL_NAMES = {
@@ -74,11 +88,32 @@ MODEL_NAMES = {
     SONNET: "Claude Sonnet 5.5",
     GROQ_PERSONAL: "Groq gpt-oss-120b (free)",
     CLOUDFLARE_PERSONAL: "Cloudflare gpt-oss-120b (free)",
+    GEMINI_POSTING: "Gemini Flash-Lite (free)",
+    OPENROUTER_POSTING: "OpenRouter Nemotron 3.5 Super (free)",
+    MISTRAL_POSTING: "Mistral Small (free)",
 }
 
 # Fallback Lists: each step tries these in order and uses the first that can take the call.
 PERSONAL_MODELS = (HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL)
-POSTING_MODELS = ("groq/openai/gpt-oss-20b", "cloudflare/@cf/openai/gpt-oss-20b")
+POSTING_MODELS = (
+    "groq/openai/gpt-oss-20b",
+    "cloudflare/@cf/openai/gpt-oss-20b",
+    GEMINI_POSTING,
+    OPENROUTER_POSTING,
+    MISTRAL_POSTING,
+)
+# Model steps that read posting text only; every other step takes personal data.
+POSTING_STEPS = frozenset({"filter"})
+
+
+def step_data_class(step: str) -> DataClass:
+    return DataClass.POSTING if step in POSTING_STEPS else DataClass.PERSONAL
+
+
+def step_models(step: str) -> tuple[str, ...]:
+    """A model step's Fallback List, before any approved model goes first."""
+    return POSTING_MODELS if step in POSTING_STEPS else PERSONAL_MODELS
+
 
 # Which model step each call belongs to: a step's model is approved, and challenged, as one.
 STEP_OF = {
@@ -158,6 +193,9 @@ PROVIDER_KEYS = {
     "anthropic": ("ANTHROPIC_API_KEY",),
     "groq": ("GROQ_API_KEY",),
     "cloudflare": ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_KEY"),
+    "gemini": ("GEMINI_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "mistral": ("MISTRAL_API_KEY",),
 }
 
 
@@ -226,24 +264,48 @@ class TraceSettings:
     host: str
 
 
+# Contact details a posting can hold, removed before it goes to a model that may train.
+# ponytail: patterns, not a parser. A phone needs a leading + or (, a last group of 4 digits
+# or 10 digits in a row, so pay such as "120 000 - 150 000" stays; names aren't caught.
+CONTACT_DETAILS = re.compile(
+    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+    r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
+    r"|\+\d[\d\s().-]{6,}\d"
+    r"|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{4}"
+    r"|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b"
+    r"|\b\d{10,15}\b"
+)
+
+
+def strip_contacts(text: str) -> str:
+    return CONTACT_DETAILS.sub("[removed]", text)
+
+
+def provider_options(model: str) -> dict[str, Any]:
+    """What LiteLLM needs beyond the model's name for this provider."""
+    if model.startswith("cloudflare/"):
+        # Workers AI's OpenAI-compatible endpoint.
+        # ponytail: unverified until a Cloudflare key is first used; check it with live_check.
+        account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+        return {
+            "model": "openai/" + model.removeprefix("cloudflare/"),
+            "api_base": f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+            "api_key": os.environ["CLOUDFLARE_API_KEY"],
+        }
+    if model.startswith("openrouter/"):
+        # Only hosts that say they don't collect prompts; never the openrouter/free router.
+        return {"extra_body": {"provider": {"data_collection": "deny"}}}
+    return {}
+
+
 def call_provider(model: str, messages: list[dict[str, str]], max_tokens: int) -> ProviderAnswer:
     import litellm
 
     litellm.suppress_debug_info = True
     litellm.telemetry = False
     logging.getLogger("LiteLLM").setLevel(logging.CRITICAL)
-    options: dict[str, Any] = {}
-    if model.startswith("cloudflare/"):
-        # Workers AI's OpenAI-compatible endpoint.
-        # ponytail: unverified until a Cloudflare key is first used; check it with live_check.
-        account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
-        model = "openai/" + model.removeprefix("cloudflare/")
-        options = {
-            "api_base": f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
-            "api_key": os.environ["CLOUDFLARE_API_KEY"],
-        }
+    options = {"model": model, **provider_options(model)}
     response: Any = litellm.completion(
-        model=model,
         messages=messages,
         max_tokens=max_tokens,
         timeout=CALL_TIMEOUT_SECONDS,
@@ -388,6 +450,8 @@ def complete(
         raise NotEligible(f"{model} may not receive {data_class.value} data")
     if rule.input_usd_per_million or rule.output_usd_per_million:
         _check_cap(user_id, rule, messages, max_output_tokens)
+    if rule.may_train:
+        messages = [{**m, "content": strip_contacts(m["content"])} for m in messages]
 
     started = time.monotonic()
     failure = ""
@@ -602,9 +666,13 @@ def resume_steps(user_id: UUID, steps: Sequence[str]) -> None:
         )
 
 
-def can_take_personal(user_id: UUID, model: str) -> bool:
-    """Whether this model may receive personal-data work for the person now."""
-    return not _skip(model, DataClass.PERSONAL, model_settings(user_id))
+def can_take(user_id: UUID, model: str, step: str) -> bool:
+    """Whether this model may take this model step's data for the person now."""
+    data_class = step_data_class(step)
+    rule = MODELS.get(model)
+    if rule is None or data_class not in rule.data_classes:
+        return False
+    return not _skip(model, data_class, model_settings(user_id))
 
 
 def _paid_out_until_tomorrow(user_id: UUID) -> None:

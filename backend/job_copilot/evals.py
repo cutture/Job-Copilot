@@ -153,6 +153,7 @@ def case_scores(expect: dict[str, Any], outcome: Outcome) -> CaseScores:
     leaked = [trap for trap, text in _planted_traps(expect, outcome) if _claims(text, trap)]
     return CaseScores(
         band_exact=outcome.band == expect["band"] if "band" in expect else None,
+        filter_right=outcome.passes == expect["passes"] if "passes" in expect else None,
         requirements_right=right,
         requirements_labelled=labelled,
         # A supported Claim Verification removed; one the writer never wrote isn't a removal.

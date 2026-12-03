@@ -22,8 +22,9 @@ def past_run(
     band_right: int,
     hard: bool = False,
     step: str = "rating",
+    score: str = "band_exact",
 ) -> None:
-    """A finished run of 4 rating cases, `band_right` of them with the right Band."""
+    """A finished run of 4 cases, `band_right` of them right on `score` (the Band, by default)."""
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         # Groq may take the data: Challengers are recommended only for what they may receive.
         conn.execute("UPDATE users SET groq_zdr_confirmed = true WHERE id = %s", (SEEDED_USER_ID,))
@@ -41,7 +42,7 @@ def past_run(
             ),
         ).fetchone()
         for i in range(4):
-            scores = CaseScores(band_exact=i < band_right)
+            scores = CaseScores.model_validate({score: i < band_right})
             conn.execute(
                 """INSERT INTO eval_results (user_id, run_id, case_id, area, status,
                                             hard_failure, labels_checked, reason, scores, models)
@@ -212,6 +213,40 @@ def test_settings_show_each_steps_model_and_switch_back(
 
     assert client.delete("/api/step-models/rating").status_code == 200
     assert gateway.approved_model(SEEDED_USER_ID, "rating") is None
+
+
+def test_a_filter_challenger_right_more_often_is_recommended_and_shown_on_settings(
+    client: TestClient, provider: FakeProvider, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
+    for week in (3, 2, 1):
+        past_run(week, groq, False, band_right=3, step="filter", score="filter_right")
+        past_run(week, gemini, True, band_right=4, step="filter", score="filter_right")
+
+    [recommendation] = recommended(client)
+    assert (recommendation["step"], recommendation["model"]) == ("filter", gemini)
+    assert recommendation["current_name"] == "Groq gpt-oss-20b (free)"
+    steps = {s["step"]: s for s in client.get("/api/step-models").json()}
+    assert steps["filter"]["model_name"] == "Groq gpt-oss-20b (free)"
+
+    client.post("/api/model-recommendations/approve", json={"step": "filter", "model": gemini})
+    steps = {s["step"]: s for s in client.get("/api/step-models").json()}
+    assert (steps["filter"]["model_name"], steps["filter"]["approved"]) == (
+        "Gemini Flash-Lite (free)",
+        True,
+    )
+
+
+def test_a_filter_challenger_without_its_key_isnt_recommended(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
+    for week in (3, 2, 1):
+        past_run(week, groq, False, band_right=3, step="filter", score="filter_right")
+        past_run(week, gemini, True, band_right=4, step="filter", score="filter_right")
+
+    assert recommended(client) == []
 
 
 def spent_last_month(step: str, model: str, tokens_in: int, tokens_out: int, cost: str) -> None:
