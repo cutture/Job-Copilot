@@ -384,9 +384,16 @@ def test_the_extension_gets_a_fill_plan_of_contact_fields_and_written_answers_on
 ) -> None:
     application_id = ready_pack(client, provider)
     as_greenhouse(application_id)
+    # Until the Form answers are opened in the app, nothing is fetched or written for the
+    # extension: a plain GET from any page can't make the app reach out or change data.
+    unprepared = client.get("/api/extension/greenhouse/4001")
+    assert unprepared.status_code == 409 and greenhouse == []
     why = by_question(form(client, application_id))[WHY]["id"]
     before = client.get("/api/extension/greenhouse/4001").json()
-    assert {"label": WHY, "reason": "no written answer yet"} in before["left"]
+    assert {
+        "label": WHY,
+        "reason": "no written answer yet; write it in Job Copilot or type it yourself",
+    } in before["left"]
     ids = evidence_ids(client)
     provider.tasks["form_answers"] = json.dumps(
         {
@@ -423,11 +430,12 @@ def test_the_extension_gets_a_fill_plan_of_contact_fields_and_written_answers_on
     ]
     left = {item["label"]: item["reason"] for item in body["left"]}
     # Phone fields reformat what's entered, so the person types it.
-    assert "type it yourself" in left["Phone"]
-    assert "attach" in left["Resume/CV"]
-    assert left["Gender"] == left["Veteran Status"] == "always left blank"
-    assert "yours to answer" in left["Are you legally authorized to work in the United Kingdom?"]
-    assert left["LinkedIn Profile"] == "yours to answer"
+    assert left["Phone"] == "type it yourself"
+    assert left["Resume/CV"] == "attach it yourself"
+    assert left["Gender"] == left["Veteran Status"]
+    assert left["Gender"].startswith("always left blank")
+    authorized = left["Are you legally authorized to work in the United Kingdom?"]
+    assert authorized == left["LinkedIn Profile"] == "yours to answer; type it yourself"
     # Only a job with an Application is filled, and only by its plain numeric ID.
     assert client.get("/api/extension/greenhouse/4999").status_code == 404
     assert client.get("/api/extension/greenhouse/40x1").status_code == 404

@@ -17,8 +17,8 @@ Then open http://127.0.0.1:8765, or set `WEB_PORT` to use another port. It has n
 The Chrome extension in `extension/` fills a hosted Greenhouse application form from an Application's Form answers when you click it. It fills your name, email and verified written answers. It leaves the phone, resume, dropdowns, personal, demographic and compliance questions, and any captcha or emailed code to you, and it never clicks Submit. Other forms keep the copy buttons on the Application.
 
 1. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and choose the `extension` folder.
-2. Start an Application for the job in Job Copilot, with the app running on port 8765.
-3. Open the job's Greenhouse form, click the Job Copilot button in the toolbar, then **Fill this form**.
+2. Start an Application for the Job Posting in Job Copilot and open its Form answers, with the app running on port 8765.
+3. Open the Job Posting's Greenhouse form, click the Job Copilot button in the toolbar, then **Fill this form**.
 
 `python scripts/extension_browser_test.py [board ...]` checks it on live Greenhouse forms with invented data, without submitting.
 

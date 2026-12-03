@@ -3,6 +3,8 @@
 // Nothing is stored: the plan lives only for this one call.
 "use strict";
 
+// ponytail: the app's default port; a WEB_PORT other than 8765 needs this and the manifest's
+// host permission changed, or an options page if that's ever common.
 const APP = "http://127.0.0.1:8765";
 
 async function ask(tabId, message) {
@@ -22,8 +24,8 @@ async function fillTab(tabId) {
   } catch {
     return { error: "Job Copilot isn't running. Start it, then try again." };
   }
-  if (response.status === 404) {
-    return { error: "No Application for this job in Job Copilot. Start one there first." };
+  if (response.status === 404 || response.status === 409) {
+    return { error: (await response.json()).detail };
   }
   if (!response.ok) return { error: "Job Copilot couldn't prepare this form. Try again." };
   const form = await response.json();
@@ -33,8 +35,8 @@ async function fillTab(tabId) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  // Only the extension's own popup asks.
-  if (sender.id !== chrome.runtime.id || message?.type !== "fill-tab") return false;
+  // Only the extension's own popup asks: never a content script, which runs in a page's tab.
+  if (sender.id !== chrome.runtime.id || sender.tab || message?.type !== "fill-tab") return false;
   fillTab(message.tabId).then(reply);
   return true;
 });

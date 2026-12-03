@@ -526,18 +526,21 @@ class FillPlan(BaseModel):
 FILLED_CONTACT = {"first_name", "last_name", "email"}
 LEFT_REASONS = {
     "attach": "attach it yourself",
-    "yourself": "yours to answer",
-    "demographic": "always left blank",
+    "yourself": "yours to answer; type it yourself",
+    "demographic": "always left blank; it's your choice whether to answer",
 }
+NO_APPLICATION = "No Application for this Job Posting in Job Copilot. Start one there first."
+NOT_PREPARED = "Open this Application's Form answers in Job Copilot first, then fill again."
 
 
 @router.get("/api/extension/greenhouse/{job_id}")
 def fill_plan(job_id: str, user_id: UserId) -> FillPlan:
-    """What the extension fills on this Greenhouse job's form: name and email from the Profile and
-    the verified written answers. Everything else is listed for the person, with why. Read-only:
-    nothing is written and no model is called, beyond fetching the form's questions once."""
+    """What the extension fills on this Greenhouse Job Posting's form: name and email from the
+    Profile and the verified written answers. Everything else is listed for the person, with why.
+    Read-only: it uses only the Form answers already stored, so no request can make it fetch from
+    a Source, call a model or write anything."""
     if not (job_id.isascii() and job_id.isdigit() and len(job_id) <= 20):
-        raise HTTPException(404, "No Application for this job")
+        raise HTTPException(404, NO_APPLICATION)
     with connect() as conn:
         found: Any = conn.execute(
             """SELECT a.id, p.title FROM applications a
@@ -546,11 +549,14 @@ def fill_plan(job_id: str, user_id: UserId) -> FillPlan:
                ORDER BY a.created_at DESC LIMIT 1""",
             (user_id, sources.GREENHOUSE.source, job_id),
         ).fetchone()
+        prepared = found and _rows(conn, user_id, found["id"])
     if found is None:
-        raise HTTPException(404, "No Application for this job")
+        raise HTTPException(404, NO_APPLICATION)
+    if not prepared:
+        raise HTTPException(409, NOT_PREPARED)
     plan: list[FillEntry] = []
     left: list[LeftEntry] = []
-    for answer in get_form_answers(found["id"], user_id).answers:
+    for answer in _view(user_id, found["id"]).answers:
         label = answer.question
         if answer.kind == "contact":
             if answer.field in FILLED_CONTACT and answer.value:
@@ -562,7 +568,9 @@ def fill_plan(job_id: str, user_id: UserId) -> FillPlan:
                 text = " ".join(s.text for s in answer.sentences)
                 plan.append(FillEntry(name=None, label=label, value=text))
             else:
-                left.append(LeftEntry(label=label, reason="no written answer yet"))
+                reason = "no written answer yet; write it in Job Copilot or type it yourself"
+                left.append(LeftEntry(label=label, reason=reason))
         else:
-            left.append(LeftEntry(label=label, reason=LEFT_REASONS[answer.kind]))
+            reason = LEFT_REASONS.get(answer.kind, "type it yourself")
+            left.append(LeftEntry(label=label, reason=reason))
     return FillPlan(title=found["title"], plan=plan, left=left)

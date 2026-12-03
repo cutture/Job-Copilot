@@ -15,7 +15,6 @@
     first_name: "first name",
     last_name: "last name",
     email: "email",
-    phone: "phone",
   };
 
   function normalise(text) {
@@ -76,7 +75,9 @@
       found = fields.filter((field) => labelOf(field) === label);
     }
     if (found.length === 1) return { field: found[0] };
-    return { reason: found.length ? "more than one field matched" : "no field matched" };
+    return {
+      reason: found.length ? "more than one matching field; fill it yourself" : "no matching field; fill it yourself",
+    };
   }
 
   // plan: [{ label, name?, value }]. Fills what it can; returns the fields it set and what it
@@ -101,6 +102,8 @@
 
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+  // ponytail: one fixed wait and one refill held on every live form tested; a slower form that
+  // still clears it is reported, never left wrong.
   // Fills, then checks each field after a moment: a form that is still starting up may clear
   // values it didn't see typed. A cleared field is filled once more; one still cleared, or one
   // the form changed, is reported for the person to check.

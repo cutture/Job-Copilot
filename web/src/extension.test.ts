@@ -1,3 +1,4 @@
+/** @vitest-environment-options { "url": "https://job-boards.greenhouse.io/examplelabs/jobs/4001" } */
 // The extension's fill code, run on invented Greenhouse-like forms. It lives in ../../extension
 // and is plain JavaScript, loaded here as Chrome loads it.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -103,10 +104,10 @@ describe("the extension's fill", () => {
     expect(value("code") + value("cap") + value("a1") + value("a2")).toBe("");
     expect(report.left).toEqual([
       { label: "First Name", reason: "you'd already filled it" },
-      { label: "Security code", reason: "no field matched" },
-      { label: "Answer", reason: "no field matched" },
-      { label: "Portfolio", reason: "more than one field matched" },
-      { label: "Cover letter", reason: "no field matched" },
+      { label: "Security code", reason: "no matching field; fill it yourself" },
+      { label: "Answer", reason: "no matching field; fill it yourself" },
+      { label: "Portfolio", reason: "more than one matching field; fill it yourself" },
+      { label: "Cover letter", reason: "no matching field; fill it yourself" },
     ]);
     expect(report.filled).toEqual(["Email"]);
   });
@@ -155,30 +156,53 @@ describe("the extension's fill", () => {
   });
 });
 
+describe("a Greenhouse form's frame", () => {
+  it("answers with its Job Posting's ID, and fills only a plan made for that Job Posting", async () => {
+    type Listener = (message: unknown, sender: unknown, reply: (answer: unknown) => void) => boolean;
+    let listener: Listener = () => false;
+    vi.stubGlobal("chrome", {
+      runtime: { onMessage: { addListener: (heard: Listener) => (listener = heard) } },
+    });
+    // @ts-expect-error: a plain script with no exports, loaded for its listener.
+    await import("../../extension/content.js");
+    form();
+    const ask = (message: unknown) =>
+      new Promise((done) => {
+        if (!listener(message, {}, done)) setTimeout(() => done("no answer"), 50);
+      });
+
+    expect(await ask({ type: "job" })).toEqual({ jobId: "4001" });
+    // A plan for another Job Posting, as when the tab moved on before filling, fills nothing.
+    expect(await ask({ type: "fill", jobId: "4999", plan: PLAN })).toBe("no answer");
+    expect(value("first_name")).toBe("");
+
+    const report = (await ask({ type: "fill", jobId: "4001", plan: PLAN })) as Report;
+    expect(report.filled).toContain("First Name");
+    expect(value("first_name")).toBe("Sam");
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the extension's code", () => {
   const code = Object.entries(SOURCES).map(([path, text]) => [path.split("/").pop()!, text] as const);
-  const files = code.map(([name]) => name);
 
   it("has no way to submit, click or press a key", () => {
-    // Any of these could send an application; none may appear anywhere in the extension.
-    const forbidden = [
-      /\.\s*(submit|requestSubmit|click)\s*\(/,
-      /\bnew\s+(MouseEvent|PointerEvent|KeyboardEvent|SubmitEvent|InputEvent)\b/,
-      /\bnew\s+Event\s*\(\s*["'`](submit|click|keydown|keypress|keyup)/,
-      /chrome\.debugger|"debugger"|chrome\.scripting/,
-    ];
-    expect(files).toContain("fill.js");
-    for (const [name, text] of code) {
-      for (const pattern of forbidden) expect([name, pattern.test(text)]).toEqual([name, false]);
+    // With comments set aside, the scripts never so much as name these, however they'd be
+    // reached: form.submit(), submit.call(form), form["requestSubmit"]() or a made-up click.
+    const forbidden =
+      /\b(submit|requestSubmit|click|MouseEvent|PointerEvent|KeyboardEvent|SubmitEvent|InputEvent|keydown|keypress|keyup)\b|chrome\.(debugger|scripting)|\beval\b|\bFunction\s*\(/i;
+    const scripts = code.filter(([name]) => name.endsWith(".js"));
+    expect(scripts.map(([name]) => name)).toEqual(
+      expect.arrayContaining(["background.js", "content.js", "fill.js", "popup.js"]),
+    );
+    for (const [name, text] of scripts) {
+      let withoutComments = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+      // The one allowed mention: the popup listening for the person's own click on its button.
+      if (name === "popup.js") withoutComments = withoutComments.replace('addEventListener("click"', "");
+      expect([name, withoutComments.match(forbidden)?.[0] ?? null]).toEqual([name, null]);
     }
-  });
-
-  it("fills only the job its plan was made for", () => {
-    const content = SOURCES["../../extension/content.js"];
-    const background = SOURCES["../../extension/background.js"];
-
-    expect(content).toMatch(/message\?\.type === "fill" && message\.jobId === jobId/);
-    expect(background).toMatch(/type: "fill", jobId: job\.jobId/);
+    // The popup page runs only its own script file: no inline script or handler.
+    expect(SOURCES["../../extension/popup.html"]).not.toMatch(/<script(?![^>]*\bsrc=)|\son\w+\s*=/i);
   });
 
   it("matches only Greenhouse's hosts and the local app, and stores nothing", () => {
