@@ -243,7 +243,8 @@ class AnswerView(BaseModel):
     origin: Origin
     required: bool
     options: list[str]
-    # A contact field's value from the Profile.
+    # A contact field's Greenhouse name and its value from the Profile.
+    field: str | None = None
     value: str | None
     # The verified answer, None until written; an empty list when nothing in Evidence answers.
     sentences: list[Claim] | None
@@ -335,6 +336,7 @@ def _view(user_id: UUID, application_id: UUID) -> FormView:
                 origin=row["origin"],
                 required=row["required"],
                 options=row["options"],
+                field=row["field"] if row["kind"] == "contact" else None,
                 value=contact_value(row["field"], app["name"], app["contact"])
                 if row["kind"] == "contact"
                 else None,
@@ -496,3 +498,71 @@ def remove_question(application_id: UUID, answer_id: int, user_id: UserId) -> Fo
             (answer_id, application_id, user_id),
         )
     return _view(user_id, application_id)
+
+
+# --- The extension's fill plan -------------------------------------------------------------
+
+
+class FillEntry(BaseModel):
+    # A contact field's Greenhouse name; written answers are found by their question's label.
+    name: str | None
+    label: str
+    value: str
+
+
+class LeftEntry(BaseModel):
+    label: str
+    reason: str
+
+
+class FillPlan(BaseModel):
+    title: str
+    plan: list[FillEntry]
+    left: list[LeftEntry]
+
+
+# Contact fields the extension fills. Greenhouse's phone field reformats what's entered, so a
+# real-browser test found it changed every number: the person types it.
+FILLED_CONTACT = {"first_name", "last_name", "email"}
+LEFT_REASONS = {
+    "attach": "attach it yourself",
+    "yourself": "yours to answer",
+    "demographic": "always left blank",
+}
+
+
+@router.get("/api/extension/greenhouse/{job_id}")
+def fill_plan(job_id: str, user_id: UserId) -> FillPlan:
+    """What the extension fills on this Greenhouse job's form: name and email from the Profile and
+    the verified written answers. Everything else is listed for the person, with why. Read-only:
+    nothing is written and no model is called, beyond fetching the form's questions once."""
+    if not (job_id.isascii() and job_id.isdigit() and len(job_id) <= 20):
+        raise HTTPException(404, "No Application for this job")
+    with connect() as conn:
+        found: Any = conn.execute(
+            """SELECT a.id, p.title FROM applications a
+               JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
+               WHERE a.user_id = %s AND p.source = %s AND p.external_id = %s
+               ORDER BY a.created_at DESC LIMIT 1""",
+            (user_id, sources.GREENHOUSE.source, job_id),
+        ).fetchone()
+    if found is None:
+        raise HTTPException(404, "No Application for this job")
+    plan: list[FillEntry] = []
+    left: list[LeftEntry] = []
+    for answer in get_form_answers(found["id"], user_id).answers:
+        label = answer.question
+        if answer.kind == "contact":
+            if answer.field in FILLED_CONTACT and answer.value:
+                plan.append(FillEntry(name=answer.field, label=label, value=answer.value))
+            else:
+                left.append(LeftEntry(label=label, reason="type it yourself"))
+        elif answer.kind == "write":
+            if answer.sentences:
+                text = " ".join(s.text for s in answer.sentences)
+                plan.append(FillEntry(name=None, label=label, value=text))
+            else:
+                left.append(LeftEntry(label=label, reason="no written answer yet"))
+        else:
+            left.append(LeftEntry(label=label, reason=LEFT_REASONS[answer.kind]))
+    return FillPlan(title=found["title"], plan=plan, left=left)

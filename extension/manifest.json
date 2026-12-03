@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Job Copilot",
+  "version": "0.1.0",
+  "description": "Fills hosted Greenhouse application forms from your local Job Copilot when you click. Never submits.",
+  "action": { "default_popup": "popup.html", "default_title": "Job Copilot" },
+  "background": { "service_worker": "background.js" },
+  "host_permissions": [
+    "https://job-boards.greenhouse.io/*",
+    "https://boards.greenhouse.io/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*"],
+      "js": ["fill.js", "content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

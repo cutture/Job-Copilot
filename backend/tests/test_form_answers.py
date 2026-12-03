@@ -377,3 +377,57 @@ def test_an_unusable_model_answer_is_reported_as_such(
 
     assert response.status_code == 502
     assert response.json()["detail"].startswith("The model's answer couldn't be used")
+
+
+def test_the_extension_gets_a_fill_plan_of_contact_fields_and_written_answers_only(
+    client: TestClient, provider: FakeProvider, greenhouse: list[str]
+) -> None:
+    application_id = ready_pack(client, provider)
+    as_greenhouse(application_id)
+    why = by_question(form(client, application_id))[WHY]["id"]
+    before = client.get("/api/extension/greenhouse/4001").json()
+    assert {"label": WHY, "reason": "no written answer yet"} in before["left"]
+    ids = evidence_ids(client)
+    provider.tasks["form_answers"] = json.dumps(
+        {
+            "answers": [
+                {
+                    "id": f"q{why}",
+                    "sentences": [
+                        {"text": "I ship retrieval systems.", "evidence": [ids[RETRIEVAL]]},
+                        {"text": "I test them well.", "evidence": [ids[RETRIEVAL]]},
+                    ],
+                }
+            ]
+        }
+    )
+    provider.tasks["verify"] = json.dumps(
+        {
+            "statements": [
+                {"id": f"q{why}s0", "verdict": "reworded", "evidence": [ids[RETRIEVAL]]},
+                {"id": f"q{why}s1", "verdict": "reworded", "evidence": [ids[RETRIEVAL]]},
+            ]
+        }
+    )
+    client.post(f"/api/applications/{application_id}/form-answers/prepare")
+
+    found = client.get("/api/extension/greenhouse/4001")
+
+    assert found.status_code == 200
+    body = found.json()
+    assert body["plan"] == [
+        {"name": "first_name", "label": "First Name", "value": "Sam"},
+        {"name": "last_name", "label": "Last Name", "value": "Rivera"},
+        {"name": "email", "label": "Email", "value": "sam@example.com"},
+        {"name": None, "label": WHY, "value": "I ship retrieval systems. I test them well."},
+    ]
+    left = {item["label"]: item["reason"] for item in body["left"]}
+    # Phone fields reformat what's entered, so the person types it.
+    assert "type it yourself" in left["Phone"]
+    assert "attach" in left["Resume/CV"]
+    assert left["Gender"] == left["Veteran Status"] == "always left blank"
+    assert "yours to answer" in left["Are you legally authorized to work in the United Kingdom?"]
+    assert left["LinkedIn Profile"] == "yours to answer"
+    # Only a job with an Application is filled, and only by its plain numeric ID.
+    assert client.get("/api/extension/greenhouse/4999").status_code == 404
+    assert client.get("/api/extension/greenhouse/40x1").status_code == 404
