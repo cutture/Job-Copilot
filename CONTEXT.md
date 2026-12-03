@@ -124,6 +124,10 @@ _Avoid_: Documents, package, bundle
 An answer prepared for one question on an Application's form, with a copy button. Only free-text questions are written, from Evidence, and every sentence is verified like a Claim; contact fields come from the Profile, demographic questions are always left blank, and legal or personal ones are left for the person. Form answers belong to the Application, not to a Pack version.
 _Avoid_: Autofill, form data
 
+**Fill**:
+Putting an Application's Form answers into a hosted Greenhouse form from the extension, only when the person clicks. It fills name, email and verified written answers, matched by label, and leaves everything else, uncertain fields included, for the person; it never submits. The fill plan is the list it fills, made only from Form answers already stored.
+_Avoid_: Autofill, auto-apply
+
 **Styled pair**:
 The resume and cover letter of an Application Pack in the default look: one column, a two-tone name, accent headings on a light band, right-aligned dates and Skills in two columns. It reads cleanly in an ATS.
 _Avoid_: Fancy resume, template, design
