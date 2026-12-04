@@ -19,12 +19,12 @@ def past_run(
     weeks_ago: int,
     model: str,
     challenger: bool,
-    band_right: int,
+    right: int,
     hard: bool = False,
     step: str = "rating",
     score: str = "band_exact",
 ) -> None:
-    """A finished run of 4 cases, `band_right` of them right on `score` (the Band, by default)."""
+    """A finished run of 4 cases, `right` of them right on `score`, the Band by default."""
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         # Groq may take the data: Challengers are recommended only for what they may receive.
         conn.execute("UPDATE users SET groq_zdr_confirmed = true WHERE id = %s", (SEEDED_USER_ID,))
@@ -42,7 +42,7 @@ def past_run(
             ),
         ).fetchone()
         for i in range(4):
-            scores = CaseScores.model_validate({score: i < band_right})
+            scores = CaseScores.model_validate({score: i < right})
             conn.execute(
                 """INSERT INTO eval_results (user_id, run_id, case_id, area, status,
                                             hard_failure, labels_checked, reason, scores, models)
@@ -61,8 +61,8 @@ def past_run(
 
 def three_weeks(challenger_right: int, current_right: int, **challenger: Any) -> None:
     for week in (3, 2, 1):
-        past_run(week, HAIKU, challenger=False, band_right=current_right)
-        past_run(week, GROQ, challenger=True, band_right=challenger_right, **challenger)
+        past_run(week, HAIKU, challenger=False, right=current_right)
+        past_run(week, GROQ, challenger=True, right=challenger_right, **challenger)
 
 
 def recommended(client: TestClient) -> list[dict[str, Any]]:
@@ -90,16 +90,16 @@ def test_a_challenger_better_on_its_steps_scores_for_three_weeks_is_recommended(
 
 def test_two_weeks_arent_enough(client: TestClient, provider: FakeProvider) -> None:
     for week in (2, 1):
-        past_run(week, HAIKU, challenger=False, band_right=3)
-        past_run(week, GROQ, challenger=True, band_right=4)
+        past_run(week, HAIKU, challenger=False, right=3)
+        past_run(week, GROQ, challenger=True, right=4)
 
     assert recommended(client) == []
 
 
 def test_three_runs_must_be_about_a_week_apart(client: TestClient, provider: FakeProvider) -> None:
     for _ in range(3):
-        past_run(0, HAIKU, challenger=False, band_right=3)
-        past_run(0, GROQ, challenger=True, band_right=4)
+        past_run(0, HAIKU, challenger=False, right=3)
+        past_run(0, GROQ, challenger=True, right=4)
 
     assert recommended(client) == []
 
@@ -135,8 +135,8 @@ def test_a_challenger_whose_price_would_pass_the_cap_isnt_recommended(
     client: TestClient, provider: FakeProvider
 ) -> None:
     for week in (3, 2, 1):
-        past_run(week, HAIKU, challenger=False, band_right=3)
-        past_run(week, SONNET, challenger=True, band_right=4)
+        past_run(week, HAIKU, challenger=False, right=3)
+        past_run(week, SONNET, challenger=True, right=4)
     # Last month's rating: 3M tokens in, 0.5M out, about $0.55 on Haiku; on Sonnet, $11.
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute(
@@ -188,8 +188,8 @@ def test_a_dismissed_recommendation_stays_away_until_a_newer_challenger_run(
     client.post("/api/model-recommendations/dismiss", json={"step": "rating", "model": GROQ})
     assert recommended(client) == []
 
-    past_run(0, HAIKU, challenger=False, band_right=3)
-    past_run(0, GROQ, challenger=True, band_right=4)
+    past_run(0, HAIKU, challenger=False, right=3)
+    past_run(0, GROQ, challenger=True, right=4)
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute(
             "UPDATE eval_runs SET finished_at = now() + interval '1 minute' WHERE "
@@ -221,8 +221,8 @@ def test_a_filter_challenger_right_more_often_is_recommended_and_shown_on_settin
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
     gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
     for week in (3, 2, 1):
-        past_run(week, groq, False, band_right=3, step="filter", score="filter_right")
-        past_run(week, gemini, True, band_right=4, step="filter", score="filter_right")
+        past_run(week, groq, False, right=3, step="filter", score="filter_right")
+        past_run(week, gemini, True, right=4, step="filter", score="filter_right")
 
     [recommendation] = recommended(client)
     assert (recommendation["step"], recommendation["model"]) == ("filter", gemini)
@@ -243,8 +243,8 @@ def test_a_filter_challenger_without_its_key_isnt_recommended(
 ) -> None:
     gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
     for week in (3, 2, 1):
-        past_run(week, groq, False, band_right=3, step="filter", score="filter_right")
-        past_run(week, gemini, True, band_right=4, step="filter", score="filter_right")
+        past_run(week, groq, False, right=3, step="filter", score="filter_right")
+        past_run(week, gemini, True, right=4, step="filter", score="filter_right")
 
     assert recommended(client) == []
 
@@ -260,8 +260,8 @@ def spent_last_month(step: str, model: str, tokens_in: int, tokens_out: int, cos
 
 def sonnet_three_weeks() -> None:
     for week in (3, 2, 1):
-        past_run(week, HAIKU, challenger=False, band_right=3)
-        past_run(week, SONNET, challenger=True, band_right=4)
+        past_run(week, HAIKU, challenger=False, right=3)
+        past_run(week, SONNET, challenger=True, right=4)
 
 
 def test_last_months_total_with_the_step_repriced_must_fit_the_cap(
@@ -283,8 +283,8 @@ def test_the_challengers_other_steps_must_match_the_runs_its_compared_with(
     client: TestClient, provider: FakeProvider
 ) -> None:
     for week in (3, 2, 1):
-        past_run(week, HAIKU, challenger=False, band_right=3)
-        past_run(week, GROQ, challenger=True, band_right=4)
+        past_run(week, HAIKU, challenger=False, right=3)
+        past_run(week, GROQ, challenger=True, right=4)
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         # The current runs wrote Packs on another model than the Challenger runs did.
         conn.execute(

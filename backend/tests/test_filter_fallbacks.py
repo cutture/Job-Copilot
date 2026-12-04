@@ -13,17 +13,13 @@ from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import DataClass, NotEligible
 from tests.conftest import TEST_DB, FakeProvider
 
-GROQ_POSTING = "groq/openai/gpt-oss-20b"
-CLOUDFLARE_POSTING = "cloudflare/@cf/openai/gpt-oss-20b"
+GROQ_POSTING, CLOUDFLARE_POSTING = gateway.GROQ_POSTING, gateway.CLOUDFLARE_POSTING
 TRAIN_ALLOWED = (gateway.GEMINI_POSTING, gateway.OPENROUTER_POSTING, gateway.MISTRAL_POSTING)
-KEYS = {
-    gateway.GEMINI_POSTING: "GEMINI_API_KEY",
-    gateway.OPENROUTER_POSTING: "OPENROUTER_API_KEY",
-    gateway.MISTRAL_POSTING: "MISTRAL_API_KEY",
-}
+KEYS = {m: gateway.PROVIDER_KEYS[m.split("/", 1)[0]][0] for m in TRAIN_ALLOWED}
 POSTING = (
     "Applied AI Engineer at Example Labs. Remote. Pay 120000 - 150000 USD a year, "
-    "or 120 000 - 150 000 EUR. Questions to sam.recruiter@example.com, +1 (555) 010-0100, "
+    "or 120 000 - 150 000 EUR, ₹1500000000 or 2500000000 INR. "
+    "Questions to sam.recruiter@example.com, +1 (555) 010-0100, "
     "555-010-0199, +44 20 7946 0958 or 9876543210, or https://www.linkedin.com/in/sam-example."
 )
 CONTACTS = [
@@ -90,7 +86,8 @@ def test_models_that_may_train_get_posting_text_without_contact_details(
     sent = provider.received[0]["messages"][0]["content"]
     assert [c for c in CONTACTS if c in sent] == []
     # What the Filter needs stays: the role, where it's worked and the pay.
-    for kept in ("Applied AI Engineer", "Remote", "120000 - 150000", "120 000 - 150 000"):
+    pay = ("120000 - 150000", "120 000 - 150 000", "₹1500000000", "2500000000 INR")
+    for kept in ("Applied AI Engineer", "Remote", *pay):
         assert kept in sent
 
 

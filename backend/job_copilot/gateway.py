@@ -51,6 +51,8 @@ class ModelRule:
 
 HAIKU = "anthropic/claude-haiku-5-5"
 SONNET = "anthropic/claude-sonnet-5-5"
+GROQ_POSTING = "groq/openai/gpt-oss-20b"
+CLOUDFLARE_POSTING = "cloudflare/@cf/openai/gpt-oss-20b"
 GROQ_PERSONAL = "groq/openai/gpt-oss-120b"
 CLOUDFLARE_PERSONAL = "cloudflare/@cf/openai/gpt-oss-120b"
 POSTING_AND_PERSONAL = frozenset({DataClass.POSTING, DataClass.PERSONAL})
@@ -63,8 +65,8 @@ MAY_TRAIN = ModelRule(frozenset({DataClass.POSTING}), may_train=True)
 # Only models listed here can be called. Re-check prices and terms before adding one. Personal
 # data goes only to models whose terms rule out training on it: never add one that may train.
 MODELS = {
-    "groq/openai/gpt-oss-20b": ModelRule(frozenset({DataClass.POSTING})),
-    "cloudflare/@cf/openai/gpt-oss-20b": ModelRule(frozenset({DataClass.POSTING})),
+    GROQ_POSTING: ModelRule(frozenset({DataClass.POSTING})),
+    CLOUDFLARE_POSTING: ModelRule(frozenset({DataClass.POSTING})),
     HAIKU: ModelRule(POSTING_AND_PERSONAL, Decimal("0.10"), Decimal("0.50")),
     # A Challenger the owner runs by hand: 20 times Haiku's price.
     SONNET: ModelRule(POSTING_AND_PERSONAL, Decimal("2.00"), Decimal("10.00")),
@@ -82,8 +84,8 @@ if any(r.may_train and DataClass.PERSONAL in r.data_classes for r in MODELS.valu
 
 # How a model is named to the person, on a Pack and the Eval Runs page.
 MODEL_NAMES = {
-    "groq/openai/gpt-oss-20b": "Groq gpt-oss-20b (free)",
-    "cloudflare/@cf/openai/gpt-oss-20b": "Cloudflare gpt-oss-20b (free)",
+    GROQ_POSTING: "Groq gpt-oss-20b (free)",
+    CLOUDFLARE_POSTING: "Cloudflare gpt-oss-20b (free)",
     HAIKU: "Claude Haiku 5.5",
     SONNET: "Claude Sonnet 5.5",
     GROQ_PERSONAL: "Groq gpt-oss-120b (free)",
@@ -96,8 +98,8 @@ MODEL_NAMES = {
 # Fallback Lists: each step tries these in order and uses the first that can take the call.
 PERSONAL_MODELS = (HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL)
 POSTING_MODELS = (
-    "groq/openai/gpt-oss-20b",
-    "cloudflare/@cf/openai/gpt-oss-20b",
+    GROQ_POSTING,
+    CLOUDFLARE_POSTING,
     GEMINI_POSTING,
     OPENROUTER_POSTING,
     MISTRAL_POSTING,
@@ -265,16 +267,22 @@ class TraceSettings:
 
 
 # Contact details a posting can hold, removed before it goes to a model that may train.
-# ponytail: patterns, not a parser. A phone needs a leading + or (, a last group of 4 digits
-# or 10 digits in a row, so pay such as "120 000 - 150 000" stays; names aren't caught.
+# ponytail: patterns, not a parser; pay such as "120 000 - 150 000" stays, names aren't caught.
 CONTACT_DETAILS = re.compile(
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
     r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
     r"|\+\d[\d\s().-]{6,}\d"
     r"|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{4}"
     r"|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b"
-    r"|\b\d{10,15}\b"
+    # Ten or more digits in a row, unless a currency sign or code says it's pay.
+    r"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{10,15}\b(?!\s?[A-Z]{3}\b)"
 )
+
+
+def eligible(model: str, data_class: DataClass) -> bool:
+    """Whether this model may ever receive this class of data."""
+    rule = MODELS.get(model)
+    return rule is not None and data_class in rule.data_classes
 
 
 def strip_contacts(text: str) -> str:
@@ -296,10 +304,7 @@ def provider_options(model: str) -> dict[str, Any]:
             "api_key": os.environ["CLOUDFLARE_API_KEY"],
         }
     if model.startswith("openrouter/"):
-        # Every :free host trains on prompts (checked 2026-12-04), so asking for hosts that
-        # don't would leave none: it gets stripped posting text only. Nemotron reasons at length
-        # before answering, so it's told to reason less and given room; free calls are limited
-        # by count, not tokens.
+        # Nemotron reasons at length, so it reasons less, with room; free calls count requests.
         return {"reasoning_effort": "low", "max_tokens": OPENROUTER_MAX_OUTPUT_TOKENS}
     return {}
 
@@ -447,9 +452,9 @@ def complete(
     max_output_tokens: int,
     application_id: UUID | None = None,
 ) -> Completion:
-    rule = MODELS.get(model)
-    if rule is None or data_class not in rule.data_classes:
+    if not eligible(model, data_class):
         raise NotEligible(f"{model} may not receive {data_class.value} data")
+    rule = MODELS[model]
     if rule.input_usd_per_million or rule.output_usd_per_million:
         _check_cap(user_id, rule, messages, max_output_tokens)
     if rule.may_train:
@@ -510,8 +515,7 @@ def complete(
             },
         )
     if not answer.text.strip():
-        # A reasoning model can spend every output token before answering. The call is still
-        # counted above; the next model on the list is tried.
+        # A reasoning model can spend every token before answering; the next model is tried.
         log.warning("Model call failed: step=%s model=%s EmptyAnswer", step, model)
         raise ModelUnavailable(f"{model} failed: EmptyAnswer")
     log.info("Model call done: step=%s model=%s trace=%s", step, model, trace_id)
@@ -676,10 +680,7 @@ def resume_steps(user_id: UUID, steps: Sequence[str]) -> None:
 def can_take(user_id: UUID, model: str, step: str) -> bool:
     """Whether this model may take this model step's data for the person now."""
     data_class = step_data_class(step)
-    rule = MODELS.get(model)
-    if rule is None or data_class not in rule.data_classes:
-        return False
-    return not _skip(model, data_class, model_settings(user_id))
+    return eligible(model, data_class) and not _skip(model, data_class, model_settings(user_id))
 
 
 def _paid_out_until_tomorrow(user_id: UUID) -> None:
@@ -718,8 +719,7 @@ def complete_first(
         )
     models = _ordered(user_id, model_step, models)
     for model in models:
-        rule = MODELS.get(model)
-        if rule is None or data_class not in rule.data_classes:
+        if not eligible(model, data_class):
             raise NotEligible(f"{model} may not receive {data_class.value} data")
     settings = model_settings(user_id)
     failures: list[str] = []

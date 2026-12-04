@@ -10,8 +10,8 @@ statuses, never Evidence or document text, then deletes its own posting through 
 takes the Match, Application and Pack with it. Nothing is ever marked Submitted.
 
 --free-models asks each free model on a Fallback List whose key is set, inside the worker, to
-read the invented posting's facts. It prints each model's ID, whether it answered with usable facts
-and its work arrangement, and nothing else the model wrote. LiteLLM passes on no rate-limit
+read the invented posting's facts. It prints each model's ID, whether it answered with usable facts,
+and nothing the model wrote. LiteLLM passes on no rate-limit
 headers, so free limits are read in each provider's console.
 """
 
@@ -193,8 +193,8 @@ for model in free:
                 messages=[{"role": "system", "content": filter.FACTS_PROMPT},
                           {"role": "user", "content": posting}],
                 max_output_tokens=filter.FILTER_MAX_OUTPUT_TOKENS)
-        facts = filter.PostingFacts.model_validate(gateway.parse_json(done.text))
-        print(model, "ok:", facts.work_arrangement)
+        filter.PostingFacts.model_validate(gateway.parse_json(done.text))
+        print(model, "ok")
     except Exception as error:
         print(model, "failed:", type(error).__name__)
 """

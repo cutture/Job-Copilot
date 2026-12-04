@@ -109,7 +109,7 @@ Enforce this with an allowlist in code that defaults to denying a route. Recheck
 
 1. Groq `openai/gpt-oss-20b`.
 2. Cloudflare `@cf/openai/gpt-oss-20b`.
-3. Gemini free, Flash-Lite. Google says not to submit personal information, and postings can name recruiters, so strip names, emails and phone numbers first. [Unpaid use is restricted](https://ai.google.dev/gemini-api/terms) if clients are offered to users in the EEA, Switzerland or the UK, which matters for a hosted version.
+3. Gemini free, Flash-Lite. Google says not to submit personal information, and postings can name recruiters, so strip contact details first. The app strips emails, phone numbers and LinkedIn profile links for all three train-allowed models; names stay, by the owner's decision (#69), because a pattern can't reliably tell a name from other words. [Unpaid use is restricted](https://ai.google.dev/gemini-api/terms) if clients are offered to users in the EEA, Switzerland or the UK, which matters for a hosted version.
 4. OpenRouter `:free`. Its free hosts all train on prompts, so the data-collection setting can't be used (see below).
 5. Mistral Free, if you want one more.
 
