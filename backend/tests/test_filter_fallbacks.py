@@ -142,11 +142,15 @@ def test_every_model_that_may_train_takes_posting_text_only() -> None:
             assert rule.data_classes == {DataClass.POSTING}, model
 
 
-def test_openrouter_is_asked_to_avoid_hosts_that_collect_data() -> None:
+def test_openrouter_uses_one_pinned_free_model_never_a_router_or_a_paid_one() -> None:
+    # Its free hosts all train, so a "deny data collection" setting would leave none to answer.
     options = gateway.provider_options(gateway.OPENROUTER_POSTING)
-
-    assert options["extra_body"]["provider"]["data_collection"] == "deny"
-    assert ":free" in gateway.OPENROUTER_POSTING
+    assert "extra_body" not in options
+    # It reasons at length, so it reasons less, with room to answer.
+    assert options["reasoning_effort"] == "low"
+    assert options["max_tokens"] >= 4000
+    assert gateway.OPENROUTER_POSTING.endswith(":free")
+    assert "openrouter/free" not in gateway.OPENROUTER_POSTING
 
 
 def test_a_weekly_filter_challenger_runs_gemini_on_the_filter_cases_only(
@@ -184,3 +188,19 @@ def queued_filter_cases() -> list[str]:
 def test_gemini_is_the_filters_weekly_challenger() -> None:
     assert gateway.Challenger("filter", gateway.GEMINI_POSTING) in eval_runs.CHALLENGERS
     assert "filter" in eval_runs.CHALLENGER_STEPS
+
+
+def test_an_empty_answer_moves_to_the_next_model(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    # A reasoning model that spends every output token answers with nothing.
+    provider.answers[GROQ_POSTING] = "  "
+
+    assert ask() == gateway.GEMINI_POSTING
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        counted = conn.execute(
+            "SELECT count(*) FROM model_calls WHERE model = %s", (GROQ_POSTING,)
+        ).fetchone()
+    # Its tokens were still used, so the call is still counted.
+    assert counted == (1,)

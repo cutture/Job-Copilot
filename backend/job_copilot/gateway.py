@@ -54,10 +54,10 @@ SONNET = "anthropic/claude-sonnet-5-5"
 GROQ_PERSONAL = "groq/openai/gpt-oss-120b"
 CLOUDFLARE_PERSONAL = "cloudflare/@cf/openai/gpt-oss-120b"
 POSTING_AND_PERSONAL = frozenset({DataClass.POSTING, DataClass.PERSONAL})
-# Free models whose terms allow training. Each ID was checked live on first use (#69).
-GEMINI_POSTING = "gemini/gemini-flash-lite-latest"
+# Free models whose terms allow training, checked live as research/free-backup-models.md says.
+GEMINI_POSTING = "gemini/gemini-3.5-flash-lite"
 OPENROUTER_POSTING = "openrouter/nvidia/nemotron-3.5-super-vl:free"
-MISTRAL_POSTING = "mistral/mistral-small-latest"
+MISTRAL_POSTING = "mistral/mistral-small-2603"
 MAY_TRAIN = ModelRule(frozenset({DataClass.POSTING}), may_train=True)
 
 # Only models listed here can be called. Re-check prices and terms before adding one. Personal
@@ -88,7 +88,7 @@ MODEL_NAMES = {
     SONNET: "Claude Sonnet 5.5",
     GROQ_PERSONAL: "Groq gpt-oss-120b (free)",
     CLOUDFLARE_PERSONAL: "Cloudflare gpt-oss-120b (free)",
-    GEMINI_POSTING: "Gemini Flash-Lite (free)",
+    GEMINI_POSTING: "Gemini 3.5 Flash-Lite (free)",
     OPENROUTER_POSTING: "OpenRouter Nemotron 3.5 Super (free)",
     MISTRAL_POSTING: "Mistral Small (free)",
 }
@@ -281,11 +281,14 @@ def strip_contacts(text: str) -> str:
     return CONTACT_DETAILS.sub("[removed]", text)
 
 
+OPENROUTER_MAX_OUTPUT_TOKENS = 4000
+
+
 def provider_options(model: str) -> dict[str, Any]:
     """What LiteLLM needs beyond the model's name for this provider."""
     if model.startswith("cloudflare/"):
         # Workers AI's OpenAI-compatible endpoint.
-        # ponytail: unverified until a Cloudflare key is first used; check it with live_check.
+        # Checked live on 2026-12-04 with live_check.py --free-models.
         account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
         return {
             "model": "openai/" + model.removeprefix("cloudflare/"),
@@ -293,8 +296,11 @@ def provider_options(model: str) -> dict[str, Any]:
             "api_key": os.environ["CLOUDFLARE_API_KEY"],
         }
     if model.startswith("openrouter/"):
-        # Only hosts that say they don't collect prompts; never the openrouter/free router.
-        return {"extra_body": {"provider": {"data_collection": "deny"}}}
+        # Every :free host trains on prompts (checked 2026-12-04), so asking for hosts that
+        # don't would leave none: it gets stripped posting text only. Nemotron reasons at length
+        # before answering, so it's told to reason less and given room; free calls are limited
+        # by count, not tokens.
+        return {"reasoning_effort": "low", "max_tokens": OPENROUTER_MAX_OUTPUT_TOKENS}
     return {}
 
 
@@ -304,13 +310,9 @@ def call_provider(model: str, messages: list[dict[str, str]], max_tokens: int) -
     litellm.suppress_debug_info = True
     litellm.telemetry = False
     logging.getLogger("LiteLLM").setLevel(logging.CRITICAL)
-    options = {"model": model, **provider_options(model)}
-    response: Any = litellm.completion(
-        messages=messages,
-        max_tokens=max_tokens,
-        timeout=CALL_TIMEOUT_SECONDS,
-        **options,
-    )
+    options: dict[str, Any] = {"model": model, "max_tokens": max_tokens}
+    options.update(provider_options(model))
+    response: Any = litellm.completion(messages=messages, timeout=CALL_TIMEOUT_SECONDS, **options)
     return ProviderAnswer(
         response.choices[0].message.content or "",
         response.usage.prompt_tokens,
@@ -507,6 +509,11 @@ def complete(
                 "seconds": round(time.monotonic() - started, 3),
             },
         )
+    if not answer.text.strip():
+        # A reasoning model can spend every output token before answering. The call is still
+        # counted above; the next model on the list is tried.
+        log.warning("Model call failed: step=%s model=%s EmptyAnswer", step, model)
+        raise ModelUnavailable(f"{model} failed: EmptyAnswer")
     log.info("Model call done: step=%s model=%s trace=%s", step, model, trace_id)
     return Completion(answer.text, cost, trace_id, model)
 

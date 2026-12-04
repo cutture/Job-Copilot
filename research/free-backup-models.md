@@ -110,7 +110,7 @@ Enforce this with an allowlist in code that defaults to denying a route. Recheck
 1. Groq `openai/gpt-oss-20b`.
 2. Cloudflare `@cf/openai/gpt-oss-20b`.
 3. Gemini free, Flash-Lite. Google says not to submit personal information, and postings can name recruiters, so strip names, emails and phone numbers first. [Unpaid use is restricted](https://ai.google.dev/gemini-api/terms) if clients are offered to users in the EEA, Switzerland or the UK, which matters for a hosted version.
-4. OpenRouter `:free` with the settings above.
+4. OpenRouter `:free`. Its free hosts all train on prompts, so the data-collection setting can't be used (see below).
 5. Mistral Free, if you want one more.
 
 **3. Invented eval fixtures,** including judging:
@@ -120,6 +120,24 @@ Enforce this with an allowlist in code that defaults to denying a route. Recheck
 3. One-off comparisons: Qwen free quota with "Free Quota Only" on, Cerebras trial, NVIDIA catalog, Cohere trial, SambaNova free and OpenRouter `:free`.
 
 Fixtures must stay invented. Don't paste real Profile or Evidence text into an eval.
+
+## Checked live (#69)
+
+On 2026-12-04, with the owner's keys, from a branch copy of the app. Only invented text was sent. `python scripts/live_check.py --free-models` asks each free model with a key set to read the Filter's facts from an invented posting.
+
+| Model | Result |
+|---|---|
+| Groq `openai/gpt-oss-20b` and `openai/gpt-oss-120b` | Answered with usable facts. |
+| Cloudflare `@cf/openai/gpt-oss-20b` and `@cf/openai/gpt-oss-120b` | Both IDs listed by Workers AI, and both answered. This confirms the OpenAI-compatible endpoint the gateway uses. |
+| Gemini `gemini-3.5-flash-lite` | Answered. Pinned over the `gemini-flash-lite-latest` alias, which moves. As Filter's Challenger, it got all 5 invented Filter cases right. |
+| OpenRouter `nvidia/nemotron-3.5-super-vl:free` | Answered, with the settings below. `openai/gpt-oss-20b:free` is no longer listed; 12 of 468 models were free. The other choice was Gemma, which is served by Google AI Studio's free tier, so it would fail along with Gemini. |
+| Mistral `mistral-small-2603` | Not run yet: the API answered 402, "You need a subscription", until the account's free Experiment plan is turned on. The app skips past it. |
+
+What changed in the app as a result:
+
+- **OpenRouter:** asking for hosts that don't collect data returned 404, "No endpoints found matching your data policy (Free model training)". Every free host trains on prompts, so the app no longer asks. The model still gets posting text only, with contact details stripped.
+- **Reasoning models:** Nemotron used its whole 1,500-token output on reasoning in 2 of 3 calls and answered with nothing. It's now told to reason less (`reasoning_effort: low`), with 4,000 output tokens, and answered every time. An empty answer from any model now fails that model, so the next one on the list is tried.
+- **Free limits:** LiteLLM passes on no rate-limit headers, so limits can't be read from calls. Gemini and Mistral show theirs in their consoles. OpenRouter's key endpoint shows this account holds credit, so its free models allow [1,000 requests a day](https://openrouter.ai/docs/api/reference/limits) rather than 50, and `:free` models are never charged.
 
 ## Not verified
 

@@ -233,7 +233,7 @@ def test_a_filter_challenger_right_more_often_is_recommended_and_shown_on_settin
     client.post("/api/model-recommendations/approve", json={"step": "filter", "model": gemini})
     steps = {s["step"]: s for s in client.get("/api/step-models").json()}
     assert (steps["filter"]["model_name"], steps["filter"]["approved"]) == (
-        "Gemini Flash-Lite (free)",
+        "Gemini 3.5 Flash-Lite (free)",
         True,
     )
 
