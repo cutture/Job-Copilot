@@ -268,6 +268,8 @@ class TraceSettings:
 
 # Contact details a posting can hold, removed before it goes to a model that may train.
 # ponytail: patterns, not a parser; pay such as "120 000 - 150 000" stays, names aren't caught.
+# Currency codes that mark a long number as pay.
+CURRENCY_CODES = "USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SGD|NZD|SEK|NOK|DKK|IDR|VND|KRW|PHP"
 CONTACT_DETAILS = re.compile(
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
     r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
@@ -275,7 +277,7 @@ CONTACT_DETAILS = re.compile(
     r"|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{4}"
     r"|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b"
     # Ten or more digits in a row, unless a currency sign or code says it's pay.
-    r"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{10,15}\b(?!\s?[A-Z]{3}\b)"
+    rf"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{{10,15}}\b(?!\s?(?:{CURRENCY_CODES})\b)"
 )
 
 

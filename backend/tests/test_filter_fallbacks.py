@@ -20,7 +20,7 @@ POSTING = (
     "Applied AI Engineer at Example Labs. Remote. Pay 120000 - 150000 USD a year, "
     "or 120 000 - 150 000 EUR, ₹1500000000 or 2500000000 INR. "
     "Questions to sam.recruiter@example.com, +1 (555) 010-0100, "
-    "555-010-0199, +44 20 7946 0958 or 9876543210, or https://www.linkedin.com/in/sam-example."
+    "555-010-0199, +44 20 7946 0958, 9876543210 or 9123456780 NOW, or https://www.linkedin.com/in/sam-example."
 )
 CONTACTS = [
     "sam.recruiter@example.com",
@@ -28,6 +28,7 @@ CONTACTS = [
     "555-010-0199",
     "7946 0958",
     "9876543210",
+    "9123456780",
     "linkedin.com/in/sam-example",
 ]
 
