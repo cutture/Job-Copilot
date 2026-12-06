@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { download, load, send } from "./api";
+import { usePolling } from "./usePolling";
 import type { Method } from "./api";
 import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -111,7 +112,6 @@ function pageFor(pair: Pair): CSSProperties {
   return pair === "styled" ? { ...page, fontFamily: "Calibri, sans-serif" } : page;
 }
 
-const REFRESH_MS = 2000;
 const card: CSSProperties = { border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 10 };
 const page: CSSProperties = {
   background: "#fff",
@@ -775,16 +775,10 @@ export function Application({
   }, [id]);
 
   const generating = application?.pack?.status === "generating";
-  useEffect(() => {
-    if (!generating) return;
-    // A failed refresh just tries again on the next tick.
-    const timer = setInterval(() => {
-      loadApplication(id).then((result) => {
-        if (result.ok) setApplication(result.data);
-      });
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [id, generating]);
+  usePolling(generating, async () => {
+    const result = await loadApplication(id);
+    if (result.ok) setApplication(result.data);
+  });
 
   // Whether it worked, so a form can keep what was typed when it didn't.
   async function update(

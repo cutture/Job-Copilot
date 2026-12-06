@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { load, send } from "./api";
+import { usePolling } from "./usePolling";
 import { Application } from "./Application";
 import { Applications } from "./Applications";
 import { EvalBanner, EvalRuns } from "./EvalRuns";
@@ -106,8 +107,6 @@ function PostingRow({
   );
 }
 
-const REFRESH_MS = 2000;
-
 const loadPostings = () =>
   load<JobPosting[]>("/api/job-postings", "We couldn't load your Job Postings. Try refreshing the page.");
 
@@ -148,12 +147,10 @@ export function App() {
   // Open Matches whose rating relied on Evidence that's since been deleted.
   const profileChanged = rated.filter((posting) => posting.match.profile_changed && !posting.application_id).length;
 
-  useEffect(() => {
-    if (!processing) return;
-    // A failed refresh just tries again on the next tick.
-    const timer = setInterval(refreshPostings, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [processing, refreshPostings]);
+  usePolling(processing, async () => {
+    const result = await loadPostings();
+    if (result.ok) setPostings(result.data);
+  });
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();

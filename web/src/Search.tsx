@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { load, send } from "./api";
+import { usePolling } from "./usePolling";
 import type { ApiPath } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
 
 type WatchlistEntry = { id: string; name: string; source: string; failure: string | null };
 type SearchStatus = { runs_left: number; daily_limit: number; searching: boolean };
 
-const REFRESH_MS = 2000;
 // Job feeds are added whole, then searched by the Profile's roles.
 const FEEDS = [
   { slug: "jobicy", source: "Jobicy", about: "remote jobs from many employers" },
@@ -53,16 +53,8 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   }, []);
 
   const searching = status?.searching ?? false;
-  useEffect(() => {
-    if (!searching) return;
-    // New postings appear while the search runs; a failed refresh tries again on the next tick.
-    const timer = setInterval(() => {
-      refresh()
-        .then(onProgress)
-        .catch(() => {});
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [searching, onProgress]);
+  // New postings appear while the search runs.
+  usePolling(searching, () => refresh().then(onProgress));
 
   async function searchNow() {
     setMessage("");

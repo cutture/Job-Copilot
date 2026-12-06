@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { load, send } from "./api";
+import { usePolling } from "./usePolling";
 import type { ApiPath, Method } from "./api";
 import type { ChangeEvent, CSSProperties } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -66,7 +67,6 @@ type Form = {
 
 type PayRow = { currency: string; yearly: string; hourly: string };
 
-const REFRESH_MS = 2000;
 // As the server allows.
 const MAX_CUSTOM_SECTIONS = 5;
 const MAX_HEADING_LENGTH = 40;
@@ -282,11 +282,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
   }, []);
 
   const extracting = profile?.extraction_status === "queued";
-  useEffect(() => {
-    if (!extracting) return;
-    const timer = setInterval(() => refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [extracting]);
+  usePolling(extracting, () => refresh());
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
