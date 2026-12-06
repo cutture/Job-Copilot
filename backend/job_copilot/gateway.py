@@ -5,13 +5,14 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
@@ -112,20 +113,19 @@ PACK_CASE_LABELS = frozenset({"not_in_resume", "not_in_pack", "in_pack"})
 class ModelStep:
     """Everything that makes one model step differ from another."""
 
-    # How it's named to the person.
     label: str
     data_class: DataClass
-    # Its Fallback List, before any approved model goes first.
     models: tuple[str, ...]
-    # The Eval Cases that reach it: those with any of cases_with, else those with none of
-    # cases_without. A step with neither reaches no case.
+    # Its calls share one model, so approving or challenging the step covers them all.
+    calls: frozenset[str]
+    # Eval Cases with any of cases_with reach it, else those with none of cases_without.
     cases_with: frozenset[str] = frozenset()
     cases_without: frozenset[str] = frozenset()
-    # A Challenger stops after this step, so it's judged on these labels alone; None for all.
+    # A Challenger that stops after this step can't be judged on labels it never reaches.
     judged_on: frozenset[str] | None = None
-    # The scores that judge its Challengers, True where higher is better; none, no Challenger.
-    scores: dict[str, bool] = field(default_factory=dict)
-    # The score a Challenger must win on, not just any.
+    # True where higher is better; a step without scores gets no Challenger.
+    scores: Mapping[str, bool] = field(default_factory=lambda: MappingProxyType({}))
+    # A Challenger must win here, not on any score, where one score matters most.
     must_win_on: str | None = None
 
 
@@ -134,33 +134,41 @@ STEPS = {
         "Filter",
         DataClass.POSTING,
         POSTING_MODELS,
+        frozenset({"filter"}),
         cases_with=frozenset({"passes"}),
-        scores={"Filter decisions right": True},
+        scores=MappingProxyType({"Filter decisions right": True}),
     ),
-    "evidence": ModelStep("Reading the resume", DataClass.PERSONAL, PERSONAL_MODELS),
+    "evidence": ModelStep(
+        "Reading the resume", DataClass.PERSONAL, PERSONAL_MODELS, frozenset({"resume_evidence"})
+    ),
     "rating": ModelStep(
         "Rating Matches",
         DataClass.PERSONAL,
         PERSONAL_MODELS,
+        # A Rescore judges with the rating's model.
+        frozenset({"rating", "rescore"}),
         # Filter-only cases never rate.
         cases_without=frozenset({"passes"}),
         judged_on=frozenset({"band", "hard_blocker", "requirements"}),
-        scores={"Exact Band": True, "Requirement Results": True},
+        scores=MappingProxyType({"Exact Band": True, "Requirement Results": True}),
     ),
     "pack": ModelStep(
         "Writing Application Packs",
         DataClass.PERSONAL,
         PERSONAL_MODELS,
+        # Form answers are written like the Pack, by its model.
+        frozenset({"pack_resume", "pack_cover_letter", "form_answers"}),
         cases_with=PACK_CASE_LABELS,
-        scores={"Writer invention rate": False, "Stretched Claims": False},
+        scores=MappingProxyType({"Writer invention rate": False, "Stretched Claims": False}),
     ),
     "verification": ModelStep(
         "Verification",
         DataClass.PERSONAL,
         PERSONAL_MODELS,
+        # Check again on one Removed Claim is counted apart from writing Packs.
+        frozenset({"pack_verification", "pack_check_again"}),
         cases_with=PACK_CASE_LABELS,
-        scores={"Traps caught": True, "Wrong removals": False},
-        # Verification must catch more.
+        scores=MappingProxyType({"Traps caught": True, "Wrong removals": False}),
         must_win_on="Traps caught",
     ),
 }
@@ -168,25 +176,16 @@ if any(s.data_class not in MODELS[m].data_classes for s in STEPS.values() for m 
     raise RuntimeError("A model step's Fallback List holds a model that may not take its data")
 
 
+# Which model step each call belongs to.
+STEP_OF = {call: name for name, step in STEPS.items() for call in step.calls}
+
+
 def step_label(step: str) -> str:
     return STEPS[step].label if step in STEPS else step
 
 
-# Which model step each call belongs to: a step's model is approved, and challenged, as one.
-STEP_OF = {
-    "filter": "filter",
-    "resume_evidence": "evidence",
-    "rating": "rating",
-    # A Rescore judges with the rating's model.
-    "rescore": "rating",
-    "pack_resume": "pack",
-    "pack_cover_letter": "pack",
-    # Form answers are written like the Pack, by its model.
-    "form_answers": "pack",
-    "pack_verification": "verification",
-    # Check again on one Removed Claim: Verification's model, counted apart from writing Packs.
-    "pack_check_again": "verification",
-}
+def step_for(call: str) -> ModelStep:
+    return STEPS[STEP_OF.get(call, call)]
 
 
 class Challenger(NamedTuple):
@@ -655,7 +654,7 @@ def _skip(model: str, data_class: DataClass, settings: Any) -> bool:
 def usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
     """For a cost estimate: the models a call could use now, in complete_first's order, and
     what's left under this month's cap for paid ones."""
-    record = STEPS[STEP_OF.get(step, step)]
+    record = step_for(step)
     models, data_class = record.models, record.data_class
     settings = model_settings(user_id)
     with connect() as conn:
@@ -761,10 +760,15 @@ def complete_first(
     Eval Cases stop at their own cap instead, so they never test a model the person isn't using.
     """
     model_step = STEP_OF.get(step, step)
-    if models is None or data_class is None:
-        record = STEPS[model_step]
+    record = STEPS.get(model_step)
+    if record:
+        # A test or the live check may name its own list, but never a weaker data class.
+        if data_class is DataClass.POSTING and record.data_class is DataClass.PERSONAL:
+            raise NotEligible(f"{step} takes personal data, so it can't be called as posting")
         models = record.models if models is None else models
         data_class = record.data_class if data_class is None else data_class
+    if models is None or data_class is None:
+        raise ValueError(f"{step} has no model step, so its models and data class must be named")
     until = dict(paused_steps(user_id)).get(model_step)
     if until:
         raise StepPaused(f"{step_label(model_step)} is paused until {until:%H:%M} UTC")

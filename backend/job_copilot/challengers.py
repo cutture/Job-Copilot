@@ -101,7 +101,7 @@ def _averages(conn: Any, owner: UUID, run_ids: list[int], names: set[str]) -> di
 
 def _projected_monthly(conn: Any, owner: UUID, challenger: gateway.Challenger) -> Decimal:
     """Last month's total spending, with the step's own calls repriced at the Challenger's rates."""
-    calls = [name for name, step in gateway.STEP_OF.items() if step == challenger.step]
+    calls = list(gateway.STEPS[challenger.step].calls)
     spent: Any = conn.execute(
         f"""SELECT COALESCE(sum(cost_usd), 0) AS total,
                    COALESCE(sum(cost_usd) FILTER (WHERE user_id = %(owner)s

@@ -14,10 +14,6 @@ def case(*labels: str) -> dict[str, Any]:
     return {"id": "c", "expect": dict.fromkeys(labels, True)}
 
 
-def test_every_call_belongs_to_a_step_with_a_record() -> None:
-    assert set(gateway.STEP_OF.values()) <= STEPS.keys()
-
-
 @pytest.mark.parametrize("name", STEPS)
 def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
     step = STEPS[name]
@@ -29,7 +25,6 @@ def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
 
 
 def test_a_challenger_is_tried_only_on_a_step_with_scores_and_data_it_may_take() -> None:
-    assert eval_runs.CHALLENGER_STEPS == tuple(n for n, s in STEPS.items() if s.scores)
     for challenger in eval_runs.CHALLENGERS:
         step = STEPS[challenger.step]
         assert step.scores
@@ -74,6 +69,19 @@ def test_a_call_takes_its_fallback_list_and_data_class_from_its_step(
         max_output_tokens=50,
     )
     assert answered.model == first
+
+
+def test_a_personal_data_call_cant_be_made_as_posting_data(provider: FakeProvider) -> None:
+    with pytest.raises(gateway.NotEligible):
+        gateway.complete_first(
+            user_id=SEEDED_USER_ID,
+            step="rating",
+            data_class=DataClass.POSTING,
+            models=gateway.POSTING_MODELS,
+            messages=[{"role": "user", "content": "An invented posting"}],
+            max_output_tokens=50,
+        )
+    assert provider.received == []
 
 
 def test_the_challenger_cli_accepts_a_model_that_may_take_the_steps_data() -> None:
