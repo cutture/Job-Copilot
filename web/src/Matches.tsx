@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { KINDS, RESULTS, dollars } from "./labels";
 import type { Kind, Result } from "./labels";
@@ -54,7 +55,6 @@ export type RatedPosting = PostingOrigin & {
   nearby?: boolean;
 };
 
-const JSON_HEADERS = { "Content-Type": "application/json" };
 
 type Estimate = {
   // The Matches that may be Rescored: all a confirmed Rescore sends.
@@ -70,21 +70,26 @@ type Estimate = {
 function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () => void; onCancel: () => void }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [error, setError] = useState("");
-  const body = JSON.stringify({ job_posting_ids: ids });
+  // The same Matches give a new array each render, so the estimate is fetched again only when they change.
+  const key = ids.join(",");
   useEffect(() => {
-    fetch("/api/rescore/estimate", { method: "POST", headers: JSON_HEADERS, body })
-      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
-      .then(setEstimate)
-      .catch(() => setError("We couldn't work out what this would cost. Try again."));
-  }, [body]);
+    send<Estimate>(
+      "POST",
+      "/api/rescore/estimate",
+      { job_posting_ids: ids },
+      "We couldn't work out what this would cost. Try again.",
+    ).then((result) => (result.ok ? setEstimate(result.data) : setError(result.message)));
+  }, [key]);
 
   async function confirm() {
-    const rescorable = JSON.stringify({ job_posting_ids: estimate!.ids });
-    const response = await fetch("/api/rescore", { method: "POST", headers: JSON_HEADERS, body: rescorable }).catch(
-      () => null,
+    const result = await send(
+      "POST",
+      "/api/rescore",
+      { job_posting_ids: estimate!.ids },
+      "We couldn't start the Rescore. Try again.",
     );
-    if (!response?.ok) {
-      setError("We couldn't start the Rescore. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     onDone();

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { load, send } from "./api";
 
 type ScoreComparison = { score: string; challenger: number; current: number };
 type ModelRecommendation = {
@@ -14,33 +15,27 @@ type ModelRecommendation = {
 };
 type StepModel = { step: string; label: string; model_name: string; approved: boolean };
 
-async function send(url: string, method: string, body?: object): Promise<Response> {
-  return fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body && JSON.stringify(body),
-  });
-}
-
 // A Challenger that did better than the current model; nothing changes until it's approved.
 export function Recommendations() {
   const [found, setFound] = useState<ModelRecommendation[]>([]);
   const [done, setDone] = useState("");
 
   useEffect(() => {
-    fetch("/api/model-recommendations")
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then(setFound)
-      .catch(() => setDone("We couldn't check for model recommendations. Try refreshing the page."));
+    load<ModelRecommendation[]>(
+      "/api/model-recommendations",
+      "We couldn't check for model recommendations. Try refreshing the page.",
+    ).then((result) => (result.ok ? setFound(result.data) : setDone(result.message)));
   }, []);
 
   async function decide(recommendation: ModelRecommendation, approve: boolean) {
-    const response = await send(`/api/model-recommendations/${approve ? "approve" : "dismiss"}`, "POST", {
-      step: recommendation.step,
-      model: recommendation.model,
-    });
-    if (!response.ok) {
-      setDone("We couldn't save that. Refresh the page and try again.");
+    const result = await send(
+      "POST",
+      `/api/model-recommendations/${approve ? "approve" : "dismiss"}`,
+      { step: recommendation.step, model: recommendation.model },
+      "We couldn't save that. Refresh the page and try again.",
+    );
+    if (!result.ok) {
+      setDone(result.message);
       return;
     }
     setFound(found.filter((r) => r !== recommendation));
@@ -83,16 +78,20 @@ export function StepModels() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("/api/step-models")
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then(setSteps)
-      .catch(() => setError("We couldn't load each step's model. Try refreshing the page."));
+    load<StepModel[]>("/api/step-models", "We couldn't load each step's model. Try refreshing the page.").then(
+      (result) => (result.ok ? setSteps(result.data) : setError(result.message)),
+    );
   }, []);
 
   async function switchBack(step: StepModel) {
-    const response = await send(`/api/step-models/${step.step}`, "DELETE");
-    if (response.ok) setSteps(await response.json());
-    else setError("We couldn't switch that back. Try again.");
+    const result = await send<StepModel[]>(
+      "DELETE",
+      `/api/step-models/${step.step}`,
+      undefined,
+      "We couldn't switch that back. Try again.",
+    );
+    if (result.ok) setSteps(result.data);
+    else setError(result.message);
   }
 
   if (error) return <p role="alert">{error}</p>;

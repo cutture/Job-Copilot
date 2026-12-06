@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { load } from "./api";
 import { OUTCOMES, deletionNotice, dollars } from "./labels";
 import type { Outcome } from "./labels";
 
@@ -39,13 +40,9 @@ export function Applications({ onOpen }: { onOpen: (id: string) => void }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("/api/applications")
-      .then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(setRows)
-      .catch(() => setError("We couldn't load your Applications. Try refreshing the page."));
+    load<ApplicationRow[]>("/api/applications", "We couldn't load your Applications. Try refreshing the page.").then(
+      (result) => (result.ok ? setRows(result.data) : setError(result.message)),
+    );
   }, []);
 
   if (error) return <p role="alert">{error}</p>;

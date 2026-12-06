@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { load, send } from "./api";
 import { OUTCOMES } from "./labels";
 import type { Outcome } from "./labels";
 
@@ -53,10 +54,9 @@ export function Funnel() {
   const [funnel, setFunnel] = useState<FunnelData | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    fetch("/api/funnel")
-      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
-      .then(setFunnel)
-      .catch(() => setError("We couldn't load the Funnel. Try refreshing the page."));
+    load<FunnelData>("/api/funnel", "We couldn't load the Funnel. Try refreshing the page.").then((result) =>
+      result.ok ? setFunnel(result.data) : setError(result.message),
+    );
   }, []);
 
   if (error) return <p role="alert">{error}</p>;
@@ -131,14 +131,15 @@ export function CheckIns() {
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
 
-  function load() {
+  function loadCheckIns() {
     setLoadFailed(false);
-    fetch("/api/check-ins")
-      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
-      .then((found) => setCheckIns(Array.isArray(found) ? found : []))
-      .catch(() => setLoadFailed(true));
+    // The failure has its own message, with a Retry button.
+    load<CheckIn[]>("/api/check-ins", "We couldn't check for Applications waiting on an Outcome.").then((result) => {
+      if (result.ok) setCheckIns(Array.isArray(result.data) ? result.data : []);
+      else setLoadFailed(true);
+    });
   }
-  useEffect(load, []);
+  useEffect(loadCheckIns, []);
   // A Check-in email's link opens the app at #check-in.
   useEffect(() => {
     if (checkIns.length && window.location.hash === "#check-in")
@@ -147,13 +148,14 @@ export function CheckIns() {
 
   async function report(checkIn: CheckIn, outcome: Outcome) {
     setError("");
-    const response = await fetch(`/api/applications/${checkIn.application_id}/outcome`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ outcome }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setError("We couldn't save the Outcome. Try again.");
+    const result = await send(
+      "PUT",
+      `/api/applications/${checkIn.application_id}/outcome`,
+      { outcome },
+      "We couldn't save the Outcome. Try again.",
+    );
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     setCheckIns((before) => before.filter((c) => c.application_id !== checkIn.application_id));
@@ -162,7 +164,7 @@ export function CheckIns() {
   if (loadFailed)
     return (
       <p role="alert">
-        We couldn't check for Applications waiting on an Outcome. <button onClick={load}>Retry</button>
+        We couldn't check for Applications waiting on an Outcome. <button onClick={loadCheckIns}>Retry</button>
       </p>
     );
   if (!checkIns.length) return null;

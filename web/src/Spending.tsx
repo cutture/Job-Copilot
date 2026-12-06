@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { load, send } from "./api";
 import { dollars } from "./labels";
 
 type SpendingData = {
@@ -17,19 +18,16 @@ type SpendingData = {
 const money = (amount: string) => dollars(amount, 2);
 const cell: CSSProperties = { borderBottom: "1px solid #ddd", padding: "4px 8px", textAlign: "left" };
 
-async function getSpending(): Promise<SpendingData> {
-  const response = await fetch("/api/spending");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
+const loadSpending = () =>
+  load<SpendingData>("/api/spending", "We couldn't load your spending. Try refreshing the page.");
 
 // A warning at 80% of the monthly cap, and an alert once it's reached.
 export function SpendingBanner() {
   const [spending, setSpending] = useState<SpendingData | null>(null);
   useEffect(() => {
-    getSpending()
-      .then(setSpending)
-      .catch(() => {});
+    loadSpending().then((result) => {
+      if (result.ok) setSpending(result.data);
+    });
   }, []);
   if (!spending?.warning) return null;
   const reached = spending.level === "reached";
@@ -54,26 +52,26 @@ export function Spending() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    getSpending()
-      .then((loaded) => {
-        setSpending(loaded);
-        setCap(Number(loaded.cap_usd).toString());
-      })
-      .catch(() => setError("We couldn't load your spending. Try refreshing the page."));
+    loadSpending().then((result) => {
+      if (!result.ok) return setError(result.message);
+      setSpending(result.data);
+      setCap(Number(result.data.cap_usd).toString());
+    });
   }, []);
 
   async function saveCap() {
     setError("");
-    const response = await fetch("/api/spending/cap", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monthly_cap_usd: Number(cap) }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setError("Set a cap between $0.01 and $1,000, then save it again.");
+    const result = await send<SpendingData>(
+      "PUT",
+      "/api/spending/cap",
+      { monthly_cap_usd: Number(cap) },
+      "Set a cap between $0.01 and $1,000, then save it again.",
+    );
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    setSpending(await response.json());
+    setSpending(result.data);
   }
 
   if (error && !spending) return <p role="alert">{error}</p>;

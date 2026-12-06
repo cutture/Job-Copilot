@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { load, send } from "./api";
 
 type Settings = {
   mode: "paid" | "free";
@@ -13,20 +14,20 @@ export function ModelSettings() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("/api/model-settings")
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then(setSettings)
-      .catch(() => setError("We couldn't load your model settings. Try refreshing the page."));
+    load<Settings>("/api/model-settings", "We couldn't load your model settings. Try refreshing the page.").then(
+      (result) => (result.ok ? setSettings(result.data) : setError(result.message)),
+    );
   }, []);
 
   async function confirmZdr(confirmed: boolean) {
-    const response = await fetch("/api/model-settings/groq-zdr", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmed }),
-    });
-    if (response.ok) setSettings(await response.json());
-    else setError("We couldn't save that. Try again.");
+    const result = await send<Settings>(
+      "PUT",
+      "/api/model-settings/groq-zdr",
+      { confirmed },
+      "We couldn't save that. Try again.",
+    );
+    if (result.ok) setSettings(result.data);
+    else setError(result.message);
   }
 
   if (error && !settings) return <p role="alert">{error}</p>;

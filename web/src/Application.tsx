@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { download, load, send } from "./api";
 import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
@@ -209,11 +210,8 @@ const KINDS = {
   with_heading: "Removed with its job heading",
 };
 
-async function getApplication(id: string): Promise<ApplicationData> {
-  const response = await fetch(`/api/applications/${id}`);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
+const loadApplication = (id: string) =>
+  load<ApplicationData>(`/api/applications/${id}`, "We couldn't load this Application. Try refreshing the page.");
 
 // The top of both files, as they download: the styled pair's name is two-tone, its surname and
 // a thin rule in the accent colour.
@@ -772,9 +770,7 @@ export function Application({
   const [pair, setPair] = useState<Pair>("styled");
 
   useEffect(() => {
-    getApplication(id)
-      .then(setApplication)
-      .catch(() => setError("We couldn't load this Application. Try refreshing the page."));
+    loadApplication(id).then((result) => (result.ok ? setApplication(result.data) : setError(result.message)));
   }, [id]);
 
   const generating = application?.pack?.status === "generating";
@@ -782,26 +778,27 @@ export function Application({
     if (!generating) return;
     // A failed refresh just tries again on the next tick.
     const timer = setInterval(() => {
-      getApplication(id)
-        .then(setApplication)
-        .catch(() => {});
+      loadApplication(id).then((result) => {
+        if (result.ok) setApplication(result.data);
+      });
     }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [id, generating]);
 
   // Whether it worked, so a form can keep what was typed when it didn't.
-  async function update(path: string, method: string, failure: string, body?: unknown): Promise<boolean> {
+  async function update(
+    path: string,
+    method: "POST" | "PUT" | "DELETE",
+    failure: string,
+    body?: unknown,
+  ): Promise<boolean> {
     setError("");
-    const response = await fetch(`/api/applications/${id}/${path}`, {
-      method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setError(failure);
+    const result = await send<ApplicationData>(method, `/api/applications/${id}/${path}`, body, failure);
+    if (!result.ok) {
+      setError(result.message);
       return false;
     }
-    setApplication(await response.json());
+    setApplication(result.data);
     return true;
   }
 
@@ -823,27 +820,17 @@ export function Application({
       request,
     });
 
-  // Fetched first, so a file the ATS check refuses shows why instead of saving an error page.
+  // A file the ATS check refuses shows why instead of saving an error page.
   async function downloadFile(path: string) {
     setDownloadError("");
-    const response = await fetch(`/api/applications/${id}/${path}`).catch(() => null);
-    if (!response?.ok) {
-      const detail = await response?.json().then((body) => body.detail).catch(() => null);
-      setDownloadError(typeof detail === "string" ? detail : "We couldn't download the file. Try again.");
-      return;
-    }
-    const name = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(await response.blob());
-    link.download = name ? decodeURIComponent(name[1]) : path.split("?")[0];
-    link.click();
-    URL.revokeObjectURL(link.href);
+    const result = await download(`/api/applications/${id}/${path}`, "We couldn't download the file. Try again.");
+    if (!result.ok) setDownloadError(result.message);
   }
 
   async function deleteApplication() {
-    const response = await fetch(`/api/applications/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!response?.ok) {
-      setError("We couldn't delete this Application. Try again.");
+    const result = await send("DELETE", `/api/applications/${id}`, undefined, "We couldn't delete this Application. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     onBack();

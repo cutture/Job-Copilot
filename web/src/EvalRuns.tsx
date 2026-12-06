@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { load, send } from "./api";
 import { dollars } from "./labels";
 import { Recommendations } from "./Recommendations";
 
@@ -43,19 +44,15 @@ type EvalRun = EvalRunSummary & { deepeval_version: string; results: EvalCaseRes
 const STATUS = { passed: "Passed", failed: "Failed", did_not_run: "Did not run" };
 const cell: CSSProperties = { borderBottom: "1px solid #ddd", padding: "4px 8px", textAlign: "left", verticalAlign: "top" };
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
 
 // A red banner while evals are failing; it blocks nothing.
 export function EvalBanner() {
   const [failing, setFailing] = useState(false);
   useEffect(() => {
-    getJson<{ failing: boolean }>("/api/evals/status")
-      .then((status) => setFailing(status.failing === true))
-      .catch(() => {});
+    // Quiet when it can't be checked: the banner blocks nothing.
+    load<{ failing: boolean }>("/api/evals/status", "We couldn't check the evals.").then((result) => {
+      if (result.ok) setFailing(result.data.failing === true);
+    });
   }, []);
   if (!failing) return null;
   return (
@@ -69,9 +66,11 @@ export function EvalBanner() {
 function KeptClaims() {
   const [counts, setCounts] = useState<{ kept: number; applications: number } | null>(null);
   useEffect(() => {
-    getJson<{ kept: number; applications: number }>("/api/kept-claims")
-      .then(setCounts)
-      .catch(() => {});
+    load<{ kept: number; applications: number }>("/api/kept-claims", "We couldn't count kept Claims.").then(
+      (result) => {
+        if (result.ok) setCounts(result.data);
+      },
+    );
   }, []);
   if (!counts?.applications) return null;
   const perApplication = (counts.kept / counts.applications).toFixed(1);
@@ -100,20 +99,19 @@ function RunEvalsNow({ loads, onStarted }: { loads: number; onStarted: () => voi
   const [plan, setPlan] = useState<EvalPlan | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    getJson<EvalPlan>("/api/eval-plan")
-      .then(setPlan)
-      .catch(() => setError("We couldn't load when the next Eval Run happens. Try refreshing the page."));
+    load<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.").then(
+      (result) => (result.ok ? setPlan(result.data) : setError(result.message)),
+    );
   }, [loads]);
 
   async function start() {
     setError("");
-    const response = await fetch("/api/eval-runs/now", { method: "POST" }).catch(() => null);
-    if (!response?.ok) {
-      const detail = await response?.json().then((body) => body.detail).catch(() => null);
-      setError(typeof detail === "string" ? detail : "We couldn't start an Eval Run. Try again.");
+    const result = await send<EvalPlan>("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    setPlan(await response.json());
+    setPlan(result.data);
     onStarted();
   }
 
@@ -141,22 +139,23 @@ export function EvalRuns() {
   const [loads, setLoads] = useState(0);
 
   function open(id: number) {
-    getJson<EvalRun>(`/api/eval-runs/${id}`)
-      .then(setRun)
-      .catch(() => setError("We couldn't load this Eval Run. Try again."));
+    load<EvalRun>(`/api/eval-runs/${id}`, "We couldn't load this Eval Run. Try again.").then((result) =>
+      result.ok ? setRun(result.data) : setError(result.message),
+    );
   }
 
-  function load() {
+  function loadRuns() {
     setLoads((n) => n + 1);
-    getJson<EvalRunSummary[]>("/api/eval-runs")
-      .then((loaded) => {
-        setRuns(loaded);
-        if (loaded.length) open(loaded[0].id);
-      })
-      .catch(() => setError("We couldn't load the Eval Runs. Try refreshing the page."));
+    load<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.").then(
+      (result) => {
+        if (!result.ok) return setError(result.message);
+        setRuns(result.data);
+        if (result.data.length) open(result.data[0].id);
+      },
+    );
   }
 
-  useEffect(load, []);
+  useEffect(loadRuns, []);
 
   if (error) return <p role="alert">{error}</p>;
   if (!runs) return <p>Loading Eval Runs…</p>;
@@ -164,13 +163,13 @@ export function EvalRuns() {
     return (
       <section>
         <p>No Eval Runs yet. One runs with your first search on a day, or now.</p>
-        <RunEvalsNow loads={loads} onStarted={load} />
+        <RunEvalsNow loads={loads} onStarted={loadRuns} />
       </section>
     );
   return (
     <section>
       <h2>Eval Runs</h2>
-      <RunEvalsNow loads={loads} onStarted={load} />
+      <RunEvalsNow loads={loads} onStarted={loadRuns} />
       <Recommendations />
       <KeptClaims />
       <p style={{ fontSize: 13 }}>

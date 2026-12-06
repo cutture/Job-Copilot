@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { load, send } from "./api";
 import { Application } from "./Application";
 import { Applications } from "./Applications";
 import { EvalBanner, EvalRuns } from "./EvalRuns";
@@ -36,12 +37,14 @@ const stateCard = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12p
 // A model step paused after its models kept failing; its work waits until it tries again.
 // It checks again whenever the postings refresh, so a Retry or the pause ending clears it.
 function PausedSteps({ refreshOn }: { refreshOn: unknown }) {
-  const [paused, setPaused] = useState<{ label: string; until: string; can_retry: boolean }[]>([]);
+  type PausedStep = { label: string; until: string; can_retry: boolean };
+  const [paused, setPaused] = useState<PausedStep[]>([]);
   useEffect(() => {
-    fetch("/api/paused-steps")
-      .then((response) => (response.ok ? response.json() : []))
-      .then((steps) => setPaused(Array.isArray(steps) ? steps : []))
-      .catch(() => {});
+    // Quiet when it can't be checked: the banner is only a hint.
+    load<PausedStep[]>("/api/paused-steps", "We couldn't check for paused steps.").then((result) => {
+      if (result.ok) setPaused(Array.isArray(result.data) ? result.data : []);
+      else if (result.status !== null) setPaused([]);
+    });
   }, [refreshOn]);
   return (
     <>
@@ -105,11 +108,8 @@ function PostingRow({
 
 const REFRESH_MS = 2000;
 
-async function fetchPostings(): Promise<JobPosting[]> {
-  const response = await fetch("/api/job-postings");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
+const loadPostings = () =>
+  load<JobPosting[]>("/api/job-postings", "We couldn't load your Job Postings. Try refreshing the page.");
 
 export function App() {
   const [postings, setPostings] = useState<JobPosting[] | null>(null);
@@ -124,16 +124,14 @@ export function App() {
   const [applicationId, setApplicationId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchPostings()
-      .then(setPostings)
-      .catch(() => setError("We couldn't load your Job Postings. Try refreshing the page."));
+    loadPostings().then((result) => (result.ok ? setPostings(result.data) : setError(result.message)));
   }, []);
 
   // A search adds postings as it runs; a failed refresh just waits for the next one.
   const refreshPostings = useCallback(() => {
-    fetchPostings()
-      .then(setPostings)
-      .catch(() => {});
+    loadPostings().then((result) => {
+      if (result.ok) setPostings(result.data);
+    });
   }, []);
 
   const processing =
@@ -153,38 +151,30 @@ export function App() {
   useEffect(() => {
     if (!processing) return;
     // A failed refresh just tries again on the next tick.
-    const timer = setInterval(() => {
-      fetchPostings()
-        .then(setPostings)
-        .catch(() => {});
-    }, REFRESH_MS);
+    const timer = setInterval(refreshPostings, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [processing]);
+  }, [processing, refreshPostings]);
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError("");
-    try {
-      const response = await fetch("/api/job-postings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    } catch {
-      setError("We couldn't save this posting. Your text is still here, so try again.");
+    const saved = await send(
+      "POST",
+      "/api/job-postings",
+      { text },
+      "We couldn't save this posting. Your text is still here, so try again.",
+    );
+    if (!saved.ok) {
+      setError(saved.message);
       setSaving(false);
       return;
     }
     setText("");
-    try {
-      setPostings(await fetchPostings());
-    } catch {
-      setError("Your posting was saved, but we couldn't refresh the list. Try refreshing the page.");
-    } finally {
-      setSaving(false);
-    }
+    const loaded = await loadPostings();
+    if (loaded.ok) setPostings(loaded.data);
+    else setError("Your posting was saved, but we couldn't refresh the list. Try refreshing the page.");
+    setSaving(false);
   }
 
   async function applyTo(posting: RatedPosting) {
@@ -193,23 +183,24 @@ export function App() {
       return;
     }
     setError("");
-    const response = await fetch("/api/applications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ job_posting_id: posting.id }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setError("We couldn't start this Application. Try again.");
+    const result = await send<{ id: string }>(
+      "POST",
+      "/api/applications",
+      { job_posting_id: posting.id },
+      "We couldn't start this Application. Try again.",
+    );
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    setApplicationId((await response.json()).id);
+    setApplicationId(result.data.id);
   }
 
   async function deletePosting(posting: { id: string }) {
     setError("");
-    const response = await fetch(`/api/job-postings/${posting.id}`, { method: "DELETE" }).catch(() => null);
-    if (!response?.ok) {
-      setError("We couldn't delete this Job Posting. Try again.");
+    const result = await send("DELETE", `/api/job-postings/${posting.id}`, undefined, "We couldn't delete this Job Posting. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     refreshPostings();
@@ -217,11 +208,14 @@ export function App() {
 
   async function retryRating(posting: { id: string }) {
     setError("");
-    const response = await fetch(`/api/job-postings/${posting.id}/retry-rating`, { method: "POST" }).catch(
-      () => null,
+    const result = await send(
+      "POST",
+      `/api/job-postings/${posting.id}/retry-rating`,
+      undefined,
+      "We couldn't retry rating this Job Posting. Try again.",
     );
-    if (!response?.ok) {
-      setError("We couldn't retry rating this Job Posting. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     refreshPostings();

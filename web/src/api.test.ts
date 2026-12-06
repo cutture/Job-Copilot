@@ -152,3 +152,9 @@ describe("download", () => {
     });
   });
 });
+
+it("no screen calls fetch directly", () => {
+  const screens = import.meta.glob<string>(["./*.tsx", "!./*.test.tsx"], { query: "?raw", import: "default", eager: true });
+  expect(Object.keys(screens).length).toBeGreaterThan(10);
+  expect(Object.keys(screens).filter((name) => /\bfetch\(/.test(screens[name]))).toEqual([]);
+});

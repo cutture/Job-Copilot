@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { send } from "./api";
 import type { CSSProperties } from "react";
 
 export type DeletionReport = { deleted: Record<string, number>; not_deleted: string[]; notes: string[] };
@@ -12,16 +13,17 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
 
   async function deleteEverything() {
     setError("");
-    const response = await fetch("/api/delete-everything", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirm: typed, include_eval_runs: includeEvalRuns }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setError("We couldn't delete everything. Nothing was deleted, so try again.");
+    const result = await send<DeletionReport>(
+      "POST",
+      "/api/delete-everything",
+      { confirm: typed, include_eval_runs: includeEvalRuns },
+      "We couldn't delete everything. Nothing was deleted, so try again.",
+    );
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    onDeleted(await response.json());
+    onDeleted(result.data);
   }
 
   return (
