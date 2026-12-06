@@ -45,30 +45,27 @@ CHALLENGERS = (
     gateway.Challenger("verification", gateway.SONNET),
 )
 CHALLENGER_EVERY_DAYS = 7
-# The model steps a Challenger can take over; all but Filter handle personal data.
-CHALLENGER_STEPS = ("filter", "rating", "pack", "verification")
-# Labels on a case that writes a Pack, and the ones a rating Challenger is judged on.
-PACK_LABELS = {"not_in_resume", "not_in_pack", "in_pack"}
-RATING_LABELS = {"band", "hard_blocker", "requirements"}
+# The model steps a Challenger can take over: those with scores to judge it on.
+CHALLENGER_STEPS = tuple(name for name, step in gateway.STEPS.items() if step.scores)
+PACK_LABELS = gateway.PACK_CASE_LABELS
 Challenger = gateway.Challenger
 
 
 def uses_step(case: dict[str, Any], step: str) -> bool:
-    """Whether a case reaches this model step: Filter-only cases never rate, and only cases
-    labelled with what a Pack may hold write and verify one."""
-    if step == "filter":
-        return "passes" in case["expect"]
-    if step == "rating":
-        return "passes" not in case["expect"]
-    return bool(PACK_LABELS & case["expect"].keys())
+    """Whether a case reaches this model step, by the labels its record names."""
+    record, labels = gateway.STEPS[step], case["expect"].keys()
+    if record.cases_with:
+        return bool(record.cases_with & labels)
+    return bool(record.cases_without) and not record.cases_without & labels
 
 
 def for_challenger(case: dict[str, Any], challenger: Challenger | None) -> dict[str, Any]:
-    """The case as a Challenger runs it: a rating Challenger stops after rating, so it's judged
-    on its rating labels only and writes no Pack."""
-    if challenger is None or challenger.step != "rating":
+    """The case as a Challenger runs it: one that stops after its step, as rating does, is
+    judged on that step's labels only."""
+    judged_on = challenger and gateway.STEPS[challenger.step].judged_on
+    if not judged_on:
         return case
-    return {**case, "expect": {k: v for k, v in case["expect"].items() if k in RATING_LABELS}}
+    return {**case, "expect": {k: v for k, v in case["expect"].items() if k in judged_on}}
 
 
 def start_run(conn: Any, owner: UUID, challenger: Challenger | None = None) -> Any:
@@ -358,7 +355,7 @@ def _with_challenger_named(row: Any) -> dict[str, Any]:
     step, model = row["challenger_step"], row["challenger_model"]
     return {
         **row,
-        "challenger_label": step and gateway.STEP_LABELS.get(step, step),
+        "challenger_label": step and gateway.step_label(step),
         "challenger_name": model and gateway.model_name(model),
     }
 
@@ -383,7 +380,7 @@ def get_eval_run(run_id: int, user_id: UserId) -> EvalRun:
                     **r,
                     "models": r["models"]
                     and {
-                        gateway.STEP_LABELS.get(step, step): gateway.model_name(m)
+                        gateway.step_label(step): gateway.model_name(m)
                         for step, m in r["models"].items()
                     },
                 }

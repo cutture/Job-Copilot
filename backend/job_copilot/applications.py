@@ -27,7 +27,6 @@ from job_copilot import claims, gateway
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import eval_status
-from job_copilot.gateway import DataClass
 from job_copilot.profile import (
     PERSONAL_FIELDS,
     ReadKind,
@@ -46,8 +45,7 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-PACK_MODELS = gateway.PERSONAL_MODELS
-PACK_MODEL = PACK_MODELS[0]
+PACK_MODEL = gateway.STEPS["pack"].models[0]
 WRITE_MAX_OUTPUT_TOKENS = 8000
 VERIFY_MAX_OUTPUT_TOKENS = 8000
 # A longer Claim is listed as too long to check, never cut, since a cut can change its meaning.
@@ -465,8 +463,6 @@ def ask_model(
     """The model's parsed answer, and the model that gave it."""
     completion = gateway.complete_first(
         user_id=state["user_id"],
-        models=PACK_MODELS,
-        data_class=DataClass.PERSONAL,
         step=step,
         messages=[
             {"role": "system", "content": prompt},

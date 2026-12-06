@@ -26,15 +26,6 @@ router = APIRouter()
 RUNS_NEEDED = 3
 # Challenger runs count only when this far apart, so three come from three weeks.
 RUNS_APART = timedelta(days=6)
-# The scores that judge each step, and whether higher is better.
-STEP_SCORES = {
-    "filter": {"Filter decisions right": True},
-    "rating": {"Exact Band": True, "Requirement Results": True},
-    "pack": {"Writer invention rate": False, "Stretched Claims": False},
-    "verification": {"Traps caught": True, "Wrong removals": False},
-}
-# A step whose Challenger must win on this score, not any: Verification must catch more.
-MUST_BE_BETTER_ON = {"verification": "Traps caught"}
 # How far back spending is priced for the cost check.
 USE_DAYS = 30
 
@@ -172,7 +163,7 @@ def _recommendation(
         and used.get(step) == current
         and all(_same_other_steps(used, c or {}, step) for c in challenger_models)
     ]
-    judged = STEP_SCORES[step]
+    judged = gateway.STEPS[step].scores
     theirs = _averages(conn, owner, [r["id"] for r in challenger_runs], set(judged))
     ours = _averages(conn, owner, current_runs, set(judged))
     compared = [name for name in judged if name in theirs and name in ours]
@@ -182,7 +173,7 @@ def _recommendation(
 
     if not compared or any(ahead(n, ours, theirs) for n in compared):
         return None
-    must = MUST_BE_BETTER_ON.get(step)
+    must = gateway.STEPS[step].must_win_on
     better_on = [must] if must else compared
     if not any(n in compared and ahead(n, theirs, ours) for n in better_on):
         return None
@@ -192,7 +183,7 @@ def _recommendation(
         return None
     return ModelRecommendation(
         step=step,
-        label=gateway.STEP_LABELS[step],
+        label=gateway.STEPS[step].label,
         model=model,
         model_name=gateway.model_name(model),
         current_name=gateway.model_name(current),
@@ -255,11 +246,11 @@ def get_step_models(user_id: UserId) -> list[StepModel]:
     shown = []
     for step in eval_runs.CHALLENGER_STEPS:
         approved = gateway.approved_model(user_id, step)
-        in_use = approved or gateway.step_models(step)[0]
+        in_use = approved or gateway.STEPS[step].models[0]
         shown.append(
             StepModel(
                 step=step,
-                label=gateway.STEP_LABELS[step],
+                label=gateway.STEPS[step].label,
                 model_name=gateway.model_name(in_use),
                 approved=approved is not None,
             )

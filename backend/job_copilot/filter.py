@@ -13,11 +13,9 @@ from pydantic import BaseModel, field_validator
 
 from job_copilot import gateway
 from job_copilot.db import connect
-from job_copilot.gateway import DataClass
 from job_copilot.profile import FILTER_FIELDS, ensure_profile, strip_controls
 
-FILTER_MODELS = gateway.POSTING_MODELS
-FILTER_MODEL = FILTER_MODELS[0]
+FILTER_MODEL = gateway.STEPS["filter"].models[0]
 # Reasoning models spend output tokens before the visible answer, so small limits return nothing.
 FILTER_MAX_OUTPUT_TOKENS = 1500
 SALARY_TOLERANCE = 0.9
@@ -353,8 +351,6 @@ def stated_arrangement(text: str) -> WorkArrangement | None:
 def read_facts(user_id: UUID, posting_text: str) -> PostingFacts:
     completion = gateway.complete_first(
         user_id=user_id,
-        models=FILTER_MODELS,
-        data_class=DataClass.POSTING,
         step="filter",
         messages=[
             {"role": "system", "content": FACTS_PROMPT},

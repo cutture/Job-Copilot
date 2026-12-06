@@ -496,6 +496,13 @@ def table(owner: UUID, run_id: int | None = None) -> str:
     return "\n".join(lines)
 
 
+def challengeable(step: str, model: str) -> bool:
+    """Whether a Challenger can take over this step with this model: it may take its data."""
+    return step in eval_runs.CHALLENGER_STEPS and gateway.eligible(
+        model, gateway.STEPS[step].data_class
+    )
+
+
 def main() -> None:
     """`show` prints the latest run; `challenger <step> <model>` runs a Challenger, such as
     `challenger rating anthropic/claude-sonnet-5-5`; nothing else runs every case now."""
@@ -503,9 +510,7 @@ def main() -> None:
     match sys.argv[1:]:
         case ["show"]:
             pass
-        case ["challenger", step, model] if step in eval_runs.CHALLENGER_STEPS and (
-            gateway.DataClass.PERSONAL in getattr(gateway.MODELS.get(model), "data_classes", ())
-        ):
+        case ["challenger", step, model] if challengeable(step, model):
             run(owner, challenger=gateway.Challenger(step, model))
         case []:
             run(owner)

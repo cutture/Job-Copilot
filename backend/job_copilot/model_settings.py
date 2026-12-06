@@ -58,7 +58,7 @@ class PausedStep(BaseModel):
 def get_paused_steps(user_id: UserId) -> list[PausedStep]:
     return [
         PausedStep(
-            label=gateway.STEP_LABELS.get(step, step),
+            label=gateway.step_label(step),
             until=until,
             can_retry=step in gateway.JOB_STEPS["rate_match"] + gateway.JOB_STEPS["generate_pack"],
         )

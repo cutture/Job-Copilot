@@ -17,14 +17,12 @@ from pypdf import PdfReader
 
 from job_copilot import gateway
 from job_copilot.db import UserId, connect
-from job_copilot.gateway import DataClass
 from job_copilot.photo import MAX_PHOTO_BYTES, checked_photo, photo_in_resume
 
 MAX_UPLOAD_BYTES = 5_000_000
 MAX_DOCX_UNPACKED_BYTES = 20_000_000
 MAX_RESUME_CHARS = 100_000
-EXTRACTION_MODELS = gateway.PERSONAL_MODELS
-EXTRACTION_MODEL = EXTRACTION_MODELS[0]
+EXTRACTION_MODEL = gateway.STEPS["evidence"].models[0]
 MAX_ITEMS = 150
 MAX_ITEM_LENGTH = 300
 EXTRACTION_PROMPT = (
@@ -254,8 +252,6 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
         return
     completion = gateway.complete_first(
         user_id=user_id,
-        models=EXTRACTION_MODELS,
-        data_class=DataClass.PERSONAL,
         step="resume_evidence",
         messages=[
             {"role": "system", "content": EXTRACTION_PROMPT},

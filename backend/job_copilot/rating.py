@@ -16,7 +16,6 @@ from pydantic import BaseModel, ValidationError
 
 from job_copilot import bands, gateway
 from job_copilot.db import connect
-from job_copilot.gateway import DataClass
 from job_copilot.profile import (
     SENIORITY_LEVELS,
     confirmed_evidence,
@@ -24,8 +23,7 @@ from job_copilot.profile import (
     strip_controls,
 )
 
-RATING_MODELS = gateway.PERSONAL_MODELS
-RATING_MODEL = RATING_MODELS[0]
+RATING_MODEL = gateway.STEPS["rating"].models[0]
 # Long postings with many Requirements need over 6000 tokens of answer.
 RATING_MAX_OUTPUT_TOKENS = 16000
 # ponytail: a starting judgement on cost; revisit once real costs are measured.
@@ -338,8 +336,6 @@ def rate_posting(
     }
     completion = gateway.complete_first(
         user_id=user_id,
-        models=RATING_MODELS,
-        data_class=DataClass.PERSONAL,
         step="rating",
         messages=[
             {"role": "system", "content": PROMPT},
@@ -388,8 +384,6 @@ def rejudge(
     task = _judging_task(asked, evidence, facts)
     completion = gateway.complete_first(
         user_id=user_id,
-        models=RATING_MODELS,
-        data_class=DataClass.PERSONAL,
         step="rescore",
         messages=[
             {"role": "system", "content": JUDGE_PROMPT},
@@ -580,7 +574,7 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
             asked = _judged(saved)
             chars = len(JUDGE_PROMPT) + len(json.dumps(_judging_task(asked, evidence, facts)))
             calls.append((chars, JUDGED_TOKENS_PER_REQUIREMENT * len(asked) + ANSWER_TOKENS))
-    usable, room = gateway.usable_models(user_id, "rescore", RATING_MODELS, DataClass.PERSONAL)
+    usable, room = gateway.usable_models(user_id, "rescore")
     for model in usable:
         rule = gateway.MODELS[model]
         cost = sum(

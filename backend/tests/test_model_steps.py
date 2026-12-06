@@ -1,0 +1,83 @@
+"""Each model step's rules live in one record in the gateway, and everything else asks it."""
+
+from typing import Any
+
+import pytest
+
+from job_copilot import eval_runs, evals, gateway
+from job_copilot.db import SEEDED_USER_ID
+from job_copilot.gateway import STEPS, DataClass
+from tests.conftest import FakeProvider
+
+
+def case(*labels: str) -> dict[str, Any]:
+    return {"id": "c", "expect": dict.fromkeys(labels, True)}
+
+
+def test_every_call_belongs_to_a_step_with_a_record() -> None:
+    assert set(gateway.STEP_OF.values()) <= STEPS.keys()
+
+
+@pytest.mark.parametrize("name", STEPS)
+def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
+    step = STEPS[name]
+    assert step.models
+    for model in step.models:
+        assert gateway.eligible(model, step.data_class), model
+        if step.data_class is DataClass.PERSONAL:
+            assert not gateway.MODELS[model].may_train, model
+
+
+def test_a_challenger_is_tried_only_on_a_step_with_scores_and_data_it_may_take() -> None:
+    assert eval_runs.CHALLENGER_STEPS == tuple(n for n, s in STEPS.items() if s.scores)
+    for challenger in eval_runs.CHALLENGERS:
+        step = STEPS[challenger.step]
+        assert step.scores
+        assert gateway.eligible(challenger.model, step.data_class)
+        if step.must_win_on:
+            assert step.must_win_on in step.scores
+
+
+def test_the_cases_that_reach_each_step_come_from_its_record() -> None:
+    filter_case, rating_case, pack_case = case("passes"), case("band"), case("band", "in_pack")
+    reached = {
+        name: [c for c in (filter_case, rating_case, pack_case) if eval_runs.uses_step(c, name)]
+        for name in STEPS
+    }
+    assert reached == {
+        "filter": [filter_case],
+        "evidence": [],
+        "rating": [rating_case, pack_case],
+        "pack": [pack_case],
+        "verification": [pack_case],
+    }
+
+
+def test_a_challenger_is_judged_on_its_steps_labels_only() -> None:
+    labelled = case("band", "requirements", "in_pack")
+    rating = eval_runs.for_challenger(labelled, gateway.Challenger("rating", gateway.GROQ_PERSONAL))
+    assert rating["expect"].keys() == {"band", "requirements"}
+    pack = eval_runs.for_challenger(labelled, gateway.Challenger("pack", gateway.GROQ_PERSONAL))
+    assert pack == labelled
+
+
+@pytest.mark.parametrize(
+    ("call", "first"), [("filter", gateway.POSTING_MODELS[0]), ("rescore", gateway.HAIKU)]
+)
+def test_a_call_takes_its_fallback_list_and_data_class_from_its_step(
+    call: str, first: str, provider: FakeProvider
+) -> None:
+    answered = gateway.complete_first(
+        user_id=SEEDED_USER_ID,
+        step=call,
+        messages=[{"role": "user", "content": "An invented posting"}],
+        max_output_tokens=50,
+    )
+    assert answered.model == first
+
+
+def test_the_challenger_cli_accepts_a_model_that_may_take_the_steps_data() -> None:
+    assert evals.challengeable("filter", gateway.GEMINI_POSTING)
+    assert evals.challengeable("rating", gateway.SONNET)
+    assert not evals.challengeable("rating", gateway.GEMINI_POSTING)
+    assert not evals.challengeable("evidence", gateway.HAIKU)

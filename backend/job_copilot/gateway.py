@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -104,17 +104,72 @@ POSTING_MODELS = (
     OPENROUTER_POSTING,
     MISTRAL_POSTING,
 )
-# Model steps that read posting text only; every other step takes personal data.
-POSTING_STEPS = frozenset({"filter"})
+# Labels on an Eval Case that writes a Pack.
+PACK_CASE_LABELS = frozenset({"not_in_resume", "not_in_pack", "in_pack"})
 
 
-def step_data_class(step: str) -> DataClass:
-    return DataClass.POSTING if step in POSTING_STEPS else DataClass.PERSONAL
+@dataclass(frozen=True)
+class ModelStep:
+    """Everything that makes one model step differ from another."""
+
+    # How it's named to the person.
+    label: str
+    data_class: DataClass
+    # Its Fallback List, before any approved model goes first.
+    models: tuple[str, ...]
+    # The Eval Cases that reach it: those with any of cases_with, else those with none of
+    # cases_without. A step with neither reaches no case.
+    cases_with: frozenset[str] = frozenset()
+    cases_without: frozenset[str] = frozenset()
+    # A Challenger stops after this step, so it's judged on these labels alone; None for all.
+    judged_on: frozenset[str] | None = None
+    # The scores that judge its Challengers, True where higher is better; none, no Challenger.
+    scores: dict[str, bool] = field(default_factory=dict)
+    # The score a Challenger must win on, not just any.
+    must_win_on: str | None = None
 
 
-def step_models(step: str) -> tuple[str, ...]:
-    """A model step's Fallback List, before any approved model goes first."""
-    return POSTING_MODELS if step in POSTING_STEPS else PERSONAL_MODELS
+STEPS = {
+    "filter": ModelStep(
+        "Filter",
+        DataClass.POSTING,
+        POSTING_MODELS,
+        cases_with=frozenset({"passes"}),
+        scores={"Filter decisions right": True},
+    ),
+    "evidence": ModelStep("Reading the resume", DataClass.PERSONAL, PERSONAL_MODELS),
+    "rating": ModelStep(
+        "Rating Matches",
+        DataClass.PERSONAL,
+        PERSONAL_MODELS,
+        # Filter-only cases never rate.
+        cases_without=frozenset({"passes"}),
+        judged_on=frozenset({"band", "hard_blocker", "requirements"}),
+        scores={"Exact Band": True, "Requirement Results": True},
+    ),
+    "pack": ModelStep(
+        "Writing Application Packs",
+        DataClass.PERSONAL,
+        PERSONAL_MODELS,
+        cases_with=PACK_CASE_LABELS,
+        scores={"Writer invention rate": False, "Stretched Claims": False},
+    ),
+    "verification": ModelStep(
+        "Verification",
+        DataClass.PERSONAL,
+        PERSONAL_MODELS,
+        cases_with=PACK_CASE_LABELS,
+        scores={"Traps caught": True, "Wrong removals": False},
+        # Verification must catch more.
+        must_win_on="Traps caught",
+    ),
+}
+if any(s.data_class not in MODELS[m].data_classes for s in STEPS.values() for m in s.models):
+    raise RuntimeError("A model step's Fallback List holds a model that may not take its data")
+
+
+def step_label(step: str) -> str:
+    return STEPS[step].label if step in STEPS else step
 
 
 # Which model step each call belongs to: a step's model is approved, and challenged, as one.
@@ -131,15 +186,6 @@ STEP_OF = {
     "pack_verification": "verification",
     # Check again on one Removed Claim: Verification's model, counted apart from writing Packs.
     "pack_check_again": "verification",
-}
-
-# How each model step is named to the person.
-STEP_LABELS = {
-    "filter": "Filter",
-    "evidence": "Reading the resume",
-    "rating": "Rating Matches",
-    "pack": "Writing Application Packs",
-    "verification": "Verification",
 }
 
 
@@ -606,11 +652,11 @@ def _skip(model: str, data_class: DataClass, settings: Any) -> bool:
     return is_paid(model) and until is not None and until > datetime.now(UTC)
 
 
-def usable_models(
-    user_id: UUID, step: str, models: Sequence[str], data_class: DataClass
-) -> tuple[list[str], Decimal]:
+def usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
     """For a cost estimate: the models a call could use now, in complete_first's order, and
     what's left under this month's cap for paid ones."""
+    record = STEPS[STEP_OF.get(step, step)]
+    models, data_class = record.models, record.data_class
     settings = model_settings(user_id)
     with connect() as conn:
         cap, spent = cap_and_spent(conn, settings_owner(user_id))
@@ -681,7 +727,7 @@ def resume_steps(user_id: UUID, steps: Sequence[str]) -> None:
 
 def can_take(user_id: UUID, model: str, step: str) -> bool:
     """Whether this model may take this model step's data for the person now."""
-    data_class = step_data_class(step)
+    data_class = STEPS[step].data_class
     return eligible(model, data_class) and not _skip(model, data_class, model_settings(user_id))
 
 
@@ -700,25 +746,28 @@ def _paid_out_until_tomorrow(user_id: UUID) -> None:
 def complete_first(
     *,
     user_id: UUID,
-    models: Sequence[str],
-    data_class: DataClass,
     step: str,
     messages: list[dict[str, str]],
     max_output_tokens: int,
     application_id: UUID | None = None,
+    models: Sequence[str] | None = None,
+    data_class: DataClass | None = None,
 ) -> Completion:
-    """Call the first model on a Fallback List that can take the call.
+    """Call the first model on a Fallback List that can take the call: the step's own list
+    and data class, unless a test or the live check names others.
 
     A model is passed over without its keys, for Groq with personal data until Zero Data
     Retention is confirmed, and for a paid model at the cap or when its credit ran out today.
     Eval Cases stop at their own cap instead, so they never test a model the person isn't using.
     """
     model_step = STEP_OF.get(step, step)
+    if models is None or data_class is None:
+        record = STEPS[model_step]
+        models = record.models if models is None else models
+        data_class = record.data_class if data_class is None else data_class
     until = dict(paused_steps(user_id)).get(model_step)
     if until:
-        raise StepPaused(
-            f"{STEP_LABELS.get(model_step, model_step)} is paused until {until:%H:%M} UTC"
-        )
+        raise StepPaused(f"{step_label(model_step)} is paused until {until:%H:%M} UTC")
     models = _ordered(user_id, model_step, models)
     for model in models:
         if not eligible(model, data_class):
