@@ -20,7 +20,12 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
       "We couldn't delete everything. Nothing was deleted, so try again.",
     );
     if (!result.ok) {
-      setError(result.message);
+      // With no answer, it may have finished before the connection dropped.
+      setError(
+        result.status === null
+          ? "We couldn't reach Job Copilot, so we can't tell whether anything was deleted. Refresh the page to check."
+          : result.message,
+      );
       return;
     }
     onDeleted(result.data);

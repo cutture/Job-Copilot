@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { load, send } from "./api";
+import type { Method } from "./api";
 
 // A verified sentence, with the Evidence it rests on; none for one stating nothing about the person.
 type Sentence = { text: string; evidence: { text: string }[] };
@@ -59,7 +60,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
     ).then((result) => (result.ok ? setForm(result.data) : setError(result.message)));
   }, [applicationId]);
 
-  async function change(path: string, method: "POST" | "DELETE", failure: string, body?: unknown): Promise<boolean> {
+  async function updateForm(path: string, method: Method, failure: string, body?: unknown): Promise<boolean> {
     setBusy(true);
     setError("");
     const result = await send<Form>(method, `/api/applications/${applicationId}/form-answers${path}`, body, failure);
@@ -86,7 +87,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
       {unwritten && (
         <button
           disabled={busy}
-          onClick={() => change("/prepare", "POST", "We couldn't write the answers. Try again later.")}
+          onClick={() => updateForm("/prepare", "POST", "We couldn't write the answers. Try again later.")}
         >
           {busy ? "Writing answers…" : "Prepare answers"}
         </button>
@@ -130,7 +131,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
           {answer.kind === "write" && answer.sentences !== null && (
             <button
               disabled={busy}
-              onClick={() => change(`/${answer.id}/write`, "POST", "We couldn't write this answer. Try again later.")}
+              onClick={() => updateForm(`/${answer.id}/write`, "POST", "We couldn't write this answer. Try again later.")}
             >
               Write again
             </button>
@@ -147,7 +148,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
           {answer.origin === "pasted" && (
             <button
               disabled={busy}
-              onClick={() => change(`/${answer.id}`, "DELETE", "We couldn't remove this question. Try again.")}
+              onClick={() => updateForm(`/${answer.id}`, "DELETE", "We couldn't remove this question. Try again.")}
             >
               Remove
             </button>
@@ -157,7 +158,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void change("/questions", "POST", "We couldn't answer this question. Try again later.", {
+          void updateForm("/questions", "POST", "We couldn't answer this question. Try again later.", {
             question: pasted.trim(),
           }).then((added) => added && setPasted(""));
         }}

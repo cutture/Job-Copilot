@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { load, send } from "./api";
-import type { ApiPath } from "./api";
+import type { ApiPath, Method } from "./api";
 import type { ChangeEvent, CSSProperties } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
@@ -199,7 +199,7 @@ function GitHub({
   const [reading, setReading] = useState(false);
   const unconfirmed = items.filter((item) => !item.confirmed).length;
 
-  async function changeGitHub(path: ApiPath, method: "POST" | "DELETE", failure: string, body?: object) {
+  async function changeGitHub(path: ApiPath, method: Method, failure: string, body?: object) {
     onError("");
     setReading(true);
     const result = await send<ProfileData>(method, path, body, failure);

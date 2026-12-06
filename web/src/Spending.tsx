@@ -68,7 +68,9 @@ export function Spending() {
       "Set a cap between $0.01 and $1,000, then save it again.",
     );
     if (!result.ok) {
-      setError(result.message);
+      setError(
+        result.status === null ? "We couldn't reach Job Copilot. Check it's running, then save the cap again." : result.message,
+      );
       return;
     }
     setSpending(result.data);

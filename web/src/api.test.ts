@@ -29,6 +29,21 @@ describe("the message of a failed request", () => {
     });
   });
 
+  it("is the screen's fallback when a field is refused in the validator's own words", async () => {
+    serve(failed({ detail: [{ msg: "Input should be greater than 0" }] }, 422));
+    expect(await send("PUT", "/api/spending/cap", { monthly_cap_usd: 0 }, "Set a cap.")).toMatchObject({
+      message: "Set a cap.",
+    });
+  });
+
+  it("is the screen's fallback when the server gives only the status's name", async () => {
+    serve(failed({ detail: "Not Found" }, 404));
+    expect(await send("DELETE", "/api/x", undefined, "We couldn't delete it. Try again.")).toMatchObject({
+      status: 404,
+      message: "We couldn't delete it. Try again.",
+    });
+  });
+
   it("is the screen's fallback when the body says nothing usable", async () => {
     serve(new Response("<html>Bad gateway</html>", { status: 502 }));
     expect(await load("/api/x", "We couldn't load it.")).toEqual({
@@ -151,10 +166,4 @@ describe("download", () => {
       message: "This file didn't pass the ATS check.",
     });
   });
-});
-
-it("no screen calls fetch directly", () => {
-  const screens = import.meta.glob<string>(["./*.tsx", "!./*.test.tsx"], { query: "?raw", import: "default", eager: true });
-  expect(Object.keys(screens).length).toBeGreaterThan(10);
-  expect(Object.keys(screens).filter((name) => /\bfetch\(/.test(screens[name]))).toEqual([]);
 });

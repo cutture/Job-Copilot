@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { download, load, send } from "./api";
+import type { Method } from "./api";
 import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
@@ -788,7 +789,7 @@ export function Application({
   // Whether it worked, so a form can keep what was typed when it didn't.
   async function update(
     path: string,
-    method: "POST" | "PUT" | "DELETE",
+    method: Method,
     failure: string,
     body?: unknown,
   ): Promise<boolean> {

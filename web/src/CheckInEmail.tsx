@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { load, send } from "./api";
-import type { ApiPath } from "./api";
+import type { ApiPath, Method } from "./api";
 
 type EmailSettings = {
   key_configured: boolean;
@@ -55,7 +55,7 @@ export function CheckInEmailSettings() {
 
   async function changeSettings(
     path: ApiPath,
-    method: "POST" | "PUT" | "DELETE",
+    method: Method,
     failure: string,
     body?: object,
   ): Promise<boolean> {

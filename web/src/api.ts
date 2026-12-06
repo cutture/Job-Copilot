@@ -6,12 +6,18 @@ export type ApiResult<T> =
   | { ok: false; status: number | null; message: string }; // null: no response at all
 
 export type ApiPath = `/api/${string}`;
+export type Method = "POST" | "PUT" | "PATCH" | "DELETE";
+
+// What the framework says on its own, which tells the person nothing they can act on.
+const REASON_PHRASES = new Set(["Bad Request", "Unauthorized", "Forbidden", "Not Found", "Method Not Allowed"]);
 
 async function message(response: Response, fallback: string): Promise<string> {
   const found = (await response.json().catch(() => null))?.detail;
-  if (typeof found === "string") return found;
-  // A field the server refused says why.
-  if (Array.isArray(found) && typeof found[0]?.msg === "string") return found[0].msg.replace(/^Value error, /, "");
+  if (typeof found === "string") return REASON_PHRASES.has(found) ? fallback : found;
+  // A field the app's own check refused says why; the validator's built-in wording
+  // ("Input should be greater than 0") doesn't, so the screen's message is shown instead.
+  const msg = Array.isArray(found) ? found[0]?.msg : undefined;
+  if (typeof msg === "string" && msg.startsWith("Value error, ")) return msg.slice("Value error, ".length);
   return fallback;
 }
 
@@ -40,7 +46,7 @@ async function json<T>(response: Response): Promise<T> {
 export const load = <T>(path: ApiPath, fallback: string) => request<T>(path, null, fallback, json<T>);
 
 export function send<T>(
-  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  method: Method,
   path: ApiPath,
   body: unknown,
   fallback: string,
