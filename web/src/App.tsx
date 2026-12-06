@@ -127,11 +127,13 @@ export function App() {
   }, []);
 
   // A search adds postings as it runs; a failed refresh just waits for the next one.
-  const refreshPostings = useCallback(() => {
-    loadPostings().then((result) => {
-      if (result.ok) setPostings(result.data);
-    });
-  }, []);
+  const refreshPostings = useCallback(
+    () =>
+      loadPostings().then((result) => {
+        if (result.ok) setPostings(result.data);
+      }),
+    [],
+  );
 
   const processing =
     postings?.some(
@@ -147,10 +149,7 @@ export function App() {
   // Open Matches whose rating relied on Evidence that's since been deleted.
   const profileChanged = rated.filter((posting) => posting.match.profile_changed && !posting.application_id).length;
 
-  usePolling(processing, async () => {
-    const result = await loadPostings();
-    if (result.ok) setPostings(result.data);
-  });
+  usePolling(processing, refreshPostings);
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();
