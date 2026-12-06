@@ -1,0 +1,66 @@
+// Every request from the dashboard goes through here, so every failure, including an API that
+// can't be reached, comes back as a message the screen can show. Nothing here rejects.
+
+export type ApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number | null; message: string }; // null: no response at all
+
+type Path = `/api/${string}`;
+
+async function message(response: Response, fallback: string): Promise<string> {
+  const found = (await response.json().catch(() => null))?.detail;
+  if (typeof found === "string") return found;
+  // A field the server refused says why.
+  if (Array.isArray(found) && typeof found[0]?.msg === "string") return found[0].msg.replace(/^Value error, /, "");
+  return fallback;
+}
+
+async function request<T>(
+  path: Path,
+  init: RequestInit | null,
+  fallback: string,
+  read: (response: Response) => Promise<T>,
+): Promise<ApiResult<T>> {
+  const response = await (init ? fetch(path, init) : fetch(path)).catch(() => null);
+  if (!response) return { ok: false, status: null, message: fallback };
+  if (!response.ok) return { ok: false, status: response.status, message: await message(response, fallback) };
+  try {
+    return { ok: true, data: await read(response) };
+  } catch {
+    // An answer that isn't what was asked for, such as an HTML page, is a failure too.
+    return { ok: false, status: response.status, message: fallback };
+  }
+}
+
+async function json<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export const load = <T>(path: Path, fallback: string) => request<T>(path, null, fallback, json<T>);
+
+export function send<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: Path,
+  body: unknown,
+  fallback: string,
+): Promise<ApiResult<T>> {
+  const init: RequestInit =
+    body === undefined
+      ? { method }
+      : body instanceof FormData
+        ? { method, body }
+        : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  return request<T>(path, init, fallback, json<T>);
+}
+
+// Fetched first, so a file the server refuses shows why instead of saving an error page.
+export const download = (path: Path, fallback: string) =>
+  request<void>(path, null, fallback, async (response) => {
+    const name = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = name ? decodeURIComponent(name[1]) : (path.split("?")[0].split("/").pop() ?? "");
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });

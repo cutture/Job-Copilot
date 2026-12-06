@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { load, send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
 
 type WatchlistEntry = { id: string; name: string; source: string; failure: string | null };
@@ -14,19 +15,11 @@ const FEEDS = [
 // A Source whose licence may be withdrawn, so its copies can all be deleted at once.
 const LICENSED = "4dayweek.io";
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
-async function detail(response: Response, fallback: string): Promise<string> {
-  try {
-    const body = await response.json();
-    return typeof body.detail === "string" ? body.detail : fallback;
-  } catch {
-    return fallback;
-  }
+// Refreshes load several things at once, so a failed one rejects the whole refresh.
+async function getJson<T>(path: `/api/${string}`): Promise<T> {
+  const result = await load<T>(path, "");
+  if (!result.ok) throw new Error(result.message);
+  return result.data;
 }
 
 // firstRun: the person has no Job Postings at all yet.
@@ -72,24 +65,20 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
 
   async function searchNow() {
     setMessage("");
-    const response = await fetch("/api/search", { method: "POST" }).catch(() => null);
-    if (!response?.ok) {
-      setMessage(response ? await detail(response, "We couldn't start a search.") : "We couldn't start a search.");
+    const result = await send<SearchStatus>("POST", "/api/search", undefined, "We couldn't start a search.");
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
-    setStatus(await response.json());
+    setStatus(result.data);
   }
 
   async function addEmployer(event: FormEvent) {
     event.preventDefault();
     setMessage("");
-    const response = await fetch("/api/watchlist", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setMessage(response ? await detail(response, "We couldn't add this employer.") : "We couldn't add this employer.");
+    const result = await send("POST", "/api/watchlist", { url }, "We couldn't add this employer.");
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
     setUrl("");
@@ -98,24 +87,26 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
 
   async function addFeed(feed: (typeof FEEDS)[number]) {
     setMessage("");
-    const response = await fetch(`/api/watchlist/feeds/${feed.slug}`, { method: "POST" }).catch(() => null);
-    if (!response?.ok) {
-      const fallback = `We couldn't add ${feed.source}.`;
-      setMessage(response ? await detail(response, fallback) : fallback);
+    const result = await send("POST", `/api/watchlist/feeds/${feed.slug}`, undefined, `We couldn't add ${feed.source}.`);
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
     await refresh().catch(() => {});
   }
 
   async function deleteCopies(source: string): Promise<boolean> {
-    const response = await fetch(`/api/job-postings/from/${encodeURIComponent(source)}`, {
-      method: "DELETE",
-    }).catch(() => null);
-    if (!response?.ok) {
-      setMessage(`We couldn't delete ${source}'s Job Postings. Try again.`);
+    const result = await send<{ deleted: number; kept_for_applications: number }>(
+      "DELETE",
+      `/api/job-postings/from/${encodeURIComponent(source)}`,
+      undefined,
+      `We couldn't delete ${source}'s Job Postings. Try again.`,
+    );
+    if (!result.ok) {
+      setMessage(result.message);
       return false;
     }
-    const { deleted, kept_for_applications: kept } = await response.json();
+    const { deleted, kept_for_applications: kept } = result.data;
     setMessage(
       `Deleted ${deleted} ${source} Job Postings.` +
         (kept ? ` ${kept} with an Application keep only their title, employer and link.` : ""),
@@ -129,9 +120,9 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
     setRemoving(null);
     // Copies go first, so if that fails the entry stays and removing it can be tried again.
     if (withCopies && !(await deleteCopies(entry.source))) return;
-    const response = await fetch(`/api/watchlist/${entry.id}`, { method: "DELETE" }).catch(() => null);
-    if (!response?.ok) {
-      setMessage(`We couldn't remove ${entry.name}. Try again.`);
+    const result = await send("DELETE", `/api/watchlist/${entry.id}`, undefined, `We couldn't remove ${entry.name}. Try again.`);
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
     await refresh().catch(() => {});

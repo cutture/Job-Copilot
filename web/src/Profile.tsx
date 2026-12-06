@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { load, send as sendTo } from "./api";
 import type { ChangeEvent, CSSProperties } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
@@ -108,21 +109,6 @@ const list = (value: string) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-async function detail(response: Response, fallback: string): Promise<string> {
-  try {
-    const body = await response.json();
-    return typeof body.detail === "string" ? body.detail : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-async function loadProfile(): Promise<ProfileData> {
-  const response = await fetch("/api/profile");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
 function EvidenceRow({
   item,
   onChanged,
@@ -136,13 +122,9 @@ function EvidenceRow({
   const [draft, setDraft] = useState(item.text);
 
   async function change(body: object) {
-    const response = await fetch(`/api/evidence/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }).catch(() => null);
-    if (!response?.ok) {
-      onError("We couldn't save that change. Try again.");
+    const result = await sendTo("PATCH", `/api/evidence/${item.id}`, body, "We couldn't save that change. Try again.");
+    if (!result.ok) {
+      onError(result.message);
       return;
     }
     setEditing(false);
@@ -150,9 +132,9 @@ function EvidenceRow({
   }
 
   async function remove() {
-    const response = await fetch(`/api/evidence/${item.id}`, { method: "DELETE" }).catch(() => null);
-    if (!response?.ok) {
-      onError("We couldn't delete that item. Try again.");
+    const result = await sendTo("DELETE", `/api/evidence/${item.id}`, undefined, "We couldn't delete that item. Try again.");
+    if (!result.ok) {
+      onError(result.message);
       return;
     }
     onChanged();
@@ -216,20 +198,17 @@ function GitHub({
   const [reading, setReading] = useState(false);
   const unconfirmed = items.filter((item) => !item.confirmed).length;
 
-  async function send(path: string, method: string, failure: string, body?: object) {
+  async function send(path: `/api/${string}`, method: "POST" | "DELETE", failure: string, body?: object) {
     onError("");
     setReading(true);
-    const response = await fetch(path, {
-      method,
-      ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-    }).catch(() => null);
+    const result = await sendTo<ProfileData>(method, path, body, failure);
     setReading(false);
-    if (!response?.ok) {
-      onError(response ? await detail(response, failure) : failure);
+    if (!result.ok) {
+      onError(result.message);
       return;
     }
     setTyped("");
-    onChanged(await response.json());
+    onChanged(result.data);
   }
 
   return (
@@ -288,13 +267,13 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
   const [photoVersion, setPhotoVersion] = useState(0);
 
   async function refresh(resetForm = false) {
-    try {
-      const loaded = await loadProfile();
-      setProfile(loaded);
-      if (resetForm) setForm(toForm(loaded));
-    } catch {
-      setError("We couldn't load your Profile. Try refreshing the page.");
+    const loaded = await load<ProfileData>("/api/profile", "We couldn't load your Profile. Try refreshing the page.");
+    if (!loaded.ok) {
+      setError(loaded.message);
+      return;
     }
+    setProfile(loaded.data);
+    if (resetForm) setForm(toForm(loaded.data));
   }
 
   useEffect(() => {
@@ -314,9 +293,9 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     setError("");
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch("/api/profile/resume", { method: "POST", body });
-    if (!response.ok) {
-      setError(await detail(response, "We couldn't upload this file. Try again."));
+    const result = await sendTo("POST", "/api/profile/resume", body, "We couldn't upload this file. Try again.");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     refresh();
@@ -328,46 +307,41 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     setError("");
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch("/api/profile/photo", { method: "POST", body }).catch(() => null);
-    if (!response) setError("We couldn't upload this photo. Try again.");
-    else if (!response.ok) setError(await detail(response, "We couldn't use this photo. Try another."));
+    const result = await sendTo("POST", "/api/profile/photo", body, "We couldn't use this photo. Try another.");
+    if (!result.ok) setError(result.status === null ? "We couldn't upload this photo. Try again." : result.message);
     setPhotoVersion((version) => version + 1);
     refresh();
   }
 
   async function removePhoto() {
-    const response = await fetch("/api/profile/photo", { method: "DELETE" }).catch(() => null);
-    if (!response?.ok) setError("We couldn't remove the photo. Try again.");
+    const result = await sendTo("DELETE", "/api/profile/photo", undefined, "We couldn't remove the photo. Try again.");
+    if (!result.ok) setError(result.message);
     refresh();
   }
 
   async function readAgain() {
     setError("");
-    const response = await fetch("/api/profile/resume/read-again", { method: "POST" });
-    if (!response.ok) setError(await detail(response, "We couldn't start reading it again."));
+    const result = await sendTo("POST", "/api/profile/resume/read-again", undefined, "We couldn't start reading it again.");
+    if (!result.ok) setError(result.message);
     refresh();
   }
 
   async function confirmAll() {
     setConfirmingAll(false);
-    const response = await fetch("/api/evidence/confirm-all", { method: "POST" }).catch(() => null);
-    if (!response?.ok) setError("We couldn't confirm the items. Try again.");
+    const result = await sendTo("POST", "/api/evidence/confirm-all", undefined, "We couldn't confirm the items. Try again.");
+    if (!result.ok) setError(result.message);
     refresh();
   }
 
   const unconfirmed = profile?.evidence.filter((item) => !item.confirmed).length ?? 0;
 
   async function addEvidence() {
-    const response = await fetch("/api/evidence", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: newItem }),
-    });
-    if (response.ok) {
+    const result = await sendTo("POST", "/api/evidence", { text: newItem }, "We couldn't add this item. Try again.");
+    if (result.ok) {
       setNewItem("");
       refresh();
     } else {
-      setError(await detail(response, "We couldn't add this item. Try again."));
+      setError(result.message);
     }
   }
 
@@ -375,10 +349,10 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     if (!form) return;
     setSaved(false);
     setError("");
-    const response = await fetch("/api/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const result = await sendTo(
+      "PUT",
+      "/api/profile",
+      {
         name: form.name.trim() || null,
         contact: form.contact.trim() || null,
         work_authorization: form.work_authorization.trim() || null,
@@ -401,13 +375,14 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
         accent_colour: form.accent_colour,
         custom_sections: form.custom_sections.map((heading) => heading.trim()).filter(Boolean),
         show_photo: form.show_photo,
-      }),
-    });
-    if (response.ok) {
+      },
+      "We couldn't save your Profile. Check the values and try again.",
+    );
+    if (result.ok) {
       setSaved(true);
       refresh(true);
     } else {
-      setError(await detail(response, "We couldn't save your Profile. Check the values and try again."));
+      setError(result.message);
     }
   }
 

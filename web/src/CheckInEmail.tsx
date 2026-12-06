@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { load, send as sendTo } from "./api";
 
 type EmailSettings = {
   key_configured: boolean;
@@ -16,18 +17,9 @@ type EmailSettings = {
 };
 
 const loadSettings = (): Promise<EmailSettings> =>
-  fetch("/api/check-in-email").then((response) => (response.ok ? response.json() : Promise.reject()));
+  load<EmailSettings>("/api/check-in-email", "").then((result) => (result.ok ? result.data : Promise.reject()));
 
 const card = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0" };
-
-async function detail(response: Response | null, fallback: string): Promise<string> {
-  const body = await response?.json().catch(() => null);
-  const found = body?.detail;
-  if (typeof found === "string") return found;
-  // A field the server refused says why.
-  if (Array.isArray(found) && typeof found[0]?.msg === "string") return found[0].msg.replace(/^Value error, /, "");
-  return fallback;
-}
 
 // Settings: opt-in Check-in emails through the person's own SMTP account.
 export function CheckInEmailSettings() {
@@ -60,20 +52,22 @@ export function CheckInEmailSettings() {
       .catch(() => setError("We couldn't load your Check-in email settings. Try refreshing the page."));
   }, []);
 
-  async function send(path: string, method: string, failure: string, body?: object): Promise<boolean> {
+  async function send(
+    path: `/api/${string}`,
+    method: "POST" | "PUT" | "DELETE",
+    failure: string,
+    body?: object,
+  ): Promise<boolean> {
     setError("");
     setStatus("");
     setBusy(true);
-    const response = await fetch(path, {
-      method,
-      ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-    }).catch(() => null);
+    const result = await sendTo<EmailSettings>(method, path, body, failure);
     setBusy(false);
-    if (!response?.ok) {
-      setError(await detail(response, failure));
+    if (!result.ok) {
+      setError(result.message);
       return false;
     }
-    show(await response.json());
+    show(result.data);
     return true;
   }
 
@@ -189,7 +183,7 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
 
   async function answer(setUp: boolean) {
     setShow(false);
-    await fetch("/api/check-in-email/offer-answered", { method: "POST" }).catch(() => null);
+    await sendTo("POST", "/api/check-in-email/offer-answered", undefined, "");
     if (setUp) {
       window.location.hash = "check-in-email";
       onSetUp?.();
@@ -210,15 +204,20 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
 export function Unsubscribe({ token }: { token: string }) {
   const [message, setMessage] = useState("Turning off Check-in emails…");
   useEffect(() => {
-    fetch(`/api/check-in-email/unsubscribe/${encodeURIComponent(token)}`, { method: "POST" })
-      .then(async (response) =>
-        setMessage(
-          response.ok
-            ? "Check-in emails are off. You can turn them on again in Settings."
-            : await detail(response, "We couldn't turn off Check-in emails. Try the link again."),
-        ),
-      )
-      .catch(() => setMessage("We couldn't reach Job Copilot. Start it, then try the link again."));
+    sendTo(
+      "POST",
+      `/api/check-in-email/unsubscribe/${encodeURIComponent(token)}`,
+      undefined,
+      "We couldn't turn off Check-in emails. Try the link again.",
+    ).then((result) =>
+      setMessage(
+        result.ok
+          ? "Check-in emails are off. You can turn them on again in Settings."
+          : result.status === null
+            ? "We couldn't reach Job Copilot. Start it, then try the link again."
+            : result.message,
+      ),
+    );
   }, [token]);
   return (
     <main style={{ maxWidth: 640, margin: "40px auto", fontFamily: "system-ui, sans-serif" }}>
