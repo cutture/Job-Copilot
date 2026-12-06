@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { load, send } from "./api";
+import type { ApiPath } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
 
 type WatchlistEntry = { id: string; name: string; source: string; failure: string | null };
@@ -16,8 +17,8 @@ const FEEDS = [
 const LICENSED = "4dayweek.io";
 
 // Refreshes load several things at once, so a failed one rejects the whole refresh.
-async function getJson<T>(path: `/api/${string}`): Promise<T> {
-  const result = await load<T>(path, "");
+async function getJson<T>(path: ApiPath): Promise<T> {
+  const result = await load<T>(path, "We couldn't refresh Search. Try refreshing the page.");
   if (!result.ok) throw new Error(result.message);
   return result.data;
 }
@@ -65,7 +66,7 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
 
   async function searchNow() {
     setMessage("");
-    const result = await send<SearchStatus>("POST", "/api/search", undefined, "We couldn't start a search.");
+    const result = await send<SearchStatus>("POST", "/api/search", undefined, "We couldn't start a search. Try again in a minute.");
     if (!result.ok) {
       setMessage(result.message);
       return;
@@ -76,7 +77,7 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   async function addEmployer(event: FormEvent) {
     event.preventDefault();
     setMessage("");
-    const result = await send("POST", "/api/watchlist", { url }, "We couldn't add this employer.");
+    const result = await send("POST", "/api/watchlist", { url }, "We couldn't add this employer. Try again.");
     if (!result.ok) {
       setMessage(result.message);
       return;
@@ -87,7 +88,7 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
 
   async function addFeed(feed: (typeof FEEDS)[number]) {
     setMessage("");
-    const result = await send("POST", `/api/watchlist/feeds/${feed.slug}`, undefined, `We couldn't add ${feed.source}.`);
+    const result = await send("POST", `/api/watchlist/feeds/${feed.slug}`, undefined, `We couldn't add ${feed.source}. Try again.`);
     if (!result.ok) {
       setMessage(result.message);
       return;

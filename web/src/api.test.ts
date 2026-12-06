@@ -50,6 +50,32 @@ describe("the message of a failed request", () => {
   });
 });
 
+describe("which message wins", () => {
+  it("the server's detail wins over the fallback, on every verb", async () => {
+    for (const call of [
+      () => load("/api/x", "fallback"),
+      () => send("POST", "/api/x", undefined, "fallback"),
+      () => download("/api/x", "fallback"),
+    ]) {
+      serve(failed({ detail: "Said by the server." }));
+      expect(await call()).toMatchObject({ message: "Said by the server." });
+    }
+  });
+
+  it("a network failure gives the fallback, on every verb", async () => {
+    for (const call of [
+      () => load("/api/x", "fallback"),
+      () => send("POST", "/api/x", undefined, "fallback"),
+      () => download("/api/x", "fallback"),
+    ]) {
+      serve(() => {
+        throw new TypeError("Failed to fetch");
+      });
+      expect(await call()).toEqual({ ok: false, status: null, message: "fallback" });
+    }
+  });
+});
+
 describe("a request that works", () => {
   it("fails with the fallback when the answer isn't JSON", async () => {
     serve(new Response("<html>Job Copilot</html>"));

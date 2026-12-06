@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { load, send as sendTo } from "./api";
+import { load, send } from "./api";
+import type { ApiPath } from "./api";
 
 type EmailSettings = {
   key_configured: boolean;
@@ -17,7 +18,7 @@ type EmailSettings = {
 };
 
 const loadSettings = (): Promise<EmailSettings> =>
-  load<EmailSettings>("/api/check-in-email", "").then((result) => (result.ok ? result.data : Promise.reject()));
+  load<EmailSettings>("/api/check-in-email", "We couldn't load your Check-in email settings. Try refreshing the page.").then((result) => (result.ok ? result.data : Promise.reject()));
 
 const card = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0" };
 
@@ -52,8 +53,8 @@ export function CheckInEmailSettings() {
       .catch(() => setError("We couldn't load your Check-in email settings. Try refreshing the page."));
   }, []);
 
-  async function send(
-    path: `/api/${string}`,
+  async function changeSettings(
+    path: ApiPath,
     method: "POST" | "PUT" | "DELETE",
     failure: string,
     body?: object,
@@ -61,7 +62,7 @@ export function CheckInEmailSettings() {
     setError("");
     setStatus("");
     setBusy(true);
-    const result = await sendTo<EmailSettings>(method, path, body, failure);
+    const result = await send<EmailSettings>(method, path, body, failure);
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -72,7 +73,7 @@ export function CheckInEmailSettings() {
   }
 
   const save = () =>
-    send("/api/check-in-email", "PUT", "We couldn't save your email settings. Try again.", {
+    changeSettings("/api/check-in-email", "PUT", "We couldn't save your email settings. Try again.", {
       enabled: form.enabled,
       address: form.address,
       host: form.host,
@@ -148,7 +149,7 @@ export function CheckInEmailSettings() {
           <button
             disabled={busy || !settings.password_saved}
             onClick={async () => {
-              if (await send("/api/check-in-email/test", "POST", "The test email couldn't be sent. Try again."))
+              if (await changeSettings("/api/check-in-email/test", "POST", "The test email couldn't be sent. Try again."))
                 setStatus(`A test email was sent to ${settings.address}.`);
             }}
           >
@@ -158,7 +159,7 @@ export function CheckInEmailSettings() {
             <button
               disabled={busy}
               onClick={() =>
-                send("/api/check-in-email", "DELETE", "We couldn't remove your email settings. Try again.")
+                changeSettings("/api/check-in-email", "DELETE", "We couldn't remove your email settings. Try again.")
               }
             >
               Remove email settings
@@ -183,7 +184,7 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
 
   async function answer(setUp: boolean) {
     setShow(false);
-    await sendTo("POST", "/api/check-in-email/offer-answered", undefined, "");
+    await send("POST", "/api/check-in-email/offer-answered", undefined, "We couldn't save your answer. Try again.");
     if (setUp) {
       window.location.hash = "check-in-email";
       onSetUp?.();
@@ -204,7 +205,7 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
 export function Unsubscribe({ token }: { token: string }) {
   const [message, setMessage] = useState("Turning off Check-in emails…");
   useEffect(() => {
-    sendTo(
+    send(
       "POST",
       `/api/check-in-email/unsubscribe/${encodeURIComponent(token)}`,
       undefined,

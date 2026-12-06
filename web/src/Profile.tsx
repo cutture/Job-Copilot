@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { load, send as sendTo } from "./api";
+import { load, send } from "./api";
+import type { ApiPath } from "./api";
 import type { ChangeEvent, CSSProperties } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
@@ -122,7 +123,7 @@ function EvidenceRow({
   const [draft, setDraft] = useState(item.text);
 
   async function change(body: object) {
-    const result = await sendTo("PATCH", `/api/evidence/${item.id}`, body, "We couldn't save that change. Try again.");
+    const result = await send("PATCH", `/api/evidence/${item.id}`, body, "We couldn't save that change. Try again.");
     if (!result.ok) {
       onError(result.message);
       return;
@@ -132,7 +133,7 @@ function EvidenceRow({
   }
 
   async function remove() {
-    const result = await sendTo("DELETE", `/api/evidence/${item.id}`, undefined, "We couldn't delete that item. Try again.");
+    const result = await send("DELETE", `/api/evidence/${item.id}`, undefined, "We couldn't delete that Evidence. Try again.");
     if (!result.ok) {
       onError(result.message);
       return;
@@ -198,10 +199,10 @@ function GitHub({
   const [reading, setReading] = useState(false);
   const unconfirmed = items.filter((item) => !item.confirmed).length;
 
-  async function send(path: `/api/${string}`, method: "POST" | "DELETE", failure: string, body?: object) {
+  async function changeGitHub(path: ApiPath, method: "POST" | "DELETE", failure: string, body?: object) {
     onError("");
     setReading(true);
-    const result = await sendTo<ProfileData>(method, path, body, failure);
+    const result = await send<ProfileData>(method, path, body, failure);
     setReading(false);
     if (!result.ok) {
       onError(result.message);
@@ -225,14 +226,14 @@ function GitHub({
           Connected as <b>{username}</b>, {items.length} {items.length === 1 ? "repository" : "repositories"} read.{" "}
           <button
             disabled={reading}
-            onClick={() => send("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
+            onClick={() => changeGitHub("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
           >
             {reading ? "Reading GitHub…" : "Refresh from GitHub"}
           </button>{" "}
           <ConfirmDelete
             label="Disconnect"
             question={`Disconnect GitHub? Its ${unconfirmed} unconfirmed ${unconfirmed === 1 ? "item is" : "items are"} deleted; confirmed ones stay.`}
-            onConfirm={() => send("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
+            onConfirm={() => changeGitHub("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
           />
         </p>
       ) : (
@@ -244,7 +245,7 @@ function GitHub({
           <button
             disabled={reading || !typed.trim()}
             onClick={() =>
-              send("/api/github", "POST", "We couldn't read GitHub. Try again.", { username: typed.trim() })
+              changeGitHub("/api/github", "POST", "We couldn't read GitHub. Try again.", { username: typed.trim() })
             }
           >
             {reading ? "Reading GitHub…" : "Connect"}
@@ -293,7 +294,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     setError("");
     const body = new FormData();
     body.append("file", file);
-    const result = await sendTo("POST", "/api/profile/resume", body, "We couldn't upload this file. Try again.");
+    const result = await send("POST", "/api/profile/resume", body, "We couldn't upload this file. Try again.");
     if (!result.ok) {
       setError(result.message);
       return;
@@ -307,28 +308,28 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     setError("");
     const body = new FormData();
     body.append("file", file);
-    const result = await sendTo("POST", "/api/profile/photo", body, "We couldn't use this photo. Try another.");
+    const result = await send("POST", "/api/profile/photo", body, "We couldn't use this photo. Try another.");
     if (!result.ok) setError(result.status === null ? "We couldn't upload this photo. Try again." : result.message);
     setPhotoVersion((version) => version + 1);
     refresh();
   }
 
   async function removePhoto() {
-    const result = await sendTo("DELETE", "/api/profile/photo", undefined, "We couldn't remove the photo. Try again.");
+    const result = await send("DELETE", "/api/profile/photo", undefined, "We couldn't remove the photo. Try again.");
     if (!result.ok) setError(result.message);
     refresh();
   }
 
   async function readAgain() {
     setError("");
-    const result = await sendTo("POST", "/api/profile/resume/read-again", undefined, "We couldn't start reading it again.");
+    const result = await send("POST", "/api/profile/resume/read-again", undefined, "We couldn't start reading it again. Try again.");
     if (!result.ok) setError(result.message);
     refresh();
   }
 
   async function confirmAll() {
     setConfirmingAll(false);
-    const result = await sendTo("POST", "/api/evidence/confirm-all", undefined, "We couldn't confirm the items. Try again.");
+    const result = await send("POST", "/api/evidence/confirm-all", undefined, "We couldn't confirm your Evidence. Try again.");
     if (!result.ok) setError(result.message);
     refresh();
   }
@@ -336,7 +337,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
   const unconfirmed = profile?.evidence.filter((item) => !item.confirmed).length ?? 0;
 
   async function addEvidence() {
-    const result = await sendTo("POST", "/api/evidence", { text: newItem }, "We couldn't add this item. Try again.");
+    const result = await send("POST", "/api/evidence", { text: newItem }, "We couldn't add this Evidence. Try again.");
     if (result.ok) {
       setNewItem("");
       refresh();
@@ -349,7 +350,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     if (!form) return;
     setSaved(false);
     setError("");
-    const result = await sendTo(
+    const result = await send(
       "PUT",
       "/api/profile",
       {

@@ -5,7 +5,7 @@ export type ApiResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number | null; message: string }; // null: no response at all
 
-type Path = `/api/${string}`;
+export type ApiPath = `/api/${string}`;
 
 async function message(response: Response, fallback: string): Promise<string> {
   const found = (await response.json().catch(() => null))?.detail;
@@ -16,7 +16,7 @@ async function message(response: Response, fallback: string): Promise<string> {
 }
 
 async function request<T>(
-  path: Path,
+  path: ApiPath,
   init: RequestInit | null,
   fallback: string,
   read: (response: Response) => Promise<T>,
@@ -37,11 +37,11 @@ async function json<T>(response: Response): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-export const load = <T>(path: Path, fallback: string) => request<T>(path, null, fallback, json<T>);
+export const load = <T>(path: ApiPath, fallback: string) => request<T>(path, null, fallback, json<T>);
 
 export function send<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
-  path: Path,
+  path: ApiPath,
   body: unknown,
   fallback: string,
 ): Promise<ApiResult<T>> {
@@ -55,12 +55,16 @@ export function send<T>(
 }
 
 // Fetched first, so a file the server refuses shows why instead of saving an error page.
-export const download = (path: Path, fallback: string) =>
+export const download = (path: ApiPath, fallback: string) =>
   request<void>(path, null, fallback, async (response) => {
     const name = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await response.blob());
     link.download = name ? decodeURIComponent(name[1]) : (path.split("?")[0].split("/").pop() ?? "");
+    document.body.append(link);
     link.click();
-    URL.revokeObjectURL(link.href);
+    link.remove();
+    // Revoked once the browser has taken the file; revoking at once can cancel the download.
+    const revoke = URL.revokeObjectURL;
+    setTimeout(() => revoke(link.href), 1000);
   });
