@@ -158,7 +158,39 @@ def check(posting_id: str) -> None:
         names = export.namelist()
     folders = {n.split("/")[1] for n in names if n.startswith("applications/")}
     print(f"export: {len(names)} files, {len(folders)} Applications")
+    # Form answers call a model from the API, not the worker, and must be traced as well.
+    before = traced_calls("form_answers")
+    call("POST", f"{base}/form-answers/questions", {"question": "Why do you want this role?"})
+    print("API model call traced:", traced_calls("form_answers") > before)
+    api_log = subprocess.run(
+        ["docker", "compose", "logs", "api"], capture_output=True, text=True, check=True
+    ).stdout
+    print("API traces not sent:", api_log.count("Trace not sent"))
     print("cost:", call("GET", base)["cost_usd"])
+
+
+def traced_calls(step: str) -> int:
+    """How many calls of this step stored a trace ID: a count, never what was sent."""
+    count = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "exec",
+            "-T",
+            "db",
+            "psql",
+            "-U",
+            "job_copilot",
+            "-d",
+            "job_copilot",
+            "-tAc",
+            f"SELECT count(*) FROM model_calls WHERE step = '{step}' AND trace_id IS NOT NULL",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return int(count.stdout.strip())
 
 
 # A new app's Profile is empty, and a Pack is written only from Confirmed Evidence.
