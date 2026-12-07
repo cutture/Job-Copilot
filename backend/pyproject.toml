@@ -29,7 +29,12 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["search_day_evals: queued Eval Cases run, as they do outside tests"]
+markers = [
+    "search_day_evals: queued Eval Cases run, as they do outside tests",
+    "perf: performance checks at a seeded volume; run with pytest -m perf -s",
+]
+# Performance checks run on their own, so a slow machine can't fail the normal suite.
+addopts = "-m 'not perf'"
 
 [tool.ruff]
 line-length = 100
