@@ -173,9 +173,6 @@ def finish_interrupted_evals() -> None:
     eval_runs.finish_interrupted_runs(current_user_id())
 
 
-# Jobs that may finish Filter on a search's postings, so that search's ratings can start.
-QUEUES_RATINGS: set[JobKind] = {"process_posting", "search"}
-
 # Each kind of job, and what to record if it fails, so one failure never blocks the queue.
 HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "process_posting": (_process_posting_job, _posting_failed),
@@ -186,6 +183,15 @@ HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "generate_pack": (applications.generate_pack, applications.pack_failed),
     eval_runs.EVAL_CASE_JOB: (_run_eval_case, _eval_case_failed),
 }
+
+
+def _found_by_search(user_id: UUID, posting_id: str) -> bool:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT search_id FROM job_postings WHERE id = %s AND user_id = %s",
+            (posting_id, user_id),
+        ).fetchone()
+    return row is not None and row["search_id"] is not None
 
 
 def _run(job: dict[str, Any]) -> None:
@@ -199,7 +205,11 @@ def _run(job: dict[str, Any]) -> None:
     except Exception as error:
         log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
         on_failure(job["user_id"], job["payload"])
-    if job["kind"] in QUEUES_RATINGS:
+    # A search, or Filter on one of its postings, may be the last step before its ratings start.
+    if job["kind"] == "search" or (
+        job["kind"] == "process_posting"
+        and _found_by_search(job["user_id"], job["payload"]["job_posting_id"])
+    ):
         rating.queue_ratings(job["user_id"])
 
 

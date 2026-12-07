@@ -632,8 +632,8 @@ def mark_not_rated(user_id: UUID, payload: dict[str, Any]) -> None:
         )
 
 
-def queue_rating(conn: Any, user_id: UUID, posting_id: Any) -> None:
-    """Rate one posting the person asked for, outside any search's limit, unless it's rated."""
+def queue_rating(conn: Any, user_id: UUID, posting_id: UUID | str) -> None:
+    """Rate one posting the person asked for, outside any search's ratings per run, unless rated."""
     if not conn.execute(
         "SELECT 1 FROM matches WHERE job_posting_id = %s AND user_id = %s", (posting_id, user_id)
     ).fetchone():
@@ -641,7 +641,12 @@ def queue_rating(conn: Any, user_id: UUID, posting_id: Any) -> None:
 
 
 def queue_ratings(user_id: UUID) -> None:
-    """Once Filter has seen a search's postings, queue the newest waiting within its limit."""
+    """Once Filter has seen a search's postings, queue the newest waiting, up to its run's ratings.
+
+    ponytail: assumes one worker. The worker deletes a job when it claims it, so a second worker
+    could start ratings while Filter still runs, or queue a rating already claimed. Add a lease on
+    claimed jobs before running more than one.
+    """
     with connect() as conn:
         if conn.execute(
             "SELECT 1 FROM jobs WHERE user_id = %s AND kind = 'process_posting' LIMIT 1",

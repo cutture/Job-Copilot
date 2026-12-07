@@ -480,6 +480,8 @@ def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
     watch(client, boards, "northwindlabs", "Northwind Labs")
     boards.jobs["northwindlabs"] = [job(1, 1, "Engineer from the search")]
     search(client)
+    # The search now has a rating left to spend, which a paste must not spend.
+    monkeypatch.setattr(rating, "RATINGS_PER_RUN", 1)
 
     client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
     while worker.run_once():
@@ -492,7 +494,7 @@ def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
     }
 
 
-def test_a_recheck_doesnt_rate_a_rated_pasted_posting_again(
+def test_a_preference_change_doesnt_rate_a_rated_pasted_posting_again(
     client: TestClient, boards: FakeBoards, provider: FakeProvider
 ) -> None:
     prefer(client)
