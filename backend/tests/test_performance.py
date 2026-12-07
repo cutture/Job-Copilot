@@ -151,6 +151,37 @@ def test_search_now_takes_in_a_thousand_new_postings_quickly(
     assert added[0] == 6_000
 
 
+def test_a_recheck_queues_a_windows_postings_quickly(
+    client: TestClient,
+    boards: FakeBoards,  # noqa: F811
+) -> None:
+    # One Source listing nothing, so the search job is almost all recheck.
+    watch(client, boards, "emptyboard", "Example Employer")
+    boards.jobs["emptyboard"] = []
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute(
+            """INSERT INTO profiles (user_id, recheck_due) VALUES (%s, true)
+               ON CONFLICT (user_id) DO UPDATE SET recheck_due = true""",
+            (SEEDED_USER_ID,),
+        )
+        conn.execute(
+            """INSERT INTO job_postings (user_id, source, title, text, status, posted_on,
+                                         external_id)
+               SELECT %s, 'greenhouse', 'Engineer ' || n, 'An invented posting.', 'filtered',
+                      current_date - n %% 10, 'recheck-' || n
+               FROM generate_series(1, 5000) n""",
+            (SEEDED_USER_ID,),
+        )
+
+    assert client.post("/api/search").status_code == 202
+    assert timed("Recheck of 5,000 postings", 5.0, worker.run_once)
+    with psycopg.connect(TEST_DB) as conn:
+        queued: Any = conn.execute(
+            "SELECT count(*) FROM jobs WHERE kind = 'process_posting'"
+        ).fetchone()
+    assert queued[0] == 5_000
+
+
 def long_pack(provider: FakeProvider, evidence: int) -> None:
     """A Pack at the writing limits, every Claim backed by Evidence."""
 
