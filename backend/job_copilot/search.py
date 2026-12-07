@@ -263,19 +263,14 @@ def _save_postings(
     }
     # Newest first, so a search's two Nearby postings are the newest ones it finds.
     newest_first = sorted(postings, key=lambda p: p.posted_on or today, reverse=True)
+    new = []
     for posting in newest_first:
         posted_on = posting.posted_on or today
         if (today - posted_on).days > window or not posting.apply_url.startswith("https://"):
             continue
         if posting.external_id in deleted or posting.external_id in stored:
             continue
-        row = conn.execute(
-            """INSERT INTO job_postings (user_id, source, title, text, watchlist_id, external_id,
-                                         employer, posted_on, date_provided, credit_url,
-                                         apply_url, search_id)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-               ON CONFLICT (user_id, source, external_id) WHERE external_id IS NOT NULL
-               DO NOTHING RETURNING id""",
+        new.append(
             (
                 user_id,
                 board.source,
@@ -289,10 +284,34 @@ def _save_postings(
                 posting.credit_url or board_credit_url,
                 posting.apply_url,
                 search_id,
-            ),
-        ).fetchone()
-        if row:
-            queue_processing(conn, user_id, row["id"])
+            )
+        )
+    if new:
+        # One pipelined batch; each insert's id comes back in order, so processing is still
+        # queued newest first.
+        inserted = []
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO job_postings (user_id, source, title, text, watchlist_id,
+                                             external_id, employer, posted_on, date_provided,
+                                             credit_url, apply_url, search_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (user_id, source, external_id) WHERE external_id IS NOT NULL
+                   DO NOTHING RETURNING id""",
+                new,
+                returning=True,
+            )
+            while True:
+                if row := cursor.fetchone():
+                    inserted.append(row["id"])
+                if not cursor.nextset():
+                    break
+        jobs.queue(
+            conn,
+            user_id,
+            "process_posting",
+            *({"job_posting_id": str(posting_id)} for posting_id in inserted),
+        )
     if adapter.expires_when_missing:
         listed = [posting.external_id for posting in postings]
         conn.execute(
