@@ -16,7 +16,7 @@ from job_copilot.api import app, current_user_id
 from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts, prefer
-from tests.test_rating import answer
+from tests.test_rating import add_evidence, answer
 
 TODAY = datetime.now(UTC).date()
 
@@ -373,6 +373,7 @@ def test_a_recheck_leaves_postings_with_an_application_alone(
     boards.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
     posting = listed(client)["Applied AI Engineer"]
+    add_evidence(client, "Built retrieval systems with Python")
     applied = client.post("/api/applications", json={"job_posting_id": posting["id"]})
     assert applied.status_code == 201
     filtered = len([c for c in provider.received if c["model"] == FILTER_MODEL])

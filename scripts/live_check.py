@@ -161,18 +161,36 @@ def check(posting_id: str) -> None:
     print("cost:", call("GET", base)["cost_usd"])
 
 
+# A new app's Profile is empty, and a Pack is written only from confirmed Evidence.
+INVENTED_EVIDENCE = [
+    "Senior Software Engineer, Example Co, Jan 2021 to Dec 2025",
+    "Built LLM features in Python for Example Co",
+    "Designed retrieval pipelines with Postgres and FastAPI at Example Co",
+    "Evaluated model output with automated test sets at Example Co",
+    "Python, FastAPI, Postgres, retrieval, LLM evaluation",
+]
+
+
 def main() -> None:
-    created = call("POST", "/api/job-postings", {"text": POSTING})
+    added: list[int] = []
     try:
-        check(created["id"])
+        if not any(item["confirmed"] for item in call("GET", "/api/profile")["evidence"]):
+            added = [call("POST", "/api/evidence", {"text": t})["id"] for t in INVENTED_EVIDENCE]
+            print(f"added {len(added)} invented Evidence items: the Profile had none confirmed")
+        created = call("POST", "/api/job-postings", {"text": POSTING})
+        try:
+            check(created["id"])
+        finally:
+            # Only the posting this run made, and only while it still carries the marker.
+            if MARKER in posting(created["id"])["text"]:
+                call("DELETE", f"/api/job-postings/{created['id']}")
+                print("cleaned up: the invented posting, its Match, Application and Pack")
     finally:
-        # Only the posting this run made, and only while it still carries the marker.
-        if MARKER in posting(created["id"])["text"]:
-            urllib.request.urlopen(
-                urllib.request.Request(API + f"/api/job-postings/{created['id']}", method="DELETE"),
-                timeout=30,
-            )
-            print("cleaned up: the invented posting, its Match, Application and Pack")
+        # Only the Evidence this run added, by the IDs it was given.
+        for evidence_id in added:
+            call("DELETE", f"/api/evidence/{evidence_id}")
+        if added:
+            print("cleaned up: the invented Evidence")
 
 
 # Runs inside the worker, with the app's own gateway and keys.

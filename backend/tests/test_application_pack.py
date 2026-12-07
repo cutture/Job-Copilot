@@ -396,3 +396,21 @@ def test_a_certification_no_evidence_names_never_reaches_the_pack_even_if_called
     assert certification not in json.dumps(pack["resume"]) + json.dumps(pack["cover_letter"])
     removed = {r["text"]: r for r in pack["removed_claims"]}
     assert removed[certification]["reason"] == f"Your Evidence doesn't show {certification}."
+
+
+def test_applying_needs_confirmed_evidence_to_write_from(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, ids = rated_match(client, provider)
+    for evidence_id in ids.values():
+        unconfirmed = client.patch(f"/api/evidence/{evidence_id}", json={"confirmed": False})
+        assert unconfirmed.status_code == 200, unconfirmed.text
+    writing_calls = len(provider.received)
+
+    response = client.post("/api/applications", json={"job_posting_id": posting_id})
+
+    assert response.status_code == 409
+    assert "Evidence" in response.json()["detail"]
+    assert client.get("/api/applications").json() == []
+    run_worker()
+    assert len(provider.received) == writing_calls
