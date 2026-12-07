@@ -291,6 +291,15 @@ COST = """(SELECT COALESCE(sum(cost_usd), 0) FROM model_calls
 
 
 def queue_pack(conn: Any, user_id: UUID, pack_id: int) -> None:
+    """Queue writing a Pack. With no Confirmed Evidence, refuse: raising rolls back the caller."""
+    if not conn.execute(
+        "SELECT 1 FROM evidence WHERE user_id = %s AND confirmed LIMIT 1", (user_id,)
+    ).fetchone():
+        raise HTTPException(
+            409,
+            "Nothing was started: an Application Pack is written only from Confirmed Evidence. "
+            "Add Evidence on your Profile, or confirm what's there, then try again.",
+        )
     jobs.queue(conn, user_id, "generate_pack", {"pack_id": pack_id})
 
 
@@ -400,16 +409,6 @@ def apply(new: NewApplication, user_id: UserId, response: Response) -> Applicati
             response.status_code = 200
             application_id = existing["id"]
         else:
-            # A Pack is written only from confirmed Evidence, so with none it can't be written.
-            # Raising here rolls back the new Application too.
-            if not conn.execute(
-                "SELECT 1 FROM evidence WHERE user_id = %s AND confirmed LIMIT 1", (user_id,)
-            ).fetchone():
-                raise HTTPException(
-                    409,
-                    "Add or confirm Evidence on your Profile before applying. "
-                    "The Application Pack is written only from confirmed Evidence.",
-                )
             application_id = created["id"]
             pack: Any = conn.execute(
                 """INSERT INTO application_packs (user_id, application_id, version)

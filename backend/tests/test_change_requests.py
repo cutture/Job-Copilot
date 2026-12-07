@@ -8,7 +8,7 @@ import psycopg
 from fastapi.testclient import TestClient
 
 from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import run_worker
+from tests.test_application_pack import apply, rated_match, run_worker, write
 from tests.test_keep_anyway import LED, removed
 from tests.test_review_and_record import ready_pack, review
 
@@ -219,3 +219,48 @@ def test_the_export_holds_each_versions_change_requests(
     with zipfile.ZipFile(io.BytesIO(client.get("/api/export").content)) as export:
         [name] = [n for n in export.namelist() if n.endswith("pack-v2.json")]
         assert json.loads(export.read(name))["change_requests"] == [SHORTER]
+
+
+def unconfirm_all_evidence(client: TestClient) -> None:
+    for item in client.get("/api/profile").json()["evidence"]:
+        changed = client.patch(f"/api/evidence/{item['id']}", json={"confirmed": False})
+        assert changed.status_code == 200, changed.text
+
+
+def test_with_no_confirmed_evidence_left_a_change_request_or_new_pack_isnt_started(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    application_id = ready_pack(client, provider)
+    review(client, application_id)
+    unconfirm_all_evidence(client)
+
+    asked = ask(client, application_id, SHORTER)
+
+    assert asked.status_code == 409
+    assert "Confirmed Evidence" in asked.json()["detail"]
+    pack = client.get(f"/api/applications/{application_id}").json()["pack"]
+    assert (pack["version"], pack["change_requests"]) == (1, [])
+
+    assert client.delete(f"/api/applications/{application_id}/pack").status_code == 200
+    written = client.post(f"/api/applications/{application_id}/pack")
+
+    assert written.status_code == 409
+    assert client.get(f"/api/applications/{application_id}").json()["pack"] is None
+
+
+def test_with_no_confirmed_evidence_left_a_waiting_pack_isnt_retried(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, ids = rated_match(client, provider)
+    write(provider, ids)
+    started = apply(client, posting_id)
+    provider.error = RuntimeError("provider down")
+    run_worker()
+    provider.error = None
+    unconfirm_all_evidence(client)
+
+    retried = client.post(f"/api/applications/{started['id']}/retry")
+
+    assert retried.status_code == 409
+    assert "Confirmed Evidence" in retried.json()["detail"]
+    assert client.get(f"/api/applications/{started['id']}").json()["pack"]["status"] == "waiting"

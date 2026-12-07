@@ -161,7 +161,7 @@ def check(posting_id: str) -> None:
     print("cost:", call("GET", base)["cost_usd"])
 
 
-# A new app's Profile is empty, and a Pack is written only from confirmed Evidence.
+# A new app's Profile is empty, and a Pack is written only from Confirmed Evidence.
 INVENTED_EVIDENCE = [
     "Senior Software Engineer, Example Co, Jan 2021 to Dec 2025",
     "Built LLM features in Python for Example Co",
@@ -171,12 +171,28 @@ INVENTED_EVIDENCE = [
 ]
 
 
+def add_invented_evidence(added: list[int]) -> bool:
+    """On a new app only, add invented Evidence, recording each ID as it's added.
+
+    Never on an app with data: new Evidence marks existing Matches as Profile changed.
+    """
+    evidence = call("GET", "/api/profile")["evidence"]
+    if any(item["confirmed"] for item in evidence):
+        return True
+    if evidence or call("GET", "/api/job-postings"):
+        print("stopped: this app's Profile has no Confirmed Evidence; confirm some first")
+        return False
+    for text in INVENTED_EVIDENCE:
+        added.append(call("POST", "/api/evidence", {"text": text})["id"])
+    print(f"added {len(added)} invented Evidence items: this is a new app")
+    return True
+
+
 def main() -> None:
     added: list[int] = []
     try:
-        if not any(item["confirmed"] for item in call("GET", "/api/profile")["evidence"]):
-            added = [call("POST", "/api/evidence", {"text": t})["id"] for t in INVENTED_EVIDENCE]
-            print(f"added {len(added)} invented Evidence items: the Profile had none confirmed")
+        if not add_invented_evidence(added):
+            sys.exit(1)
         created = call("POST", "/api/job-postings", {"text": POSTING})
         try:
             check(created["id"])
@@ -186,11 +202,15 @@ def main() -> None:
                 call("DELETE", f"/api/job-postings/{created['id']}")
                 print("cleaned up: the invented posting, its Match, Application and Pack")
     finally:
-        # Only the Evidence this run added, by the IDs it was given.
+        # Only the Evidence this run added, by the IDs it was given; one failure skips none.
+        failed = 0
         for evidence_id in added:
-            call("DELETE", f"/api/evidence/{evidence_id}")
+            try:
+                call("DELETE", f"/api/evidence/{evidence_id}")
+            except OSError:
+                failed += 1
         if added:
-            print("cleaned up: the invented Evidence")
+            print(f"cleaned up: {len(added) - failed} of {len(added)} invented Evidence items")
 
 
 # Runs inside the worker, with the app's own gateway and keys.
