@@ -498,12 +498,12 @@ def save_preferences(preferences: Preferences, user_id: UserId) -> Profile:
 
 def _queue_reading(conn: Any, user_id: UUID) -> None:
     """Queue one reading of the resume, replacing any reading still waiting."""
-    extract: JobKind = "extract_evidence"
-    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = %s", (user_id, extract))
+    kind: JobKind = "extract_evidence"
+    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = %s", (user_id, kind))
     version = conn.execute(
         "SELECT resume_version FROM profiles WHERE user_id = %s", (user_id,)
     ).fetchone()["resume_version"]
-    jobs.queue(conn, user_id, extract, {"resume_version": version})
+    jobs.queue(conn, user_id, kind, {"resume_version": version})
     conn.execute("UPDATE profiles SET extraction_status = 'queued' WHERE user_id = %s", (user_id,))
 
 

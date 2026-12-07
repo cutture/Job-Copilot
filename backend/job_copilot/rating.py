@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from job_copilot import bands, gateway, jobs
 from job_copilot.db import connect
+from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
     confirmed_evidence,
@@ -32,8 +33,9 @@ RUBRIC_VERSION = 3
 MAX_REQUIREMENTS = 40
 MAX_TEXT_LENGTH = 300
 RatingState = Literal["rated", "rating", "waiting"]
+RATE_MATCH: JobKind = "rate_match"
 # A rating job is already queued for posting `p`.
-RATING_QUEUED = """EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'rate_match'
+RATING_QUEUED = f"""EXISTS (SELECT 1 FROM jobs j WHERE j.kind = '{RATE_MATCH}'
                            AND j.user_id = p.user_id
                            AND j.payload ->> 'job_posting_id' = p.id::text)"""
 # A Rescore was asked for posting `p`'s Match and hasn't finished.
@@ -642,6 +644,4 @@ def queue_ratings(user_id: UUID) -> None:
                LIMIT %s""",
             (user_id, RATINGS_PER_RUN),
         ).fetchall()
-        jobs.queue(
-            conn, user_id, "rate_match", *({"job_posting_id": str(r["id"])} for r in waiting)
-        )
+        jobs.queue(conn, user_id, RATE_MATCH, *({"job_posting_id": str(r["id"])} for r in waiting))
