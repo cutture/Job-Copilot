@@ -204,8 +204,8 @@ def search_now(user_id: UserId) -> SearchStatus:
 
 
 # After a preference change, Filter runs again on these; otherwise only on those it couldn't read.
-RECHECKED = ["received", "filtered", "model_unavailable", "not_rated"]
-UNREAD = ["model_unavailable"]
+AFTER_PREFERENCE_CHANGE = ["received", "filtered", "model_unavailable", "not_rated"]
+MODEL_COULDNT_READ = ["model_unavailable"]
 
 
 def _filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) -> None:
@@ -320,7 +320,12 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
             (user_id,),
         ).fetchone()
         window = profile["search_window_days"]
-        _filter_again(conn, user_id, window, RECHECKED if profile["recheck_due"] else UNREAD)
+        _filter_again(
+            conn,
+            user_id,
+            window,
+            AFTER_PREFERENCE_CHANGE if profile["recheck_due"] else MODEL_COULDNT_READ,
+        )
         conn.execute("UPDATE profiles SET recheck_due = false WHERE user_id = %s", (user_id,))
         entries = conn.execute(
             "SELECT * FROM watchlist WHERE user_id = %s ORDER BY created_at", (user_id,)
