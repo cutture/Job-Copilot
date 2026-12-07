@@ -13,8 +13,10 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response
 
 from job_copilot import ats, documents, pdf
-from job_copilot.applications import CoverLetter, Resume, check_reviewed, latest_pack
+from job_copilot.applications import check_reviewed
 from job_copilot.db import UserId, connect
+from job_copilot.pack_versions import latest_pack
+from job_copilot.pack_writing import CoverLetter, Resume
 
 router = APIRouter()
 

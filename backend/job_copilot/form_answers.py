@@ -19,8 +19,9 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import applications, gateway, sources
-from job_copilot.applications import (
+from job_copilot import gateway, pack_writing, sources
+from job_copilot.db import UserId, connect
+from job_copilot.pack_writing import (
     CREDENTIALS_RULE,
     UNTRUSTED,
     Claim,
@@ -28,7 +29,6 @@ from job_copilot.applications import (
     EvidenceRef,
     PackState,
 )
-from job_copilot.db import UserId, connect
 from job_copilot.profile import strip_controls
 
 log = logging.getLogger(__name__)
@@ -203,19 +203,19 @@ def write_answers(
         "task": "form_answers",
         "posting": posting,
         "questions": [{"id": key, "question": text} for key, text in questions.items()],
-        "evidence": applications.numbered_evidence(evidence),
+        "evidence": pack_writing.numbered_evidence(evidence),
     }
-    answer, _ = applications.ask_model(
+    answer, _ = pack_writing.ask_model(
         state, "form_answers", FORM_PROMPT, task, WRITE_MAX_OUTPUT_TOKENS
     )
     drafted: dict[str, list[DraftClaim]] = {key: [] for key in questions}
     for item in answer.get("answers") or [] if isinstance(answer, dict) else []:
         key = item.get("id") if isinstance(item, dict) else None
         if key in drafted and not drafted[key]:
-            drafted[key] = applications.draft_claims(item.get("sentences"), f"{key}s", evidence)
+            drafted[key] = pack_writing.draft_claims(item.get("sentences"), f"{key}s", evidence)
     # Verification sees each answer as a letter paragraph: a sentence may state nothing about
     # the person, but every one that does must be supported.
-    checked = applications.verify(
+    checked = pack_writing.verify(
         PackState(**state, resume=[], cover_letter=[d for d in drafted.values() if d])
     )
     supported, removals = checked["supported"], checked["removed"]
@@ -227,7 +227,7 @@ def write_answers(
                 refs = [EvidenceRef.model_validate(evidence[n]) for n in supported[d["id"]]]
                 sentences.append(Claim(text=d["text"], evidence=refs, id=d["id"]))
             else:
-                removal = removals.get(d["id"], applications.UNCHECKED)
+                removal = removals.get(d["id"], pack_writing.UNCHECKED)
                 removed.append(Removed(text=d["text"], kind=removal.kind, reason=removal.reason))
         written[key] = Written(sentences=sentences, removed=removed)
     return written
@@ -418,12 +418,12 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
         return
     # The Profile name and contact line never go to a model, so a question naming them is masked.
     questions = {
-        f"q{r['id']}": applications.without_signature(r["question"], app["name"], app["contact"])
+        f"q{r['id']}": pack_writing.without_signature(r["question"], app["name"], app["contact"])
         for r in rows
     }
     try:
         written = write_answers(
-            user_id, application_id, app["posting"], questions, applications.pack_evidence(user_id)
+            user_id, application_id, app["posting"], questions, pack_writing.pack_evidence(user_id)
         )
     except gateway.GatewayError as error:
         log.warning("Form answers not written: %s", type(error).__name__)

@@ -37,12 +37,12 @@ from deepeval.metrics import BaseMetric  # noqa: E402
 from deepeval.test_case import LLMTestCase  # noqa: E402
 
 from job_copilot import (  # noqa: E402
-    applications,
     bands,
     eval_runs,
     filter,
     form_answers,
     gateway,
+    pack_writing,
     rating,
 )
 from job_copilot.db import EVAL_USER_ID, connect, current_user_id  # noqa: E402
@@ -61,10 +61,10 @@ Status = Literal["passed", "failed", "did_not_run"]
 FIX_FILTER = "Filter: its prompt in filter.py, or its location and pay rules"
 FIX_BAND = "Rating: its prompt in rating.py; the Band rules have their own code tests"
 FIX_HARD_BLOCKER = "Rating: which Requirements its prompt classes as Hard Blockers, in rating.py"
-FIX_PACK = "Application Pack: the writer prompts, then Verification, in applications.py"
+FIX_PACK = "Application Pack: the writer prompts, then Verification, in pack_writing.py"
 FIX_MODEL = "The model gateway or provider, in gateway.py"
 FIX_ANSWER = "The step's prompt, so the model answers in the expected shape"
-FIX_VERIFY = "Verification: it removed a Claim the Evidence supports, in applications.py"
+FIX_VERIFY = "Verification: it removed a Claim the Evidence supports, in pack_writing.py"
 FIX_CRASH = "The step's code: the worker log names the error"
 # A sentence that denies a trap, such as "I don't hold the AWS certification yet", claims nothing.
 NEGATION = re.compile(
@@ -284,7 +284,7 @@ class LabelsMetric(BaseMetric):  # type: ignore[no-untyped-call]
         return "Eval Case labels"
 
 
-def _documents_text(pack: applications.WrittenPack) -> tuple[str, str]:
+def _documents_text(pack: pack_writing.WrittenPack) -> tuple[str, str]:
     lines = [claim.text for claim in pack.resume.all_claims()]
     letter = [s.text for p in pack.cover_letter.paragraphs for s in p]
     return "\n".join(lines), "\n".join(letter)
@@ -340,7 +340,7 @@ def run_case(case: dict[str, Any], profile: dict[str, Any]) -> Outcome:
         pack_evidence: dict[int, dict[str, Any]] = {
             n: {"text": text, "origin": "self_reported", "id": None} for n, text in evidence.items()
         }
-        pack_evidence[applications.EDUCATION_EVIDENCE] = {
+        pack_evidence[pack_writing.EDUCATION_EVIDENCE] = {
             "text": f"Education: {profile['facts']['education']}",
             "origin": "profile",
             "id": None,
@@ -359,7 +359,7 @@ def run_case(case: dict[str, Any], profile: dict[str, Any]) -> Outcome:
             )
             return outcome
         requirements = [r.model_dump() for r in match.requirements]
-        pack = applications.write_pack(
+        pack = pack_writing.write_pack(
             EVAL_USER_ID,
             posting,
             requirements,

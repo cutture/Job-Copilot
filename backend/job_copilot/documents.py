@@ -25,7 +25,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from docx.text.paragraph import Paragraph
 
-from job_copilot.applications import Claim, CoverLetter, Resume, Section
+from job_copilot.pack_writing import Claim, CoverLetter, Resume, Section
 from job_copilot.profile import AccentColour
 
 # Each accent colour: its text colour, and the light band behind headings. Text stays dark on
