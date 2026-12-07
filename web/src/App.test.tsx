@@ -204,6 +204,13 @@ describe("pasting a Job Posting", () => {
     expect(screen.getByText("Rating…")).toBeTruthy();
   });
 
+  it("says a posting no model could read is tried again on the next search", async () => {
+    respondWith([[{ ...posting, status: "model_unavailable" }]]);
+    render(<App />);
+
+    expect(await screen.findByText(/We'll try again on your next search\./)).toBeTruthy();
+  });
+
   it("opens the Profile with the item started when a gap is added", async () => {
     const match = {
       band: "Medium", nice_met: 0, reasons: [], gaps: [], profile_prompts: [],

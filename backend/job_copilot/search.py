@@ -203,8 +203,13 @@ def search_now(user_id: UserId) -> SearchStatus:
 # --- Search job --------------------------------------------------------------------------
 
 
-def _recheck(conn: Any, user_id: UUID, window: int) -> None:
-    """After a preference change, run Filter again on postings still in the Search Window."""
+# After a preference change, Filter runs again on these; otherwise only on those it couldn't read.
+RECHECKED = ["received", "filtered", "model_unavailable", "not_rated"]
+UNREAD = ["model_unavailable"]
+
+
+def _filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) -> None:
+    """Run Filter again on postings with these statuses still in the Search Window."""
     # A posting the person has applied to keeps its rating.
     rows = conn.execute(
         """UPDATE job_postings SET status = 'queued', filter_reason = NULL, nearby = false
@@ -212,15 +217,14 @@ def _recheck(conn: Any, user_id: UUID, window: int) -> None:
              AND NOT EXISTS (SELECT 1 FROM applications a
                              WHERE a.job_posting_id = job_postings.id
                                AND a.user_id = job_postings.user_id)
-             AND status IN ('received', 'filtered', 'model_unavailable', 'not_rated')
+             AND status = ANY(%s)
              AND COALESCE(posted_on, created_at::date) >= current_date - %s
            RETURNING id, COALESCE(posted_on, created_at::date) AS posted""",
-        (user_id, window),
+        (user_id, statuses, window),
     ).fetchall()
     # Newest first, so a search's Nearby places go to its newest postings again.
     for row in sorted(rows, key=lambda r: r["posted"], reverse=True):
         queue_processing(conn, user_id, row["id"])
-    conn.execute("UPDATE profiles SET recheck_due = false WHERE user_id = %s", (user_id,))
 
 
 def _save_postings(
@@ -316,8 +320,8 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
             (user_id,),
         ).fetchone()
         window = profile["search_window_days"]
-        if profile["recheck_due"]:
-            _recheck(conn, user_id, window)
+        _filter_again(conn, user_id, window, RECHECKED if profile["recheck_due"] else UNREAD)
+        conn.execute("UPDATE profiles SET recheck_due = false WHERE user_id = %s", (user_id,))
         entries = conn.execute(
             "SELECT * FROM watchlist WHERE user_id = %s ORDER BY created_at", (user_id,)
         ).fetchall()

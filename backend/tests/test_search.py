@@ -509,3 +509,33 @@ def test_a_preference_change_doesnt_rate_a_rated_pasted_posting_again(
     search(client)
 
     assert len([c for c in provider.received if c["model"] == rating.RATING_MODEL]) == ratings
+
+
+def test_the_next_search_tries_again_postings_no_model_could_read(
+    client: TestClient, boards: FakeBoards, provider: FakeProvider
+) -> None:
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    boards.jobs["northwindlabs"] = [job(1, 2, "Found engineer"), job(2, 5, "Older engineer")]
+    good = provider.text
+    provider.text = "Looks like a great job!"
+    search(client)
+    client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
+    search(client)
+    assert {p["status"] for p in listed(client).values()} == {"model_unavailable"}
+
+    # Still failing: each stays as it is, for the run after.
+    prefer(client, search_window_days=3)
+    search(client)
+    assert {p["status"] for p in listed(client).values()} == {"model_unavailable"}
+
+    provider.text = good
+    search(client)
+
+    statuses = {title: p["status"] for title, p in listed(client).items()}
+    assert statuses == {
+        "Found engineer": "received",
+        # The pasted posting's title is the one the Filter model reads from it.
+        "Senior GenAI Engineer, Northwind Labs": "received",
+        # Outside the Search Window, so it isn't tried again.
+        "Older engineer": "model_unavailable",
+    }

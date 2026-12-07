@@ -90,7 +90,7 @@ function PostingRow({
         </>
       )}
       {posting.status === "queued" && <em> Working on the title…</em>}
-      {posting.status === "model_unavailable" && <em> Our AI model couldn't read this posting.</em>}
+      {posting.status === "model_unavailable" && <em> Our AI model couldn't read this posting. We'll try again on your next search.</em>}
       {posting.status === "not_rated" && (
         <>
           <em> Our AI model couldn't rate this posting.</em>{" "}
