@@ -632,16 +632,43 @@ def mark_not_rated(user_id: UUID, payload: dict[str, Any]) -> None:
         )
 
 
+def queue_rating(conn: Any, user_id: UUID, posting_id: Any) -> None:
+    """Rate one posting the person asked for, outside any search's limit, unless it's rated."""
+    if not conn.execute(
+        "SELECT 1 FROM matches WHERE job_posting_id = %s AND user_id = %s", (posting_id, user_id)
+    ).fetchone():
+        jobs.queue(conn, user_id, RATE_MATCH, {"job_posting_id": str(posting_id)})
+
+
 def queue_ratings(user_id: UUID) -> None:
-    """Queue the newest postings waiting to be rated, up to the limit for one run."""
+    """Once Filter has seen a search's postings, queue the newest waiting within its limit."""
     with connect() as conn:
+        if conn.execute(
+            "SELECT 1 FROM jobs WHERE user_id = %s AND kind = 'process_posting' LIMIT 1",
+            (user_id,),
+        ).fetchone():
+            return
+        # Locked, so two calls can't both spend what's left.
+        latest = conn.execute(
+            """SELECT id, ratings_queued FROM searches WHERE user_id = %s
+               ORDER BY created_at DESC LIMIT 1 FOR UPDATE""",
+            (user_id,),
+        ).fetchone()
+        if latest is None or latest["ratings_queued"] >= RATINGS_PER_RUN:
+            return
         waiting = conn.execute(
             f"""SELECT id FROM job_postings p
                WHERE user_id = %s AND status = 'received'
-                 AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.job_posting_id = p.id)
+                 AND NOT EXISTS (SELECT 1 FROM matches m
+                                 WHERE m.job_posting_id = p.id AND m.user_id = p.user_id)
                  AND NOT {RATING_QUEUED}
-               ORDER BY created_at DESC
+               ORDER BY COALESCE(posted_on, created_at::date) DESC, created_at DESC
                LIMIT %s""",
-            (user_id, RATINGS_PER_RUN),
+            (user_id, RATINGS_PER_RUN - latest["ratings_queued"]),
         ).fetchall()
         jobs.queue(conn, user_id, RATE_MATCH, *({"job_posting_id": str(r["id"])} for r in waiting))
+        conn.execute(
+            """UPDATE searches SET ratings_queued = ratings_queued + %s
+               WHERE id = %s AND user_id = %s""",
+            (len(waiting), latest["id"], user_id),
+        )

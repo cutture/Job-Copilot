@@ -245,26 +245,6 @@ def test_seniority_is_compared_in_code(
         assert ask in posting["match"]["profile_prompts"]
 
 
-def test_postings_over_the_rating_limit_wait_newest_first(
-    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    provider.answers = {FILTER_MODEL: facts()}
-    monkeypatch.setattr(rating, "RATINGS_PER_RUN", 0)
-    for text in ("First posting text here.", "Second posting text here."):
-        client.post("/api/job-postings", json={"text": text})
-        worker.run_once()
-    assert [p["rating_state"] for p in client.get("/api/job-postings").json()] == [
-        "waiting",
-        "waiting",
-    ]
-
-    monkeypatch.setattr(rating, "RATINGS_PER_RUN", 1)
-    rating.queue_ratings(USER)
-
-    newest, oldest = client.get("/api/job-postings").json()
-    assert (newest["rating_state"], oldest["rating_state"]) == ("rating", "waiting")
-
-
 def test_a_rating_the_model_couldnt_give_is_marked(
     client: TestClient, provider: FakeProvider
 ) -> None:

@@ -38,7 +38,8 @@ def _clean_title(answer: str) -> str | None:
 def _process_posting(user_id: UUID, posting_id: str) -> None:
     with connect() as conn:
         posting = conn.execute(
-            "SELECT text FROM job_postings WHERE id = %s AND user_id = %s", (posting_id, user_id)
+            "SELECT text, search_id FROM job_postings WHERE id = %s AND user_id = %s",
+            (posting_id, user_id),
         ).fetchone()
     if posting is None:
         return
@@ -63,8 +64,9 @@ def _process_posting(user_id: UUID, posting_id: str) -> None:
             salary_note=decision.salary_note,
             nearby=decision.nearby_place is not None,
         )
-    if decision.passed:
-        rating.queue_ratings(user_id)
+        # A pasted posting is rated at once; a search's wait for the rest of its run.
+        if decision.passed and posting["search_id"] is None:
+            rating.queue_rating(conn, user_id, posting_id)
 
 
 def _save(
@@ -171,6 +173,9 @@ def finish_interrupted_evals() -> None:
     eval_runs.finish_interrupted_runs(current_user_id())
 
 
+# Jobs that may finish Filter on a search's postings, so that search's ratings can start.
+QUEUES_RATINGS: set[JobKind] = {"process_posting", "search"}
+
 # Each kind of job, and what to record if it fails, so one failure never blocks the queue.
 HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "process_posting": (_process_posting_job, _posting_failed),
@@ -194,6 +199,8 @@ def _run(job: dict[str, Any]) -> None:
     except Exception as error:
         log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
         on_failure(job["user_id"], job["payload"])
+    if job["kind"] in QUEUES_RATINGS:
+        rating.queue_ratings(job["user_id"])
 
 
 def run_once() -> bool:

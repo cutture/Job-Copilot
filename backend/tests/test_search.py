@@ -443,3 +443,66 @@ def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
 
     assert response.status_code == 202
     assert response.json()["searching"] is True
+
+
+def rating_states(client: TestClient) -> dict[str, str]:
+    return {p["title"]: p["rating_state"] for p in client.get("/api/job-postings").json()}
+
+
+def test_a_search_rates_its_newest_postings_up_to_the_limit_and_the_next_rates_the_rest(
+    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rating, "RATINGS_PER_RUN", 2)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    boards.jobs["northwindlabs"] = [job(n, n, f"Engineer posted {n} days ago") for n in range(5)]
+
+    search(client)
+
+    assert rating_states(client) == {
+        "Engineer posted 0 days ago": "rated",
+        "Engineer posted 1 days ago": "rated",
+        "Engineer posted 2 days ago": "waiting",
+        "Engineer posted 3 days ago": "waiting",
+        "Engineer posted 4 days ago": "waiting",
+    }
+
+    # The next search finds nothing new, and rates the newest of those still waiting.
+    search(client)
+
+    assert list(rating_states(client).values()).count("waiting") == 1
+    assert rating_states(client)["Engineer posted 4 days ago"] == "waiting"
+
+
+def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
+    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rating, "RATINGS_PER_RUN", 0)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    boards.jobs["northwindlabs"] = [job(1, 1, "Engineer from the search")]
+    search(client)
+
+    client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
+    while worker.run_once():
+        pass
+
+    assert rating_states(client) == {
+        "Engineer from the search": "waiting",
+        # The title the fake Filter model reads from any pasted text.
+        "Senior GenAI Engineer, Northwind Labs": "rated",
+    }
+
+
+def test_a_recheck_doesnt_rate_a_rated_pasted_posting_again(
+    client: TestClient, boards: FakeBoards, provider: FakeProvider
+) -> None:
+    prefer(client)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
+    search(client)
+    ratings = len([c for c in provider.received if c["model"] == rating.RATING_MODEL])
+    assert ratings == 1
+
+    prefer(client, work_type="employment")
+    search(client)
+
+    assert len([c for c in provider.received if c["model"] == rating.RATING_MODEL]) == ratings

@@ -175,10 +175,11 @@ def retry_rating(posting_id: UUID, user_id: UserId) -> None:
                WHERE id = %s AND user_id = %s AND status = 'not_rated'""",
             (posting_id, user_id),
         ).rowcount
+        if updated:
+            rating.queue_rating(conn, user_id, posting_id)
     if not updated:
         raise HTTPException(409, "This Job Posting isn't waiting to be rated again.")
     gateway.resume_steps(user_id, jobs.STEPS_OF["rate_match"])
-    rating.queue_ratings(user_id)
 
 
 class RescoreRequest(BaseModel):
