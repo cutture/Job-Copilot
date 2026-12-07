@@ -20,6 +20,7 @@ from job_copilot import (
     funnel,
     gateway,
     github,
+    jobs,
     model_settings,
     profile,
     rating,
@@ -176,7 +177,7 @@ def retry_rating(posting_id: UUID, user_id: UserId) -> None:
         ).rowcount
     if not updated:
         raise HTTPException(409, "This Job Posting isn't waiting to be rated again.")
-    gateway.resume_steps(user_id, gateway.JOB_STEPS["rate_match"])
+    gateway.resume_steps(user_id, jobs.STEPS_OF["rate_match"])
     rating.queue_ratings(user_id)
 
 
@@ -200,7 +201,7 @@ def rescore(request: RescoreRequest, user_id: UserId) -> None:
             "Only rated Matches you haven't applied to can be Rescored. An applied Match keeps "
             "the rating it had when you applied.",
         )
-    gateway.resume_steps(user_id, gateway.JOB_STEPS["rescore_match"])
+    gateway.resume_steps(user_id, jobs.STEPS_OF["rescore_match"])
     rating.queue_rescores(user_id, request.job_posting_ids)
 
 

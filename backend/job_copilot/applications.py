@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import gateway
+from job_copilot import gateway, jobs
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import eval_status
@@ -291,10 +291,7 @@ COST = """(SELECT COALESCE(sum(cost_usd), 0) FROM model_calls
 
 
 def queue_pack(conn: Any, user_id: UUID, pack_id: int) -> None:
-    conn.execute(
-        "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, 'generate_pack', %s)",
-        (user_id, Jsonb({"pack_id": pack_id})),
-    )
+    jobs.queue(conn, user_id, "generate_pack", {"pack_id": pack_id})
 
 
 def _cited_ids(resume: Resume) -> set[int]:
@@ -436,7 +433,7 @@ def retry_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
         )
         queue_pack(conn, user_id, latest["id"])
     # Retry starts paused steps again at once, rather than waiting out the pause.
-    gateway.resume_steps(user_id, gateway.JOB_STEPS["generate_pack"])
+    gateway.resume_steps(user_id, jobs.STEPS_OF["generate_pack"])
     return application_view(user_id, application_id)
 
 

@@ -15,8 +15,9 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 from pypdf import PdfReader
 
-from job_copilot import gateway
+from job_copilot import gateway, jobs
 from job_copilot.db import UserId, connect
+from job_copilot.jobs import JobKind
 from job_copilot.photo import MAX_PHOTO_BYTES, checked_photo, photo_in_resume
 
 MAX_UPLOAD_BYTES = 5_000_000
@@ -497,14 +498,12 @@ def save_preferences(preferences: Preferences, user_id: UserId) -> Profile:
 
 def _queue_reading(conn: Any, user_id: UUID) -> None:
     """Queue one reading of the resume, replacing any reading still waiting."""
-    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = 'extract_evidence'", (user_id,))
+    extract: JobKind = "extract_evidence"
+    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = %s", (user_id, extract))
     version = conn.execute(
         "SELECT resume_version FROM profiles WHERE user_id = %s", (user_id,)
     ).fetchone()["resume_version"]
-    conn.execute(
-        "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, 'extract_evidence', %s)",
-        (user_id, Jsonb({"resume_version": version})),
-    )
+    jobs.queue(conn, user_id, extract, {"resume_version": version})
     conn.execute("UPDATE profiles SET extraction_status = 'queued' WHERE user_id = %s", (user_id,))
 
 

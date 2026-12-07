@@ -8,10 +8,9 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from job_copilot import eval_runs, sources
+from job_copilot import eval_runs, jobs, sources
 from job_copilot.db import UserId, connect
 from job_copilot.profile import ensure_profile
 
@@ -28,10 +27,7 @@ def daily_limit() -> int:
 
 
 def queue_processing(conn: Any, user_id: UUID, posting_id: Any) -> None:
-    conn.execute(
-        "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, 'process_posting', %s)",
-        (user_id, Jsonb({"job_posting_id": str(posting_id)})),
-    )
+    jobs.queue(conn, user_id, "process_posting", {"job_posting_id": str(posting_id)})
 
 
 # --- API ---------------------------------------------------------------------------------
@@ -193,10 +189,7 @@ def search_now(user_id: UserId) -> SearchStatus:
         row: Any = conn.execute(
             "INSERT INTO searches (user_id) VALUES (%s) RETURNING id", (user_id,)
         ).fetchone()
-        conn.execute(
-            "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, 'search', %s)",
-            (user_id, Jsonb({"search_id": row["id"]})),
-        )
+        jobs.queue(conn, user_id, "search", {"search_id": row["id"]})
         status = _search_status(conn, user_id)
     # A search is the day's use of the app, so it starts that day's Eval Run, behind the search.
     # The search is already queued, so a failure here never turns its reply into an error.

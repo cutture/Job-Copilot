@@ -11,13 +11,14 @@ from job_copilot import (
     check_in_email,
     eval_runs,
     filter,
-    gateway,
+    jobs,
     profile,
     rating,
     retention,
     search,
 )
 from job_copilot.db import connect, current_user_id
+from job_copilot.jobs import JobKind
 
 log = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ def finish_interrupted_evals() -> None:
 
 
 # Each kind of job, and what to record if it fails, so one failure never blocks the queue.
-HANDLERS: dict[str, tuple[Handler, Handler]] = {
+HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "process_posting": (_process_posting_job, _posting_failed),
     "extract_evidence": (profile.extract_evidence, profile.mark_extraction_failed),
     "rate_match": (rating.rate_match, rating.mark_not_rated),
@@ -211,7 +212,7 @@ def run_once() -> bool:
                    ORDER BY kind = %s, id FOR UPDATE SKIP LOCKED LIMIT 1
                ) RETURNING user_id, kind, payload""",
             # Eval Cases wait behind everything else, so the person's own work goes first.
-            (json.dumps(gateway.JOB_STEPS), eval_runs.EVAL_CASE_JOB),
+            (json.dumps(jobs.STEPS_OF), eval_runs.EVAL_CASE_JOB),
         ).fetchone()
     if job is None:
         return False

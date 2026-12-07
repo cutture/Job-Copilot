@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from job_copilot import gateway
+from job_copilot import gateway, jobs
 from job_copilot.db import UserId, connect
 
 router = APIRouter()
@@ -60,7 +60,7 @@ def get_paused_steps(user_id: UserId) -> list[PausedStep]:
         PausedStep(
             label=gateway.step_label(step),
             until=until,
-            can_retry=step in gateway.JOB_STEPS["rate_match"] + gateway.JOB_STEPS["generate_pack"],
+            can_retry=step in jobs.STEPS_OF["rate_match"] + jobs.STEPS_OF["generate_pack"],
         )
         for step, until in gateway.paused_steps(user_id)
     ]

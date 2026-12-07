@@ -195,15 +195,6 @@ class Challenger(NamedTuple):
     model: str
 
 
-# The model steps each kind of queued job calls, so a paused step's jobs wait.
-JOB_STEPS = {
-    "process_posting": ["filter"],
-    "extract_evidence": ["evidence"],
-    "rate_match": ["rating"],
-    "generate_pack": ["pack", "verification"],
-    "rescore_match": ["rating"],
-}
-
 # The Challenger a run is trying; calls for its step use it alone.
 _challenger: ContextVar[Challenger | None] = ContextVar("challenger", default=None)
 # Where calls record the model each step used, while an Eval Case runs.

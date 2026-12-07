@@ -14,7 +14,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
-from job_copilot import bands, gateway
+from job_copilot import bands, gateway, jobs
 from job_copilot.db import connect
 from job_copilot.profile import (
     SENIORITY_LEVELS,
@@ -617,12 +617,8 @@ def queue_rescores(user_id: UUID, posting_ids: list[UUID]) -> int:
                 (row["job_posting_id"], user_id),
             ).rowcount
             if marked:
-                conn.execute(
-                    """INSERT INTO jobs (user_id, kind, payload)
-                       VALUES (%s, 'rescore_match',
-                               jsonb_build_object('job_posting_id', %s::text))""",
-                    (user_id, row["job_posting_id"]),
-                )
+                payload = {"job_posting_id": str(row["job_posting_id"])}
+                jobs.queue(conn, user_id, "rescore_match", payload)
     return len(rows)
 
 
@@ -637,14 +633,15 @@ def mark_not_rated(user_id: UUID, payload: dict[str, Any]) -> None:
 def queue_ratings(user_id: UUID) -> None:
     """Queue the newest postings waiting to be rated, up to the limit for one run."""
     with connect() as conn:
-        conn.execute(
-            f"""INSERT INTO jobs (user_id, kind, payload)
-               SELECT user_id, 'rate_match', jsonb_build_object('job_posting_id', id::text)
-               FROM job_postings p
+        waiting = conn.execute(
+            f"""SELECT id FROM job_postings p
                WHERE user_id = %s AND status = 'received'
                  AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.job_posting_id = p.id)
                  AND NOT {RATING_QUEUED}
                ORDER BY created_at DESC
                LIMIT %s""",
             (user_id, RATINGS_PER_RUN),
+        ).fetchall()
+        jobs.queue(
+            conn, user_id, "rate_match", *({"job_posting_id": str(r["id"])} for r in waiting)
         )
