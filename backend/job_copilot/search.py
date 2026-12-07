@@ -252,13 +252,22 @@ def _save_postings(
             (user_id, board.source),
         ).fetchall()
     }
+    # Postings already stored are skipped in one query rather than one insert each.
+    stored = {
+        row["external_id"]
+        for row in conn.execute(
+            """SELECT external_id FROM job_postings
+               WHERE user_id = %s AND source = %s AND external_id = ANY(%s)""",
+            (user_id, board.source, [posting.external_id for posting in postings]),
+        ).fetchall()
+    }
     # Newest first, so a search's two Nearby postings are the newest ones it finds.
     newest_first = sorted(postings, key=lambda p: p.posted_on or today, reverse=True)
     for posting in newest_first:
         posted_on = posting.posted_on or today
         if (today - posted_on).days > window or not posting.apply_url.startswith("https://"):
             continue
-        if posting.external_id in deleted:
+        if posting.external_id in deleted or posting.external_id in stored:
             continue
         row = conn.execute(
             """INSERT INTO job_postings (user_id, source, title, text, watchlist_id, external_id,
