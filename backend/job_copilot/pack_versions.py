@@ -1,5 +1,5 @@
-"""Pack versions and Claim decisions: saving a version, Keep Anyway, carrying kept
-Claims forward to the next version, and going back to the previous one."""
+"""Pack versions and Claim decisions: the latest version, saving a version, Keep Anyway and
+Check again, carrying kept Claims forward, and finding the version before or after one."""
 
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -25,8 +25,6 @@ from job_copilot.pack_writing import (
 )
 
 NOT_READY = "This Application Pack isn't ready yet."
-
-
 NO_PACK = "This Application has no Application Pack."
 
 
@@ -59,30 +57,23 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
     return pack
 
 
+# --- Claims without Evidence -------------------------------------------------------------
+
 UNSAVED_DRAFT = "This Pack was written before Claims could be kept. Write a new Pack to keep it."
-
-
 NOT_KEPT = "This Claim isn't kept."
-
-
 KEEPS_SENT_PACK = "A Submitted Application keeps the Pack you sent."
-
-
 NOT_LISTED = "This Claim is no longer listed. Refresh the page to see the Pack as it is now."
-
-
 PACK_CHANGED = "This Application Pack changed meanwhile. Look again, then try again."
-
-
-NOT_CHECKED = (
-    "Verification couldn't run: our AI models aren't responding right now. Your Application "
-    "Pack is unchanged, so try again later."
-)
 
 
 def all_claims(resume: Resume, letter: CoverLetter) -> list[Claim]:
     """Every Claim in a Pack's documents, the resume's first."""
     return [*resume.all_claims(), *(c for paragraph in letter.paragraphs for c in paragraph)]
+
+
+def placed_ids(resume: Resume, letter: CoverLetter) -> set[str]:
+    """The IDs of the Claims placed in the documents."""
+    return {c.id for c in all_claims(resume, letter) if c.id}
 
 
 class SavedPack(NamedTuple):
@@ -105,7 +96,7 @@ class SavedPack(NamedTuple):
 
     def placed(self) -> set[str]:
         """The draft IDs of the Claims in the documents."""
-        return {c.id for c in all_claims(self.resume, self.letter) if c.id}
+        return placed_ids(self.resume, self.letter)
 
     def present(self) -> dict[str, Claim]:
         """The Claims the documents should hold, by draft ID: verified ones and kept ones."""
@@ -222,7 +213,7 @@ def _save_placed(
     Returns the draft IDs of kept Claims that left with their job heading.
     """
     resume, letter = _placed(pack["draft"], present)
-    gone = unkeep_absent(removed, {c.id for c in all_claims(resume, letter) if c.id})
+    gone = unkeep_absent(removed, placed_ids(resume, letter))
     conn.execute(
         """UPDATE application_packs SET resume = %s, cover_letter = %s, removed_claims = %s,
                reviewed_at = NULL
@@ -298,7 +289,9 @@ def check_ready(pack: Any) -> None:
         raise HTTPException(409, NOT_READY)
 
 
-def decide(conn: Any, user_id: UUID, application_id: UUID, claim_id: str, kept: bool) -> None:
+def record_keep_anyway(
+    conn: Any, user_id: UUID, application_id: UUID, claim_id: str, kept: bool
+) -> None:
     """Record a Keep Anyway decision, or undoing one, and place the documents again."""
     pack = changeable(conn, user_id, application_id)
     saved = SavedPack.of(pack)
@@ -330,7 +323,7 @@ def carry_kept_forward(
     return resume, letter
 
 
-def claim_to_check(
+def claim_to_check_again(
     conn: Any, user_id: UUID, application_id: UUID, claim_id: str
 ) -> tuple[UUID, DraftClaim, bool]:
     """The latest Pack's id, and a Removed Claim as drafted, if it can be checked again."""
@@ -344,7 +337,7 @@ def claim_to_check(
     return pack["id"], drafted, in_letter
 
 
-def settle_check(
+def settle_check_again(
     conn: Any,
     user_id: UUID,
     application_id: UUID,

@@ -24,30 +24,28 @@ from job_copilot.pack_versions import (
     KEEPS_SENT_PACK,
     LATEST_PACK,
     NO_PACK,
-    NOT_CHECKED,
     SavedPack,
-    all_claims,
     carry_kept_forward,
     changeable,
     check_ready,
-    claim_to_check,
-    decide,
+    claim_to_check_again,
     latest_pack,
     listed_claims,
     next_version,
-    settle_check,
+    placed_ids,
+    record_keep_anyway,
+    settle_check_again,
     unkeep_absent,
     version_before,
 )
 from job_copilot.pack_writing import (
     EMPTY_GROUP,
-    EVIDENCE_DELETED,
     WITH_HEADING,
     DraftClaim,
     DraftSection,
-    Failure,
     ListedClaim,
     PackState,
+    Removal,
     RemovedClaim,
     listed,
     pack_evidence,
@@ -76,14 +74,10 @@ from job_copilot.profile import strip_controls
 from job_copilot.rating import RequirementView
 
 log = logging.getLogger(__name__)
-
-
 router = APIRouter()
 
 
 STILL_WORKS = "Your Job Posting is saved, and everything else still works."
-
-
 WAYS_FORWARD = (
     "You can retry, check your model settings, or apply with your own resume and mark it as "
     "Submitted."
@@ -104,11 +98,7 @@ WARNINGS = {
     ),
     "unusable_answer": _failure_message("their answer couldn't be used"),
 }
-
-
 UNKNOWN_FAILURE = _failure_message("something went wrong")
-
-
 NOT_REVIEWED = "Tick “I've reviewed this Application Pack” first."
 
 
@@ -191,6 +181,9 @@ class OutcomeReport(BaseModel):
 
 class NewApplication(BaseModel):
     job_posting_id: UUID
+
+
+Failure = Literal["model_unavailable", "unusable_answer"]
 
 
 def _wait(user_id: UUID, pack_id: int, failure: Failure | None) -> None:
@@ -287,15 +280,14 @@ def pack_failed(user_id: UUID, payload: dict[str, Any]) -> None:
 
 # A Pack never submitted is deleted this long after its Application was last opened.
 UNOPENED_PACK_DAYS = 90
-
-
 # When Application `a`'s never-submitted Pack is deleted.
 UNOPENED_PACK_DELETES_ON = f"(a.opened_at + interval '{UNOPENED_PACK_DAYS} days')::date"
-
-
 # What Application `a` has cost so far.
 COST = """(SELECT COALESCE(sum(cost_usd), 0) FROM model_calls
            WHERE application_id = a.id AND user_id = a.user_id)"""
+
+
+# --- API ---------------------------------------------------------------------------------
 
 
 def queue_pack(conn: Any, user_id: UUID, pack_id: int) -> None:
@@ -475,15 +467,21 @@ def list_applications(user_id: UserId) -> list[ApplicationRow]:
 def keep_anyway(application_id: UUID, claim_id: str, user_id: UserId) -> ApplicationView:
     """Keep a Removed Claim after the warning, which the person confirmed in the app."""
     with connect() as conn:
-        decide(conn, user_id, application_id, claim_id, kept=True)
+        record_keep_anyway(conn, user_id, application_id, claim_id, kept=True)
     return application_view(user_id, application_id)
 
 
 @router.delete("/api/applications/{application_id}/removed/{claim_id}/keep")
 def stop_keeping(application_id: UUID, claim_id: str, user_id: UserId) -> ApplicationView:
     with connect() as conn:
-        decide(conn, user_id, application_id, claim_id, kept=False)
+        record_keep_anyway(conn, user_id, application_id, claim_id, kept=False)
     return application_view(user_id, application_id)
+
+
+NOT_CHECKED = (
+    "Verification couldn't run: our AI models aren't responding right now. Your Application "
+    "Pack is unchanged, so try again later."
+)
 
 
 @router.post("/api/applications/{application_id}/removed/{claim_id}/check")
@@ -494,7 +492,7 @@ def check_again(application_id: UUID, claim_id: str, user_id: UserId) -> Applica
     brought up to date. The model call is made with nothing locked.
     """
     with connect() as conn:
-        pack_id, drafted, in_letter = claim_to_check(conn, user_id, application_id, claim_id)
+        pack_id, drafted, in_letter = claim_to_check_again(conn, user_id, application_id, claim_id)
     candidate = DraftClaim(id=claim_id, text=drafted["text"], evidence=[])
     evidence = pack_evidence(user_id)
     alone = DraftSection(kind="custom", heading="Claim", claims=[candidate], groups=[], roles=[])
@@ -514,13 +512,11 @@ def check_again(application_id: UUID, claim_id: str, user_id: UserId) -> Applica
         raise HTTPException(503, NOT_CHECKED) from error
     claim = Claim(text=drafted["text"], evidence=[], id=claim_id)
     with connect() as conn:
-        settle_check(conn, user_id, application_id, pack_id, claim, result, evidence)
+        settle_check_again(conn, user_id, application_id, pack_id, claim, result, evidence)
     return application_view(user_id, application_id)
 
 
 MAX_CHANGE_REQUEST_LENGTH = 500
-
-
 # Each version is written with every request so far, so the list stays short.
 MAX_CHANGE_REQUESTS = 5
 
@@ -666,6 +662,12 @@ def report_outcome(application_id: UUID, report: OutcomeReport, user_id: UserId)
     return application_view(user_id, application_id)
 
 
+# --- Deleting Packs and Evidence ---------------------------------------------------------
+
+
+EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
+
+
 def drop_queued_work(conn: Any, user_id: UUID, key: str, ids: list[Any]) -> None:
     """Queued work for records that are going, so a worker never writes them back."""
     conn.execute(
@@ -808,7 +810,7 @@ def forget_evidence(conn: Any, user_id: UUID, evidence_id: int, text: str) -> No
             continue
         listing = [RemovedClaim(**r) for r in pack["removed_claims"]]
         # A kept line that left with its job heading isn't kept any more.
-        unkeep_absent(listing, {c.id for c in all_claims(resume, letter) if c.id})
+        unkeep_absent(listing, placed_ids(resume, letter))
         conn.execute(
             # Changed documents need reviewing again; a Submitted Pack's review stays.
             """UPDATE application_packs SET resume = %s, cover_letter = %s,
