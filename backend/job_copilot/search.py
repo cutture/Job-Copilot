@@ -26,8 +26,9 @@ def daily_limit() -> int:
     return int(os.environ.get("SEARCHES_PER_DAY", "5"))
 
 
-def queue_processing(conn: Any, user_id: UUID, posting_id: Any) -> None:
-    jobs.queue(conn, user_id, "process_posting", {"job_posting_id": str(posting_id)})
+def queue_processing(conn: Any, user_id: UUID, *posting_ids: Any) -> None:
+    """Queue processing for each posting, in order, in one batch."""
+    jobs.queue(conn, user_id, "process_posting", *({"job_posting_id": str(p)} for p in posting_ids))
 
 
 # --- API ---------------------------------------------------------------------------------
@@ -228,8 +229,8 @@ def _filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) ->
         (user_id, statuses, window),
     ).fetchall()
     # Newest first, so a search's Nearby places go to its newest postings again.
-    for row in sorted(rows, key=lambda r: r["posted"], reverse=True):
-        queue_processing(conn, user_id, row["id"])
+    newest_first = sorted(rows, key=lambda r: r["posted"], reverse=True)
+    queue_processing(conn, user_id, *(row["id"] for row in newest_first))
 
 
 def _save_postings(
@@ -306,12 +307,7 @@ def _save_postings(
                     inserted.append(row["id"])
                 if not cursor.nextset():
                     break
-        jobs.queue(
-            conn,
-            user_id,
-            "process_posting",
-            *({"job_posting_id": str(posting_id)} for posting_id in inserted),
-        )
+        queue_processing(conn, user_id, *inserted)
     if adapter.expires_when_missing:
         listed = [posting.external_id for posting in postings]
         conn.execute(
