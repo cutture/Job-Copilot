@@ -117,8 +117,12 @@ A person's pursuit of one Job Posting, starting when they click Apply.
 _Avoid_: Submission, job application record
 
 **Application Pack**:
-The tailored resume and cover letter prepared for one Application. Each regeneration makes a new version.
+The tailored resume and cover letter prepared for one Application. Each Change Request makes a new Pack version.
 _Avoid_: Documents, package, bundle
+
+**Pack version**:
+One writing of an Application Pack, the first or one after a Change Request. Only the newest is shown, reviewed and downloaded; going back deletes it, and the one before needs reviewing again.
+_Avoid_: Revision, iteration, draft
 
 **Form answer**:
 An answer prepared for one question on an Application's form, with a copy button. Only free-text questions are written, from Evidence, and every sentence is verified like a Claim; contact fields come from the Profile, demographic questions are always left blank, and legal or personal ones are left for the person. Form answers belong to the Application, not to a Pack version.
@@ -207,7 +211,7 @@ A Claim taken out of an Application Pack and listed for the person with a reason
 _Avoid_: Rejected claim, deleted claim
 
 **Keep Anyway**:
-A person's explicit, recorded decision to keep a Removed Claim after a warning. It never counts as support from Evidence.
+A person's explicit, recorded decision to keep a Removed Claim after a warning. It never counts as support from Evidence. It carries to the next Pack version only while the Claim's wording is unchanged; a reworded Claim needs deciding again.
 _Avoid_: Override, force, approve
 
 **Check again**:
