@@ -12,7 +12,7 @@ dependencies = [
     "langgraph>=1.2.19",
     "litellm>=1.106.6",
     "pillow>=13.0.0",
-    "psycopg[binary]>=3.2",
+    "psycopg[binary,pool]>=3.2",
     "pypdf>=6.21.4",
     "python-docx>=1.2.0",
     "python-multipart>=0.0.33",
@@ -29,7 +29,12 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["search_day_evals: queued Eval Cases run, as they do outside tests"]
+markers = [
+    "search_day_evals: queued Eval Cases run, as they do outside tests",
+    "perf: performance checks at a seeded volume; run with pytest -m perf -s",
+]
+# Performance checks run on their own, so a slow machine can't fail the normal suite.
+addopts = "-m 'not perf'"
 
 [tool.ruff]
 line-length = 100
