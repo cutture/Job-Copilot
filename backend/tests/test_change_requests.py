@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import apply, rated_match, run_worker, write
-from tests.test_keep_anyway import CONFIRMED, LED, removed
+from tests.test_keep_anyway import LED, keep
 from tests.test_review_and_record import ready_pack, review
 
 SHORTER = "Lead with my retrieval work and shorten the cover letter."
@@ -109,7 +109,7 @@ def test_a_kept_claim_carries_over_only_if_the_new_version_still_has_it(
     client: TestClient, provider: FakeProvider
 ) -> None:
     application_id = ready_pack(client, provider)
-    client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
+    keep(client, application_id, LED)
 
     ask(client, application_id, SHORTER)
     run_worker()
@@ -185,7 +185,7 @@ def test_a_version_deleted_while_being_written_saves_and_records_nothing(
     from job_copilot import applications
 
     application_id = ready_pack(client, provider)
-    client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
+    keep(client, application_id, LED)
     ask(client, application_id, SHORTER)
     written = applications.write_pack
 

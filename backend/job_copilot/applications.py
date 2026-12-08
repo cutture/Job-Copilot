@@ -480,11 +480,10 @@ def keep_anyway(
     application_id: UUID,
     claim_id: str,
     user_id: UserId,
-    body: Annotated[dict[str, Any] | None, Body()] = None,
+    body: Annotated[Any, Body()] = None,
 ) -> ApplicationView:
-    """Keep a Removed Claim, only when the request says the person confirmed the warning: the
-    screen's second step isn't the only guard, so a request that skips it keeps nothing."""
-    if (body or {}).get("confirmed") is not True:
+    """Keep a Removed Claim. The screen's confirmation isn't the only guard."""
+    if not isinstance(body, dict) or body.get("confirmed") is not True:
         raise HTTPException(409, NOT_CONFIRMED)
     with connect() as conn:
         record_keep_anyway(conn, user_id, application_id, claim_id, kept=True)
