@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, worker
+from job_copilot import eval_runs, evals, pack_writing, worker
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.filter import FILTER_MODEL
@@ -349,3 +349,45 @@ def test_a_search_day_run_waits_while_an_earlier_one_is_still_under_way(
     eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
 
     assert counts()[0] == 1
+
+
+def unchecked_change(client: TestClient) -> bool:
+    found: bool = client.get("/api/evals/status").json()["unchecked_change"]
+    return found
+
+
+def test_a_prompt_change_queues_a_run_at_start_and_warns_until_a_run_passes(
+    client: TestClient, provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filter_run(provider, tmp_path, passes=True)
+    assert unchecked_change(client) is False
+
+    # The change itself: a Verification prompt edited since the last run.
+    monkeypatch.setattr(pack_writing, "VERIFY_PROMPT", pack_writing.VERIFY_PROMPT + " Be strict.")
+    assert unchecked_change(client) is True
+    before = counts()
+    worker.queue_eval_run_after_a_change()
+    assert counts().runs == before.runs + 1 and counts().case_jobs > before.case_jobs
+    # Starting again queues no second run for the same change.
+    worker.queue_eval_run_after_a_change()
+    assert counts().runs == before.runs + 1
+
+    filter_run(provider, tmp_path, passes=True)
+    assert unchecked_change(client) is False
+
+
+def test_a_failed_run_on_the_change_keeps_the_warning(
+    client: TestClient, provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filter_run(provider, tmp_path, passes=True)
+    monkeypatch.setattr(pack_writing, "VERIFY_PROMPT", pack_writing.VERIFY_PROMPT + " Be strict.")
+
+    filter_run(provider, tmp_path, passes=False)
+
+    assert unchecked_change(client) is True
+
+
+def test_an_app_that_never_ran_evals_starts_none_at_start(provider: FakeProvider) -> None:
+    worker.queue_eval_run_after_a_change()
+
+    assert counts() == Counts(runs=0, case_jobs=0)

@@ -45,20 +45,32 @@ const STATUS = { passed: "Passed", failed: "Failed", did_not_run: "Did not run" 
 const cell: CSSProperties = { borderBottom: "1px solid #ddd", padding: "4px 8px", textAlign: "left", verticalAlign: "top" };
 
 
-// A red banner while evals are failing; it blocks nothing.
+// A red banner while evals are failing, and a note while changed prompts are unchecked; they block nothing.
 export function EvalBanner() {
-  const [failing, setFailing] = useState(false);
+  const [status, setStatus] = useState({ failing: false, unchecked_change: false });
   useEffect(() => {
     // Quiet when it can't be checked: the banner blocks nothing.
-    load<{ failing: boolean }>("/api/evals/status", "We couldn't check the evals.").then((result) => {
-      if (result.ok) setFailing(result.data.failing === true);
-    });
+    load<{ failing: boolean; unchecked_change?: boolean }>("/api/evals/status", "We couldn't check the evals.").then(
+      (result) => {
+        if (result.ok)
+          setStatus({ failing: result.data.failing === true, unchecked_change: result.data.unchecked_change === true });
+      },
+    );
   }, []);
-  if (!failing) return null;
   return (
-    <p role="alert" style={{ background: "#fdecea", color: "#8a1c12", border: "1px solid #f0b8b2", padding: "8px 12px" }}>
-      Evals are failing. New Application Packs need extra care until a run passes. See Eval Runs for what failed.
-    </p>
+    <>
+      {status.failing && (
+        <p role="alert" style={{ background: "#fdecea", color: "#8a1c12", border: "1px solid #f0b8b2", padding: "8px 12px" }}>
+          Evals are failing. New Application Packs need extra care until a run passes. See Eval Runs for what failed.
+        </p>
+      )}
+      {status.unchecked_change && (
+        <p role="status" style={{ background: "#fff8e1", color: "#6d4c00", border: "1px solid #f0d78c", padding: "8px 12px" }}>
+          Prompts or Verification rules changed. An Eval Run is checking them; until it passes, check your Application
+          Packs closely.
+        </p>
+      )}
+    </>
   );
 }
 

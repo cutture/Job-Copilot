@@ -200,4 +200,13 @@ describe("EvalBanner", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("warns that changed prompts or Verification are unchecked until a run passes", async () => {
+    serve({ "/api/evals/status": { failing: false, failing_since: null, unchecked_change: true } });
+    render(<EvalBanner />);
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Prompts or Verification rules changed. An Eval Run is checking them; until it passes, check your Application Packs closely.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

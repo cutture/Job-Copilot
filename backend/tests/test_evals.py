@@ -155,9 +155,10 @@ def test_traps_match_whole_words_and_wrong_bands_show_the_ratings_reasons() -> N
         evals.FIX_PACK,
     )
     medium = evals.Outcome(band="Medium", band_reasons=["Held back by one must-have: Python"])
+    # Any Band other than its label is a Hard Failure, not only High rated as Low.
     assert evals.judge({"band": "High"}, medium) == (
         ["Band was Medium, labelled High (Held back by one must-have: Python)"],
-        False,
+        True,
         evals.FIX_BAND,
     )
     assert evals.judge({"band": "High"}, evals.Outcome(band="Low"))[1] is True

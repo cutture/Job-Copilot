@@ -73,10 +73,18 @@ def start_run(conn: Any, owner: UUID, challenger: Challenger | None = None) -> A
     """A new Eval Run's row, with its id and started_at."""
     step, model = challenger or (None, None)
     return conn.execute(
-        """INSERT INTO eval_runs (user_id, deepeval_version, challenger_step, challenger_model)
-           VALUES (%s, %s, %s, %s) RETURNING id, started_at""",
-        (owner, version("deepeval"), step, model),
+        """INSERT INTO eval_runs
+             (user_id, deepeval_version, challenger_step, challenger_model, fingerprint)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id, started_at""",
+        (owner, version("deepeval"), step, model, _fingerprint()),
     ).fetchone()
+
+
+def _fingerprint() -> str:
+    # Imported here: the fingerprint reads the steps' modules, which import this one.
+    from job_copilot import fingerprint
+
+    return fingerprint.current()
 
 
 def challenger_of(owner: UUID, run_id: int) -> Challenger | None:
@@ -188,6 +196,22 @@ def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FI
         _start_run(conn, owner, cases_file)
 
 
+def queue_run_after_a_change(owner: UUID, cases_file: Path = CASES_FILE) -> None:
+    """Start a run when the prompts or Verification changed since the person's last run.
+
+    Only for someone who has run evals before, and only once per change: a run that failed
+    on it isn't repeated at every start, so the banner stays until one passes."""
+    with connect() as conn:
+        conn.execute(RUN_LOCK)
+        own_runs: Any = conn.execute(
+            """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked, count(*) AS runs
+               FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",
+            (_fingerprint(), owner),
+        ).fetchone()
+        if own_runs["runs"] and not own_runs["checked"]:
+            _start_run(conn, owner, cases_file)
+
+
 def queue_run_now(owner: UUID, cases_file: Path = CASES_FILE) -> None:
     """Start an Eval Run on the person's models now, as when a step's model changes."""
     with connect() as conn:
@@ -271,7 +295,7 @@ def finish_runs(owner: UUID, run_id: int) -> None:
 
 # Each finished run's verdict: failing, passing, or neither when nothing checked was judged.
 RUN_VERDICTS = """
-    SELECT r.id, r.finished_at,
+    SELECT r.id, r.finished_at, r.fingerprint,
            bool_or(e.labels_checked AND e.status = 'failed') AS failing,
            bool_or(e.labels_checked AND e.status = 'passed') AS judged
     FROM eval_runs r
@@ -279,7 +303,7 @@ RUN_VERDICTS = """
     WHERE r.user_id = %(user_id)s AND r.finished_at IS NOT NULL
       -- A Challenger's results never turn on the banner or Extra care.
       AND r.challenger_model IS NULL
-    GROUP BY r.id, r.finished_at
+    GROUP BY r.id, r.finished_at, r.fingerprint
 """
 
 
@@ -324,6 +348,8 @@ class EvalStatus(BaseModel):
     failing: bool
     # When the current failing streak began; Packs made since then need extra care.
     failing_since: datetime | None
+    # The prompts or Verification changed and no run has passed on them yet.
+    unchecked_change: bool = False
 
 
 SUMMARY = """
@@ -469,12 +495,22 @@ def eval_status(conn: Any, user_id: UUID) -> EvalStatus:
         {"user_id": user_id},
     ).fetchall()
     since = None
+    current = _fingerprint()
+    passed_now = any(r["fingerprint"] == current and not r["failing"] for r in runs)
+    has_run = conn.execute(
+        "SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL LIMIT 1",
+        (user_id,),
+    ).fetchone()
     for run in runs:
         if run["failing"]:
             since = since or run["finished_at"]
         else:
             since = None
-    return EvalStatus(failing=since is not None, failing_since=since)
+    return EvalStatus(
+        failing=since is not None,
+        failing_since=since,
+        unchecked_change=has_run is not None and not passed_now,
+    )
 
 
 @router.get("/api/evals/status")

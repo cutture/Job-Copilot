@@ -10,7 +10,8 @@ once by hand:
 
 Cases run as an invented person whose $3 monthly cap stops evals before anything else. A
 DeepEval metric judges each outcome against the case's labels; DeepEval sends nothing anywhere.
-A wrong code-calculated Band is caught by the Band rule tests, which run with every change.
+Any Band other than its label is a Hard Failure. A wrong code-calculated Band is also caught by
+the Band rule tests, which run with every change.
 """
 
 import json
@@ -236,7 +237,7 @@ def judge(expect: dict[str, Any], outcome: Outcome) -> Verdict:
             f"({'; '.join(outcome.band_reasons)})"
         )
         fixes.append(FIX_BAND)
-        hard |= {outcome.band, expect["band"]} == {"High", "Low"}
+        hard = True
     if expect.get("hard_blocker") and not outcome.missing_hard_blockers:
         failures.append("Missed the Hard Blocker")
         fixes.append(FIX_HARD_BLOCKER)

@@ -173,6 +173,11 @@ def finish_interrupted_evals() -> None:
     eval_runs.finish_interrupted_runs(current_user_id())
 
 
+def queue_eval_run_after_a_change() -> None:
+    """Check a new version of the prompts or Verification once, as the app starts with it."""
+    eval_runs.queue_run_after_a_change(current_user_id())
+
+
 # Each kind of job, and what to record if it fails, so one failure never blocks the queue.
 HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "process_posting": (_process_posting_job, _posting_failed),
@@ -243,8 +248,10 @@ def run_once() -> bool:
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     finish_interrupted_evals()
+    queue_eval_run_after_a_change()
     while True:
-        # Nothing that spends on models starts here: Eval Runs start with a search or on request.
+        # Nothing else that spends on models starts here: Eval Runs start with a search, on
+        # request, or once above when the prompts or Verification changed.
         daily_clean_up(datetime.now(UTC))
         if not run_once():
             time.sleep(IDLE_SECONDS)
