@@ -147,7 +147,7 @@ def test_several_matches_rescore_together(client: TestClient, provider: FakeProv
 
 
 def test_a_rescore_shows_as_running_until_its_saved_not_just_while_queued(
-    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, provider: FakeProvider
 ) -> None:
     posting, _ = rated(client, provider)
     seen: list[bool] = []

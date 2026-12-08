@@ -196,8 +196,10 @@ def test_a_failed_reordering_leaves_the_cases_own_result_alone(
     }
 
     def down_after_the_first_rating() -> None:
-        # The case's own rating is answered; the reordered one finds every model down.
-        if len(provider.received) > 1:
+        # The case's own rating is answered, even if asked again; the reordered one finds every
+        # model down.
+        first, latest = provider.received[0], provider.received[-1]
+        if latest["messages"] != first["messages"]:
             provider.error = TimeoutError("timed out")
 
     provider.during = down_after_the_first_rating

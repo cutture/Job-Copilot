@@ -168,8 +168,7 @@ def test_nul_characters_in_pasted_text_are_removed(client: TestClient) -> None:
 def test_an_unexpected_error_after_a_model_call_is_not_retried(
     client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # No honest posting makes cleaning its title fail, so a broken step is swapped in to reach
-    # the guard that keeps an unexpected error from paying for the model call twice.
+    # No honest posting breaks title cleaning: a broken step reaches the no-pay-twice guard.
     def broken(_: str) -> str:
         raise RuntimeError("unexpected")
 
