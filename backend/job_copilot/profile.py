@@ -240,34 +240,54 @@ def _reading_from(answer: str) -> tuple[list[str], Headings]:
         raise ValueError("The model's answer wasn't a list of strings")
     texts = (strip_controls(item)[:MAX_ITEM_LENGTH] for item in items)
     sections = _sections_from(parsed.get("sections") if isinstance(parsed, dict) else None)
-    return [text for text in texts if text][:MAX_ITEMS], sections
+    # An item with a mask in it would put "[your name]" and the like on the Profile.
+    kept = [text for text in texts if text and not any(mask in text for mask in MASKS)]
+    return kept[:MAX_ITEMS], sections
 
 
-def without_signature(text: str, name: str | None, contact: str | None) -> str:
+NAME_MASK, CONTACT_MASK = "[your name]", "[your contact line]"
+MASKS = (NAME_MASK, CONTACT_MASK, gateway.REMOVED)
+
+
+def without_signature(
+    text: str, name: str | None, contact: str | None, *, whole_document: bool = False
+) -> str:
     """Text with the person's name and contact line masked: neither goes to any model, so a
-    Change Request, form question or resume that holds them can't send them."""
-    parts = [(p, "[your contact line]") for p in re.split(r"\s*[|,;·•]\s*", contact or "")]
-    parts += [(contact or "", "[your contact line]")]
-    parts += [(word, "[your name]") for word in (name or "").split()]
-    parts += [(name or "", "[your name]")]
+    Change Request, form question or resume that holds them can't send them.
+
+    In a whole document a lone name word or contact part is masked only when it has 3 or more
+    letters and the same case, so "OR" in "Portland, OR" or "will" for a Will stays."""
+    parts = [(p, CONTACT_MASK) for p in re.split(r"\s*[|,;·•]\s*", contact or "")]
+    parts += [(word, NAME_MASK) for word in (name or "").split()]
+    wholes = [(contact or "", CONTACT_MASK), (name or "", NAME_MASK)]
+    shortest, part_flags = (3, 0) if whole_document else (2, re.I)
+    masks = [(v.strip(), m, part_flags, shortest) for v, m in parts]
+    masks += [(v.strip(), m, re.I, 2) for v, m in wholes]
     # Longest first, so a whole contact line is masked before its parts.
-    for value, mask in sorted(parts, key=lambda pair: -len(pair[0])):
-        if len(value.strip()) >= 2:
-            text = re.sub(rf"(?<!\w){re.escape(value.strip())}(?!\w)", mask, text, flags=re.I)
+    for value, mask, flags, least in sorted(masks, key=lambda m: -len(m[0])):
+        if len(value) >= least:
+            text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", mask, text, flags=flags)
     return text
 
 
-# A resume's first line is almost always the name, which no pattern can tell from other words.
-NAME_LINE = re.compile(r"[^\W\d_]+(?:[ '.-][^\W\d_]+){1,3}")
+# ponytail: a resume's first line is almost always the name, which no pattern can tell from
+# other words, so a first line shaped like one is masked. A one-word name isn't caught, and a
+# heading such as "Curriculum Vitae" on the first line is masked too; the saved name covers both.
+NAME_WORD = r"[^\W\d_]+(?:['’-][^\W\d_]+)*\.?"
+NAME_LINE = re.compile(rf"{NAME_WORD}(?:\s+{NAME_WORD}){{1,3}}(?:,\s*[A-Za-z][A-Za-z.]{{1,7}})?")
+# A GitHub profile, not a repository: a repository is Evidence of work. Postings keep theirs,
+# as an employer's GitHub link says nothing about the person.
+GITHUB_PROFILE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[\w-]+/?(?![\w/-])", re.I)
 
 
-def for_reading(text: str, name: str | None, contact: str | None) -> str:
+def resume_for_model(text: str, name: str | None, contact: str | None) -> str:
     """A resume as a model may see it: no name, contact line or contact details."""
     lines = text.splitlines()
     first = next((n for n, line in enumerate(lines) if line.strip()), None)
     if first is not None and NAME_LINE.fullmatch(lines[first].strip()):
-        lines[first] = "[your name]"
-    return gateway.strip_contacts(without_signature("\n".join(lines), name, contact))
+        lines[first] = NAME_MASK
+    masked = without_signature("\n".join(lines), name, contact, whole_document=True)
+    return gateway.strip_contacts(GITHUB_PROFILE.sub(gateway.REMOVED, masked))
 
 
 def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
@@ -286,7 +306,9 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
             {"role": "system", "content": EXTRACTION_PROMPT},
             {
                 "role": "user",
-                "content": for_reading(profile["resume_text"], profile["name"], profile["contact"]),
+                "content": resume_for_model(
+                    profile["resume_text"], profile["name"], profile["contact"]
+                ),
             },
         ],
         max_output_tokens=EXTRACTION_MAX_OUTPUT_TOKENS,

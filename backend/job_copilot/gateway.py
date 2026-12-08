@@ -309,13 +309,14 @@ CURRENCY_CODES = "USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SGD|NZD|SEK|NOK|DKK|IDR|VN
 CONTACT_DETAILS = re.compile(
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
     r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
-    # A GitHub profile, not a repository: a repository is Evidence of work.
-    r"|(?:https?://)?(?:www\.)?github\.com/[\w-]+(?![\w/-])"
     r"|\+\d[\d\s().-]{6,}\d"
     r"|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{4}"
     r"|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b"
+    # A number dialled within its country, such as 07700 900123 or 020 7946 0958.
+    r"|\b0\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b"
     # Ten or more digits in a row, unless a currency sign or code says it's pay.
-    rf"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{{10,15}}\b(?!\s?(?:{CURRENCY_CODES})\b)"
+    rf"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{{10,15}}\b(?!\s?(?:{CURRENCY_CODES})\b)",
+    re.IGNORECASE,
 )
 
 
@@ -325,8 +326,11 @@ def eligible(model: str, data_class: DataClass) -> bool:
     return rule is not None and data_class in rule.data_classes
 
 
+REMOVED = "[removed]"
+
+
 def strip_contacts(text: str) -> str:
-    return CONTACT_DETAILS.sub("[removed]", text)
+    return CONTACT_DETAILS.sub(REMOVED, text)
 
 
 OPENROUTER_MAX_OUTPUT_TOKENS = 4000

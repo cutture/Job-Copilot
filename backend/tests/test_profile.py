@@ -452,15 +452,18 @@ def sent_to_the_model(provider: FakeProvider) -> str:
     return json.dumps(provider.received[-1]["messages"])
 
 
+@pytest.mark.parametrize(
+    "name_line", ["Sam Rivera", "Sam O'Neil-Rivera", "J. Rivera", "Sam Rivera, PhD"]
+)
 def test_reading_a_first_resume_never_sends_its_name_or_contact_details(
-    client: TestClient, provider: FakeProvider
+    name_line: str, client: TestClient, provider: FakeProvider
 ) -> None:
     lines = [
-        "Sam Rivera",
-        "sam.rivera@example.com | +1 555 010 0199 | linkedin.com/in/sam-rivera"
-        " | github.com/samrivera",
+        name_line,
+        "sam.rivera@example.com | 07700 900123 | LinkedIn.com/in/sam-rivera"
+        " | GitHub.com/SamRivera/",
         "Python Developer, Example Co, 2021 to present",
-        "Built RAG apps, code at github.com/samrivera/rag-demo",
+        "Built RAG apps, code at github.com/SamRivera/rag-demo",
     ]
     provider.text = json.dumps(EXTRACTED)
 
@@ -468,22 +471,25 @@ def test_reading_a_first_resume_never_sends_its_name_or_contact_details(
     worker.run_once()
 
     sent = sent_to_the_model(provider)
-    for detail in ("Sam Rivera", "sam.rivera@example.com", "555 010 0199", "sam-rivera"):
+    for detail in ("Rivera,", "sam.rivera@example.com", "07700 900123", "sam-rivera"):
         assert detail not in sent
+    assert name_line not in sent
     # A repository is Evidence of work, so only the profile link goes.
-    assert sent.count("github.com/samrivera") == 1
-    assert "github.com/samrivera/rag-demo" in sent
+    assert sent.count("SamRivera") == 1
+    assert "github.com/SamRivera/rag-demo" in sent
     assert [e["text"] for e in evidence(client)] == EXTRACTED
 
 
-def test_reading_a_resume_masks_the_saved_name_and_contact_line_wherever_they_are(
+def test_reading_a_resume_masks_the_saved_name_and_contact_line_but_not_common_words(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    set_profile(client, name="Sam Rivera", contact="Portland, Oregon")
+    set_profile(client, name="Will Rivera", contact="Portland, OR")
     lines = [
         "Curriculum Vitae",
         "Python Developer, Example Co, 2021 to present",
-        "References from Sam Rivera's managers, Portland, Oregon, on request",
+        "I will mentor juniors or seniors",
+        "References from Will Rivera's managers in Portland, on request",
+        "WILL RIVERA, PORTLAND, OR",
     ]
     provider.text = json.dumps(EXTRACTED)
 
@@ -491,5 +497,17 @@ def test_reading_a_resume_masks_the_saved_name_and_contact_line_wherever_they_ar
     worker.run_once()
 
     sent = sent_to_the_model(provider)
-    assert "Sam" not in sent and "Rivera" not in sent and "Portland" not in sent
+    assert "Rivera" not in sent and "Portland" not in sent and "RIVERA" not in sent
     assert "Python Developer, Example Co" in sent
+    assert "I will mentor juniors or seniors" in sent
+
+
+def test_an_item_read_with_a_mask_in_it_is_not_added_as_evidence(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    provider.text = json.dumps([*EXTRACTED, "Mentored by [your name]", "Reach me at [removed]"])
+
+    upload(client, "resume.docx", make_docx(["Python Developer, Example Co, 2021 to present"]))
+    worker.run_once()
+
+    assert [e["text"] for e in evidence(client)] == EXTRACTED

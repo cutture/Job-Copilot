@@ -20,7 +20,9 @@ POSTING = (
     "Applied AI Engineer at Example Labs. Remote. Pay 120000 - 150000 USD a year, "
     "or 120 000 - 150 000 EUR, ₹1500000000 or 2500000000 INR. "
     "Questions to sam.recruiter@example.com, +1 (555) 010-0100, "
-    "555-010-0199, +44 20 7946 0958, 9876543210 or 9123456780 NOW, or https://www.linkedin.com/in/sam-example."
+    "555-010-0199, +44 20 7946 0958, 9876543210 or 9123456780 NOW, 07700 900123, "
+    "LinkedIn.com/in/Sam-Case or https://www.linkedin.com/in/sam-example. "
+    "Our code: github.com/example-labs."
 )
 CONTACTS = [
     "sam.recruiter@example.com",
@@ -30,6 +32,8 @@ CONTACTS = [
     "9876543210",
     "9123456780",
     "linkedin.com/in/sam-example",
+    "07700 900123",
+    "Sam-Case",
 ]
 
 
@@ -88,7 +92,7 @@ def test_models_that_may_train_get_posting_text_without_contact_details(
     assert [c for c in CONTACTS if c in sent] == []
     # What the Filter needs stays: the role, where it's worked and the pay.
     pay = ("120000 - 150000", "120 000 - 150 000", "₹1500000000", "2500000000 INR")
-    for kept in ("Applied AI Engineer", "Remote", *pay):
+    for kept in ("Applied AI Engineer", "Remote", "github.com/example-labs", *pay):
         assert kept in sent
 
 
