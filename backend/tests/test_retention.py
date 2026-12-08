@@ -48,11 +48,21 @@ def filtered(client: TestClient, provider: FakeProvider) -> dict[str, Any]:
     return filter_posting(client, provider, facts(work_arrangement="on_site", locations=["Berlin"]))
 
 
+def found_by_a_source(*posting_ids: str) -> None:
+    """Make pasted postings look as if a Source listed them: what decides how long they stay."""
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        for posting_id in posting_ids:
+            conn.execute(
+                "UPDATE job_postings SET external_id = %s WHERE id = %s", (posting_id, posting_id)
+            )
+
+
 def test_filtered_postings_go_after_30_days_with_a_notice_before(
     client: TestClient, provider: FakeProvider
 ) -> None:
     old, recent = filtered(client, provider), filtered(client, provider)
     assert old["status"] == "filtered"
+    found_by_a_source(old["id"], recent["id"])
     age("job_postings", "created_at", 31, "id = %s", (old["id"],))
 
     retention.clean_up()
@@ -60,6 +70,18 @@ def test_filtered_postings_go_after_30_days_with_a_notice_before(
     assert posting_ids(client) == {recent["id"]}
     [shown] = client.get("/api/job-postings").json()
     assert shown["deletes_on"] == str(today() + timedelta(days=30))
+
+
+def test_a_pasted_posting_filter_set_aside_stays_until_deleted(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    pasted = filtered(client, provider)
+    age("job_postings", "created_at", 400, "id = %s", (pasted["id"],))
+
+    retention.clean_up()
+
+    [shown] = client.get("/api/job-postings").json()
+    assert (shown["id"], shown["deletes_on"]) == (pasted["id"], None)
 
 
 def test_a_posting_with_no_application_goes_90_days_after_it_expires(
@@ -270,12 +292,14 @@ def test_the_worker_cleans_up_once_a_day(
     monkeypatch.setattr(worker, "_cleaned_on", None)
     today = datetime.now(UTC)
     first = filtered(client, provider)
+    found_by_a_source(first["id"])
     age("job_postings", "created_at", 31, "id = %s", (first["id"],))
 
     worker.daily_clean_up(today)
     assert first["id"] not in posting_ids(client)
 
     second = filtered(client, provider)
+    found_by_a_source(second["id"])
     age("job_postings", "created_at", 31, "id = %s", (second["id"],))
     worker.daily_clean_up(today)
     assert second["id"] in posting_ids(client)

@@ -27,7 +27,9 @@ TRACE_DELETIONS_PER_DAY = 50
 TRACE_TIMEOUT_SECONDS = 10
 
 # The day each thing is deleted. Clean-up deletes on that day, the day its notice names.
-FILTERED_DELETES_ON = f"(p.created_at + interval '{FILTERED_DAYS} days')::date"
+# A pasted posting (no external ID) stays until deleted, so the person can come back to it.
+FILTERED_DELETES_ON = f"""CASE WHEN p.external_id IS NOT NULL
+                               THEN (p.created_at + interval '{FILTERED_DAYS} days')::date END"""
 EXPIRED_POSTING_DELETES_ON = f"(p.expired_at + interval '{EXPIRED_POSTING_DAYS} days')::date"
 OTHER_VERSIONS_DELETES_ON = f"(a.submitted_at + interval '{OTHER_VERSIONS_DAYS} days')::date"
 EVAL_RUN_DELETES_ON = f"(r.started_at + interval '{EVAL_RUN_MONTHS} months')::date"
