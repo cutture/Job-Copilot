@@ -34,6 +34,7 @@ EXPIRED_POSTING_DELETES_ON = f"(p.expired_at + interval '{EXPIRED_POSTING_DAYS} 
 OTHER_VERSIONS_DELETES_ON = f"(a.submitted_at + interval '{OTHER_VERSIONS_DAYS} days')::date"
 EVAL_RUN_DELETES_ON = f"(r.started_at + interval '{EVAL_RUN_MONTHS} months')::date"
 LEDGER_DELETES_ON = f"(created_at + interval '{LEDGER_MONTHS} months')::date"
+# A module constant, not a local, so the user_id test can read the queries it goes into.
 LEDGER_DUE = f"user_id = %s AND {LEDGER_DELETES_ON} <= current_date"
 
 

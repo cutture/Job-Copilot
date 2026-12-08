@@ -219,16 +219,18 @@ def run_once() -> bool:
     # ponytail: a crash mid-job leaves that posting queued; add a lease when jobs need retries.
     with connect() as conn:
         job = conn.execute(
-            """DELETE FROM jobs WHERE id = (
-                   SELECT id FROM jobs j
-                   -- Every person's queue: the worker takes the next job, whoever's it is.
+            # The next job is anyone's; the row deleted is that job, of that person.
+            """DELETE FROM jobs USING (
+                   SELECT j.id, j.user_id FROM jobs j
                    -- A paused model step's work waits in the queue until the pause ends.
                    WHERE NOT EXISTS (
                        SELECT 1 FROM step_pauses p
                        WHERE p.user_id = j.user_id AND p.paused_until > now()
                          AND p.step IN (SELECT jsonb_array_elements_text(%s::jsonb -> j.kind)))
-                   ORDER BY kind = %s, id FOR UPDATE SKIP LOCKED LIMIT 1
-               ) RETURNING user_id, kind, payload""",
+                   ORDER BY j.kind = %s, j.id FOR UPDATE SKIP LOCKED LIMIT 1
+               ) claimed
+               WHERE jobs.id = claimed.id AND jobs.user_id = claimed.user_id
+               RETURNING jobs.user_id, jobs.kind, jobs.payload""",
             # Eval Cases wait behind everything else, so the person's own work goes first.
             (json.dumps(jobs.STEPS_OF), eval_runs.EVAL_CASE_JOB),
         ).fetchone()

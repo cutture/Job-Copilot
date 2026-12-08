@@ -5,6 +5,7 @@ import ast
 import importlib
 import pathlib
 import re
+from types import ModuleType
 
 import psycopg
 
@@ -13,11 +14,10 @@ from tests.conftest import TEST_DB
 SOURCE = pathlib.Path(__file__).parent.parent / "job_copilot"
 STATEMENT = re.compile(r"\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b")
 # A table after FROM, JOIN, UPDATE, INTO or USING, and its alias if it has one.
-# ponytail: a pattern, not a parser; "FROM a, b" comma joins aren't read.
+# ponytail: a pattern, not a parser. It reads upper-case SQL with unquoted names, as this repo
+# writes it; comma joins ("FROM a, b") and local variables put into f-strings aren't read.
 REFERENCE = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO|USING)\s+(\w+)(?:\s+(?:AS\s+)?([a-z_]\w*))?")
 NOT_ALIASES = {"as", "do", "on", "set", "where", "using", "values", "returning"}
-# A statement that means to read everyone's rows says so in a comment.
-EVERY_PERSON = "-- Every person's"
 
 
 def persons_tables() -> set[str]:
@@ -27,6 +27,16 @@ def persons_tables() -> set[str]:
                WHERE column_name = 'user_id' AND table_schema = 'public'"""
         ).fetchall()
     return {row[0] for row in rows}
+
+
+def _constant(module: ModuleType, node: ast.expr) -> str:
+    """A module constant put into an f-string, such as {LATEST_PACK} or {rating.RESCORING}."""
+    value: object = None
+    if isinstance(node, ast.Name):
+        value = getattr(module, node.id, None)
+    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        value = getattr(getattr(module, node.value.id, None), node.attr, None)
+    return value if isinstance(value, str) else "{}"
 
 
 def sql_strings(path: pathlib.Path) -> list[tuple[int, str]]:
@@ -39,46 +49,58 @@ def sql_strings(path: pathlib.Path) -> list[tuple[int, str]]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in parts:
             found.append((node.lineno, node.value))
         elif isinstance(node, ast.JoinedStr):
-            text = ""
-            for value in node.values:
-                if isinstance(value, ast.Constant):
-                    text += str(value.value)
-                elif isinstance(value, ast.FormattedValue) and isinstance(value.value, ast.Name):
-                    constant = getattr(module, value.value.id, None)
-                    text += constant if isinstance(constant, str) else "{}"
-                else:
-                    text += "{}"
+            text = "".join(
+                str(v.value)
+                if isinstance(v, ast.Constant)
+                else _constant(module, v.value)
+                if isinstance(v, ast.FormattedValue)
+                else "{}"
+                for v in node.values
+            )
             found.append((node.lineno, text))
     return [(line, text) for line, text in found if STATEMENT.match(text)]
 
 
+def _compared(column: str, sql: str) -> bool:
+    """Whether the column is compared, so a SELECT list or IS NOT NULL doesn't count."""
+    return bool(re.search(rf"{column}\s*(?:=|\bIN\b)|=\s*{column}", sql))
+
+
 def unfiltered(sql: str, tables: set[str]) -> list[str]:
     """The person's tables a statement reads or writes without a user_id condition."""
-    if EVERY_PERSON in sql:
-        return []
     references = [(t, a) for t, a in REFERENCE.findall(sql) if t in tables]
     # An INSERT names user_id in its column list.
-    inserted = set(re.findall(r"\bINTO\s+(\w+)\s*\([^)]*\buser_id\b", sql))
+    inserted = set(re.findall(r"\bINTO\s+(\w+)(?:\s+AS\s+\w+)?\s*\([^)]*\buser_id\b", sql))
     missing = []
     for table, alias in references:
         if table in inserted:
             continue
         name = alias if alias and alias not in NOT_ALIASES else table
-        if re.search(rf"\b(?:{name}|{table})\.user_id\b", sql):
+        if _compared(rf"\b(?:{name}|{table})\.user_id\b", sql):
             continue
-        if len(references) == 1 and re.search(r"\buser_id\b", sql):
+        # A bare user_id is unambiguous only when one of the person's tables is named.
+        if len(references) == 1 and _compared(r"(?<!\.)\buser_id\b", sql):
             continue
         missing.append(table)
     return missing
 
 
-def test_the_check_catches_a_subquery_without_user_id() -> None:
+def test_the_check_catches_a_query_without_a_user_id_condition() -> None:
     tables = {"matches", "job_postings"}
     bad = """SELECT p.id FROM job_postings p WHERE p.user_id = %s
              AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.job_posting_id = p.id)"""
     assert unfiltered(bad, tables) == ["matches"]
     assert unfiltered(bad.replace("p.id)", "p.id AND m.user_id = p.user_id)"), tables) == []
     assert unfiltered("UPDATE matches SET band = 'x' WHERE id = %s", tables) == ["matches"]
+    # A bare user_id counts for one table, but only when it's compared.
+    assert unfiltered("DELETE FROM matches m WHERE user_id = %s", tables) == []
+    assert unfiltered("SELECT user_id FROM matches WHERE id = %s", tables) == ["matches"]
+    assert unfiltered("SELECT 1 FROM matches m WHERE m.user_id IS NOT NULL", tables) == ["matches"]
+    assert unfiltered("SELECT 1 FROM matches WHERE user_id IN (%s)", tables) == []
+    # An INSERT says whose row it is in its column list.
+    assert unfiltered("INSERT INTO matches (user_id, band) VALUES (%s, %s)", tables) == []
+    assert unfiltered("INSERT INTO matches AS m (user_id) VALUES (%s)", tables) == []
+    assert unfiltered("INSERT INTO matches (band) VALUES (%s)", tables) == ["matches"]
 
 
 def test_every_query_filters_on_the_persons_user_id() -> None:
