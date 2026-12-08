@@ -21,6 +21,7 @@ from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import eval_status
 from job_copilot.pack_versions import (
+    APPLICATION_GONE,
     KEEPS_SENT_PACK,
     LATEST_PACK,
     NO_PACK,
@@ -53,7 +54,7 @@ from job_copilot.pack_writing import (
     resume_sections,
     verify,
 )
-from job_copilot.profile import without_signature
+from job_copilot.profile import change_with, without_signature
 
 # isort: off
 # Re-exported for the tests that build documents, and patch the Pack writer, through here.
@@ -336,7 +337,7 @@ def application_view(user_id: UUID, application_id: UUID) -> ApplicationView:
         ).fetchone()
         evals = eval_status(conn, user_id)
     if row is None:
-        raise HTTPException(404, "Application not found")
+        raise HTTPException(404, APPLICATION_GONE)
     ready = row["status"] == "ready"
     # A Pack made since evals started failing; it clears once a run passes.
     extra_care = bool(
@@ -805,7 +806,8 @@ def forget_evidence(conn: Any, user_id: UUID, evidence_id: int, text: str) -> No
     """Change the Matches and Packs that relied on an Evidence item being deleted."""
     conn.execute(
         # Ratings made before Evidence IDs were kept are matched by the Evidence text.
-        """UPDATE matches m SET profile_changed = true
+        f"""UPDATE matches m SET profile_changed = true,
+               profile_change = {change_with("deleted")}
            WHERE m.user_id = %s
              AND NOT EXISTS (SELECT 1 FROM applications a
                              WHERE a.job_posting_id = m.job_posting_id AND a.user_id = m.user_id)

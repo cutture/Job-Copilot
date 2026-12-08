@@ -146,6 +146,7 @@ MATCH_FIELDS = (
     "nice_met",
     "requirements",
     "profile_changed",
+    "profile_change",
     "seniority",
     "previous_band",
 )

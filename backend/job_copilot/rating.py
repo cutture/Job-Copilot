@@ -157,8 +157,10 @@ class MatchView(BaseModel):
     profile_prompts: list[str]
     nice_met: int
     requirements: list[RequirementView]
-    # Evidence this rating relied on has since been deleted.
+    # The Profile changed since this rating: Evidence was added, or Evidence it used was deleted.
     profile_changed: bool = False
+    # What changed: Evidence "added", "deleted" or "both"; None if marked before it was kept.
+    profile_change: Literal["added", "deleted", "both"] | None = None
     # The posting's own seniority statement, kept so a Rescore can judge it again: {} when it
     # states none, None for a Match rated before it was kept.
     seniority: dict[str, Any] | None = None
@@ -460,7 +462,8 @@ def _save(
                profile_prompts = EXCLUDED.profile_prompts, requirements = EXCLUDED.requirements,
                rubric_version = EXCLUDED.rubric_version, seniority = EXCLUDED.seniority,
                previous_band = EXCLUDED.previous_band, rated_at = now(),
-               profile_changed = false, rescore_requested_at = NULL"""
+               profile_changed = false, profile_change = NULL,
+               rescore_requested_at = NULL"""
         + guard,
         (
             posting_id,

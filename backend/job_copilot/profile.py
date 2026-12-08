@@ -249,6 +249,11 @@ NAME_MASK, CONTACT_MASK = "[your name]", "[your contact line]"
 MASKS = (NAME_MASK, CONTACT_MASK, gateway.REMOVED)
 
 
+EVIDENCE_GONE = (
+    "This Evidence item no longer exists. Reload the page to see your Profile as it is now."
+)
+
+
 def without_signature(
     text: str, name: str | None, contact: str | None, *, whole_document: bool = False
 ) -> str:
@@ -699,6 +704,14 @@ def _telling_words(text: str) -> set[str]:
     }
 
 
+def change_with(change: str) -> str:
+    """SQL for a Match's profile_change once this change is added to it."""
+    # A Match marked before what changed was recorded stays unsaid rather than guessed.
+    return f"""CASE WHEN m.profile_change IS NULL AND m.profile_changed THEN NULL
+                     WHEN m.profile_change IS NULL OR m.profile_change = '{change}'
+                     THEN '{change}' ELSE 'both' END"""
+
+
 def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
     """Mark unapplied Matches "Profile changed" when newly Confirmed Evidence may cover one of
     their unmet Requirements, so the person knows which are worth a Rescore."""
@@ -711,7 +724,7 @@ def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
         return
     matches = conn.execute(
         """SELECT m.job_posting_id, m.requirements FROM matches m
-           WHERE m.user_id = %s AND NOT m.profile_changed
+           WHERE m.user_id = %s
              AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = m.user_id
                              AND a.job_posting_id = m.job_posting_id)""",
         (user_id,),
@@ -727,8 +740,9 @@ def notice_new_evidence(conn: Any, user_id: UUID, texts: list[str]) -> None:
     ]
     if affected:
         conn.execute(
-            """UPDATE matches SET profile_changed = true
-               WHERE user_id = %s AND job_posting_id = ANY(%s)""",
+            f"""UPDATE matches m SET profile_changed = true,
+                   profile_change = {change_with("added")}
+               WHERE m.user_id = %s AND m.job_posting_id = ANY(%s)""",
             (user_id, affected),
         )
 
@@ -780,5 +794,5 @@ def change_evidence(evidence_id: int, change: EvidenceChange, user_id: UserId) -
         if row and row["confirmed"] and (not before["confirmed"] or row["text"] != before["text"]):
             notice_new_evidence(conn, user_id, [row["text"]])
     if row is None:
-        raise HTTPException(404, "Evidence not found")
+        raise HTTPException(404, EVIDENCE_GONE)
     return EvidenceItem(**row)

@@ -1,0 +1,31 @@
+"""Something the screen asked for that no longer exists: the reply says what to do next."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+GONE = "00000000-0000-0000-0000-00000000dead"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", f"/api/applications/{GONE}"),
+        ("GET", f"/api/applications/{GONE}/resume.docx"),
+        ("GET", f"/api/applications/{GONE}/form-answers"),
+        ("DELETE", f"/api/applications/{GONE}"),
+        ("DELETE", f"/api/job-postings/{GONE}"),
+        ("DELETE", "/api/evidence/999999"),
+        ("PATCH", "/api/evidence/999999"),
+        ("GET", "/api/job-postings/from/no-such-source"),
+        ("POST", "/api/watchlist/feeds/no-such-feed"),
+        ("DELETE", f"/api/watchlist/{GONE}"),
+        ("GET", "/api/eval-runs/999999"),
+    ],
+)
+def test_a_missing_item_says_where_to_go_next(client: TestClient, method: str, path: str) -> None:
+    body = {"confirmed": True} if method == "PATCH" else None
+    response = client.request(method, path, json=body)
+
+    assert response.status_code == 404, response.text
+    detail = response.json()["detail"]
+    assert detail.endswith(".") and ("Go back to" in detail or "Reload the page" in detail)

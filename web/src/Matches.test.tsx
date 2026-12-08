@@ -95,12 +95,22 @@ describe("Matches", () => {
     expect(onDelete.mock.calls.map(([posting]) => posting.id)).toEqual(["e"]);
   });
 
-  it("says when Evidence a rating relied on was deleted", () => {
+  it.each([
+    ["added", "Profile changed: Evidence you added may cover a Requirement this rating found missing."],
+    ["deleted", "Profile changed: Evidence this rating relied on was deleted."],
+    [
+      "both",
+      "Profile changed: you added Evidence that may cover a missing Requirement, and deleted Evidence this rating relied on.",
+    ],
+    [null, "Profile changed: your Evidence changed since this rating."],
+  ] as const)("says what changed on the Profile: %s", (change, note) => {
     const changed = rated("a", "Changed High", "High", 9);
     changed.match.profile_changed = true;
+    changed.match.profile_change = change;
     render(<Matches postings={[changed]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
 
-    expect(screen.getByText(/Profile changed/)).toBeTruthy();
+    const shown = screen.getByText(/^Profile changed/).textContent;
+    expect(shown).toBe(`${note} A Rescore judges it against your Profile now.`);
   });
 
   it("groups by Band, sorts by nice-to-haves met and collapses Low but counts it", () => {

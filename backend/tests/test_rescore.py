@@ -261,3 +261,44 @@ def test_the_estimate_names_a_paid_model_only_if_the_rescore_fits_under_the_cap(
     found = estimate.json()
     assert found["free"] is True and found["model"] != "Claude Haiku 5.5"
     assert found["ids"] == [posting["id"]]
+
+
+def with_a_missing_requirement(client: TestClient, provider: FakeProvider) -> tuple[str, int]:
+    """A Match citing one Evidence item, with a Kubernetes Requirement it found missing."""
+    set_profile(client)
+    evidence_id = add_evidence(client)
+    met = three_met(evidence_id)
+    met[2] = rating_requirement("Kubernetes clusters", met[2]["quote"], result="missing")
+    posting = rate_posting(client, provider, answer(*met))
+    return posting["id"], evidence_id
+
+
+def change(client: TestClient, posting_id: str) -> Any:
+    return listed(client, posting_id)["match"]["profile_change"]
+
+
+def test_profile_changed_says_whether_evidence_was_added_deleted_or_both(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, evidence_id = with_a_missing_requirement(client, provider)
+    assert change(client, posting_id) is None
+
+    client.delete(f"/api/evidence/{evidence_id}")
+    assert change(client, posting_id) == "deleted"
+    add_evidence(client, "Ran Kubernetes clusters for Example Co")
+    assert change(client, posting_id) == "both"
+
+    provider.answers[rating.RATING_MODEL] = judged("missing", "missing", "met")
+    client.post("/api/rescore", json={"job_posting_ids": [posting_id]})
+    run_worker()
+    assert change(client, posting_id) is None
+    assert listed(client, posting_id)["match"]["profile_changed"] is False
+
+
+def test_evidence_added_alone_is_said_as_added(client: TestClient, provider: FakeProvider) -> None:
+    posting_id, _ = with_a_missing_requirement(client, provider)
+
+    add_evidence(client, "Ran Kubernetes clusters for Example Co")
+
+    assert change(client, posting_id) == "added"
+    assert listed(client, posting_id)["match"]["profile_changed"] is True

@@ -15,6 +15,8 @@ from job_copilot import sources
 from job_copilot.applications import delete_packs, drop_queued_work, forget_evidence
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
+from job_copilot.pack_versions import APPLICATION_GONE
+from job_copilot.profile import EVIDENCE_GONE
 
 router = APIRouter()
 
@@ -86,7 +88,9 @@ def delete_posting(posting_id: UUID, user_id: UserId) -> None:
             (posting_id, user_id),
         ).fetchone()
         if posting is None:
-            raise HTTPException(404, "Job Posting not found")
+            raise HTTPException(
+                404, "This Job Posting no longer exists. Go back to Your Job Postings."
+            )
         applications = conn.execute(
             "SELECT id FROM applications WHERE job_posting_id = %s AND user_id = %s",
             (posting_id, user_id),
@@ -126,7 +130,10 @@ def _removed_note(source: str) -> str:
 
 def _licensed(source: str) -> None:
     if source not in LICENSED_SOURCES:
-        raise HTTPException(404, "No such Source")
+        raise HTTPException(
+            404,
+            "Job Copilot doesn't search that Source. Reload the page to see the Sources it does.",
+        )
 
 
 @router.get("/api/job-postings/from/{source}")
@@ -188,7 +195,7 @@ def delete_application(application_id: UUID, user_id: UserId) -> None:
             (application_id, user_id),
         ).fetchone()
         if found is None:
-            raise HTTPException(404, "Application not found")
+            raise HTTPException(404, APPLICATION_GONE)
         _delete_applications(conn, user_id, [application_id])
 
 
@@ -200,7 +207,7 @@ def delete_evidence(evidence_id: int, user_id: UserId) -> None:
             (evidence_id, user_id),
         ).fetchone()
         if deleted is None:
-            raise HTTPException(404, "Evidence not found")
+            raise HTTPException(404, EVIDENCE_GONE)
         if deleted["github_repo"]:
             # A refresh from GitHub never adds a deleted repository back.
             conn.execute(

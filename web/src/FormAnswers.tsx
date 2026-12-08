@@ -81,7 +81,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
     <section aria-label="Form answers" style={card}>
       <h3 style={{ marginTop: 0 }}>Form answers</h3>
       <p style={muted}>
-        {form.note} Answers are written only from your Evidence and checked like your documents. Check each answer
+        {form.note} Answers are written only from your Evidence and checked like your Application Pack. Check each answer
         before you paste it. Job Copilot never fills in or submits a form.
       </p>
       {unwritten && (

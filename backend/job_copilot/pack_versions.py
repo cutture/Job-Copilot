@@ -29,6 +29,8 @@ NO_PACK = "This Application has no Application Pack."
 
 
 # The newest Pack version of Application `a`.
+APPLICATION_GONE = "This Application no longer exists. Go back to Your Job Postings."
+
 LATEST_PACK = """(SELECT latest.id FROM application_packs latest
                   WHERE latest.application_id = a.id AND latest.user_id = a.user_id
                   ORDER BY version DESC LIMIT 1)"""
@@ -53,7 +55,7 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
         (application_id, user_id),
     ).fetchone()
     if pack is None:
-        raise HTTPException(404, "Application not found")
+        raise HTTPException(404, APPLICATION_GONE)
     return pack
 
 

@@ -513,7 +513,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                 onChange={set("contact")}
               />
               <p style={{ fontSize: 13, marginTop: 0 }}>
-                Your name and contact line appear only in your downloaded documents. They're never sent to an AI
+                Your name and contact line appear only in your downloaded resume and cover letter. They're never sent to an AI
                 model.
               </p>
               <label htmlFor="accent-colour">Accent colour of your styled resume and cover letter</label>

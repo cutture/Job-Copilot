@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from job_copilot import gateway, pack_writing, profile, sources
 from job_copilot.db import UserId, connect
+from job_copilot.pack_versions import APPLICATION_GONE
 from job_copilot.pack_writing import (
     CREDENTIALS_RULE,
     UNTRUSTED,
@@ -283,7 +284,7 @@ def _application(conn: Any, user_id: UUID, application_id: UUID, lock: bool = Fa
         (application_id, user_id),
     ).fetchone()
     if found is None:
-        raise HTTPException(404, "Application not found")
+        raise HTTPException(404, APPLICATION_GONE)
     return found
 
 

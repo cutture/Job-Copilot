@@ -35,7 +35,7 @@ type RemovedClaim = {
   next_step: string;
   // Its draft ID, which its actions use; null on Packs written before drafts were saved.
   id: string | null;
-  // Kept with Keep Anyway, so it's in the documents too.
+  // Kept with Keep Anyway, so it's in the resume or cover letter too.
   kept: boolean;
   // Why Keep Anyway isn't offered, or null when it is.
   cant_keep: string | null;
@@ -405,7 +405,7 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
       </div>
       {view === "evidence" ? (
         <div role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence">
-          <p style={{ fontSize: 13, marginTop: 0 }}>Click any underlined Claim in the documents.</p>
+          <p style={{ fontSize: 13, marginTop: 0 }}>Click any underlined Claim in the resume or cover letter.</p>
           {selected && (
             <>
               <b>{selected.text}</b>
@@ -837,8 +837,8 @@ export function Application({
   const selected = picked && claims.includes(picked) ? picked : (claims[0] ?? null);
   const back = (
     <p>
-      <button onClick={onBack}>← Back to job listings</button>{" "}
-      <span style={{ fontSize: 13 }}>Your draft stays saved.</span>
+      <button onClick={onBack}>← Back to Your Job Postings</button>{" "}
+      <span style={{ fontSize: 13 }}>Your Application Pack stays saved.</span>
     </p>
   );
   return (
@@ -846,7 +846,7 @@ export function Application({
       {back}
       {application && (
         <h2>
-          Final documents: {application.title}
+          Application Pack: {application.title}
           {application.employer && `, ${application.employer}`}
         </h2>
       )}
@@ -885,7 +885,7 @@ export function Application({
       {pack?.status === "ready" && (
         <>
           <p style={{ ...card, background: "#e3edff" }}>
-            Preview of both final documents. Every Claim was checked against your Evidence. Click an underlined
+            Preview of your resume and cover letter. Every Claim was checked against your Evidence. Click an underlined
             Claim to see its Evidence. Underlining appears only here, never in your files.
             {pack.model && ` Written by ${pack.model}.`}
           </p>

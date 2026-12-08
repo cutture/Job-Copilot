@@ -364,7 +364,7 @@ def get_eval_run(run_id: int, user_id: UserId) -> EvalRun:
     with connect() as conn:
         row: Any = conn.execute(SUMMARY, {"user_id": user_id, "run_id": run_id}).fetchone()
         if row is None:
-            raise HTTPException(404, "Eval Run not found")
+            raise HTTPException(404, "This Eval Run no longer exists. Go back to Eval Runs.")
         results = conn.execute(
             """SELECT case_id, area, status, hard_failure, labels_checked, reason, fix_area,
                       scores, scores_checked, models

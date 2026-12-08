@@ -25,8 +25,9 @@ export type Match = {
   gaps: string[];
   profile_prompts: string[];
   requirements: Requirement[];
-  // Evidence this rating relied on was deleted.
+  // The Profile changed since this rating, and how: null when it wasn't recorded.
   profile_changed?: boolean;
+  profile_change?: ProfileChange | null;
   // The Band before the latest Rescore, when that Rescore changed it.
   previous_band?: Band | null;
 };
@@ -157,6 +158,15 @@ export function age(posting: PostingOrigin): string {
   return days < 1 ? `${verb} today` : `${verb} ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
+type ProfileChange = "added" | "deleted" | "both";
+
+const PROFILE_CHANGES: Record<ProfileChange | "unrecorded", string> = {
+  added: "Evidence you added may cover a Requirement this rating found missing.",
+  deleted: "Evidence this rating relied on was deleted.",
+  both: "you added Evidence that may cover a missing Requirement, and deleted Evidence this rating relied on.",
+  unrecorded: "your Evidence changed since this rating.",
+};
+
 export function Origin({ posting }: { posting: PostingOrigin }) {
   // A Source's credit reads on from the employer: "on Greenhouse job board", "via Jobicy".
   const credit = posting.credit_text ?? `on ${posting.source}`;
@@ -208,7 +218,8 @@ function Detail({ posting, onAddToProfile, onApply, onDelete, onRescore }: Detai
       <Badges posting={posting} />
       {match.profile_changed && (
         <p style={{ fontSize: 13, background: "#fff8e1", padding: "4px 8px" }}>
-          Profile changed: Evidence this rating relied on was deleted. A Rescore judges it against your Profile now.
+          Profile changed: {PROFILE_CHANGES[match.profile_change ?? "unrecorded"]} A Rescore judges it against your
+          Profile now.
         </p>
       )}
       {match.previous_band && match.previous_band !== match.band && (

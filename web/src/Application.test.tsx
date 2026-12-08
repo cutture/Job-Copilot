@@ -221,7 +221,7 @@ describe("Application", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep anyway" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep it, it's true" }));
 
-    // Labelled in the documents and the list, with Stop keeping to undo it.
+    // Labelled in the resume and the list, with Stop keeping to undo it.
     expect(await screen.findByRole("button", { name: "Stop keeping" })).toBeTruthy();
     expect(calls).toContain("POST /api/applications/a/removed/e0b1/keep");
     // The API keeps nothing unless the request says the warning was confirmed.
@@ -453,13 +453,13 @@ describe("Application", () => {
     expect(screen.queryByRole("button", { name: "Delete this Pack" })).toBeNull();
   });
 
-  it("offers Back to job listings at the top and the bottom of the page", async () => {
+  it("offers Back to Your Job Postings at the top and the bottom of the page", async () => {
     serve({ "GET /api/applications/a": () => application("ready") });
     const onBack = vi.fn();
     render(<Application id="a" onBack={onBack} />);
 
     await screen.findByLabelText("Resume");
-    const buttons = screen.getAllByRole("button", { name: "← Back to job listings" });
+    const buttons = screen.getAllByRole("button", { name: "← Back to Your Job Postings" });
     expect(buttons).toHaveLength(2);
     fireEvent.click(buttons[1]);
     expect(onBack).toHaveBeenCalled();

@@ -106,7 +106,10 @@ FEEDS: dict[str, sources.Jobicy | sources.FourDayWeek] = {
 def add_feed(feed: str, user_id: UserId) -> WatchlistEntry:
     """A job feed is added as a whole, then searched by the Profile's roles."""
     if feed not in FEEDS:
-        raise HTTPException(404, "No such job feed")
+        raise HTTPException(
+            404,
+            "Job Copilot doesn't search that job feed. Reload the page to see the feeds it does.",
+        )
     return _add_entry(user_id, FEEDS[feed].BOARD, FEEDS[feed].source)
 
 
@@ -124,7 +127,9 @@ def remove_from_watchlist(entry_id: UUID, user_id: UserId) -> None:
             (entry_id, user_id),
         ).fetchone()
     if deleted is None:
-        raise HTTPException(404, "Not on your Watchlist")
+        raise HTTPException(
+            404, "That's not on your Watchlist any more. Reload the page to see your Watchlist."
+        )
 
 
 def _search_status(conn: Any, user_id: UUID) -> SearchStatus:
