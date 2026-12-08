@@ -9,6 +9,7 @@ x-rotated-logs: &rotated-logs
     max-file: "3"
 
 # What every container that calls a model needs, listed once so the API and worker can't drift.
+# The API also shows in Settings which models are in use, so it needs to know which keys are set.
 x-model-settings: &model-settings
   DATABASE_URL: *database-url
   GROQ_API_KEY: ${GROQ_API_KEY:-}

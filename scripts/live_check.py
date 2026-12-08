@@ -159,18 +159,22 @@ def check(posting_id: str) -> None:
     folders = {n.split("/")[1] for n in names if n.startswith("applications/")}
     print(f"export: {len(names)} files, {len(folders)} Applications")
     # Form answers call a model from the API, not the worker, and must be traced as well.
-    before = traced_calls("form_answers")
+    asked = time.time()
     call("POST", f"{base}/form-answers/questions", {"question": "Why do you want this role?"})
-    print("API model call traced:", traced_calls("form_answers") > before)
+    print("API model call traced:", traced_calls(application["id"], "form_answers") == 1)
     api_log = subprocess.run(
-        ["docker", "compose", "logs", "api"], capture_output=True, text=True, check=True
-    ).stdout
-    print("API traces not sent:", api_log.count("Trace not sent"))
+        ["docker", "compose", "logs", "api", "--since", f"{int(time.time() - asked) + 1}s"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    sent = api_log.stdout.count("Trace not sent") if api_log.returncode == 0 else "unknown"
+    print("API traces not sent:", sent)
     print("cost:", call("GET", base)["cost_usd"])
 
 
-def traced_calls(step: str) -> int:
-    """How many calls of this step stored a trace ID: a count, never what was sent."""
+def traced_calls(application_id: str, step: str) -> int:
+    """How many of this Application's calls of this step stored a trace ID: a count only."""
     count = subprocess.run(
         [
             "docker",
@@ -183,9 +187,14 @@ def traced_calls(step: str) -> int:
             "job_copilot",
             "-d",
             "job_copilot",
-            "-tAc",
-            f"SELECT count(*) FROM model_calls WHERE step = '{step}' AND trace_id IS NOT NULL",
+            "-tA",
+            "-v",
+            f"app={application_id}",
+            "-v",
+            f"step={step}",
         ],
+        input="SELECT count(*) FROM model_calls WHERE application_id = :'app' "
+        "AND step = :'step' AND trace_id IS NOT NULL;",
         capture_output=True,
         text=True,
         check=True,
