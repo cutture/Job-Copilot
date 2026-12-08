@@ -15,6 +15,8 @@ from tests.test_rating import add_evidence
 from tests.test_review_and_record import ready_pack, review
 
 LED = "Led a team of six engineers"
+# The second step of Keep Anyway: the person confirmed the warning.
+CONFIRMED = {"confirmed": True}
 
 
 def view(client: TestClient, application_id: str) -> dict[str, Any]:
@@ -56,7 +58,7 @@ def test_keeping_a_claim_puts_it_back_where_it_was_written_labelled_and_unsuppor
     application_id = ready_pack(client, provider)
     review(client, application_id)
 
-    response = client.post(f"{removed(client, application_id, LED)}/keep")
+    response = client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
 
     assert response.status_code == 200, response.text
     after = response.json()
@@ -77,11 +79,28 @@ def test_keeping_a_claim_puts_it_back_where_it_was_written_labelled_and_unsuppor
     assert "Kept" not in text
 
 
+def test_a_claim_is_kept_only_when_the_request_confirms_the_warning(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    application_id = ready_pack(client, provider)
+    path = f"{removed(client, application_id, LED)}/keep"
+
+    for unconfirmed in (None, {}, {"confirmed": False}, {"confirmed": "yes"}):
+        refused = client.post(path, json=unconfirmed)
+        assert refused.status_code == 409, unconfirmed
+        assert "confirm the warning" in refused.json()["detail"]
+    assert decisions() == []
+    assert LED not in texts(lines(view(client, application_id)["pack"]))
+
+    assert client.post(path, json=CONFIRMED).status_code == 200
+    assert decisions() == [("e0b1", True)]
+
+
 def test_removing_a_kept_claim_takes_it_out_again_and_is_recorded(
     client: TestClient, provider: FakeProvider
 ) -> None:
     application_id = ready_pack(client, provider)
-    client.post(f"{removed(client, application_id, LED)}/keep")
+    client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
     review(client, application_id)
 
     after = client.delete(f"{removed(client, application_id, LED)}/keep").json()
@@ -101,7 +120,12 @@ def test_only_some_removed_claims_can_be_kept(client: TestClient, provider: Fake
     assert "too long" in by_text[TOO_LONG[:40]]["cant_keep"]
     line = by_text["Worked in a team of six engineers"]
     assert "job heading" in line["cant_keep"] and line["can_check"] is False
-    assert client.post(f"{removed(client, application_id, TOO_LONG[:40])}/keep").status_code == 409
+    assert (
+        client.post(
+            f"{removed(client, application_id, TOO_LONG[:40])}/keep", json=CONFIRMED
+        ).status_code
+        == 409
+    )
 
 
 def test_a_line_removed_with_its_heading_can_be_kept_once_the_heading_is_back(
@@ -110,10 +134,15 @@ def test_a_line_removed_with_its_heading_can_be_kept_once_the_heading_is_back(
     application_id = ready_pack(client, provider)
     heading = "Staff Engineer, Example Corp, 2010 to 2012"
     line = "Worked in a team of six engineers"
-    assert client.post(f"{removed(client, application_id, line)}/keep").status_code == 409
+    assert (
+        client.post(f"{removed(client, application_id, line)}/keep", json=CONFIRMED).status_code
+        == 409
+    )
 
-    client.post(f"{removed(client, application_id, heading)}/keep")
-    pack = client.post(f"{removed(client, application_id, line)}/keep").json()["pack"]
+    client.post(f"{removed(client, application_id, heading)}/keep", json=CONFIRMED)
+    pack = client.post(f"{removed(client, application_id, line)}/keep", json=CONFIRMED).json()[
+        "pack"
+    ]
 
     roles = by_kind(pack["resume"])["experience"]["roles"]
     assert [role["heading"]["text"] for role in roles][1] == heading
@@ -147,7 +176,10 @@ def test_a_submitted_pack_stays_as_it_was_sent(client: TestClient, provider: Fak
     review(client, application_id)
     client.post(f"/api/applications/{application_id}/submitted")
 
-    assert client.post(f"{removed(client, application_id, LED)}/keep").status_code == 409
+    assert (
+        client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED).status_code
+        == 409
+    )
     assert client.post(f"{removed(client, application_id, LED)}/check").status_code == 409
 
 
@@ -161,7 +193,12 @@ def test_a_pack_written_before_drafts_were_kept_says_how_to_keep_a_claim(
     entry = view(client, application_id)["pack"]["removed_claims"][0]
 
     assert "Write a new Pack" in entry["cant_keep"] and entry["can_check"] is False
-    assert client.post(f"{removed(client, application_id, entry['text'])}/keep").status_code == 409
+    assert (
+        client.post(
+            f"{removed(client, application_id, entry['text'])}/keep", json=CONFIRMED
+        ).status_code
+        == 409
+    )
 
 
 def test_kept_claims_per_application_counts_totals_only(
@@ -169,7 +206,7 @@ def test_kept_claims_per_application_counts_totals_only(
 ) -> None:
     assert client.get("/api/kept-claims").json() == {"kept": 0, "applications": 0}
     application_id = ready_pack(client, provider)
-    client.post(f"{removed(client, application_id, LED)}/keep")
+    client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
 
     assert client.get("/api/kept-claims").json() == {"kept": 1, "applications": 1}
 
@@ -183,7 +220,7 @@ def test_a_claim_no_longer_listed_is_never_mistaken_for_another(
     provider.tasks["verify"] = json.dumps({"statements": [judgement("e0b1", "reworded", new)]})
     client.post(f"{stale}/check")
 
-    response = client.post(f"{stale}/keep")
+    response = client.post(f"{stale}/keep", json=CONFIRMED)
 
     assert response.status_code == 409
     assert "no longer listed" in response.json()["detail"]
@@ -195,8 +232,11 @@ def test_stopping_keeping_a_job_heading_records_its_kept_lines_going_too(
 ) -> None:
     application_id = ready_pack(client, provider)
     heading = "Staff Engineer, Example Corp, 2010 to 2012"
-    client.post(f"{removed(client, application_id, heading)}/keep")
-    client.post(f"{removed(client, application_id, 'Worked in a team of six engineers')}/keep")
+    client.post(f"{removed(client, application_id, heading)}/keep", json=CONFIRMED)
+    client.post(
+        f"{removed(client, application_id, 'Worked in a team of six engineers')}/keep",
+        json=CONFIRMED,
+    )
 
     pack = client.delete(f"{removed(client, application_id, heading)}/keep").json()["pack"]
 
@@ -208,7 +248,7 @@ def test_deleting_a_job_headings_evidence_stops_keeping_its_lines(
     client: TestClient, provider: FakeProvider
 ) -> None:
     application_id = ready_pack(client, provider)
-    client.post(f"{removed(client, application_id, LED)}/keep")
+    client.post(f"{removed(client, application_id, LED)}/keep", json=CONFIRMED)
     python = next(
         e for e in client.get("/api/profile").json()["evidence"] if e["text"].startswith("Python")
     )

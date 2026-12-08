@@ -9,10 +9,10 @@ import json
 import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Body, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
@@ -469,9 +469,23 @@ def list_applications(user_id: UserId) -> list[ApplicationRow]:
     return [ApplicationRow(**row) for row in rows]
 
 
+NOT_CONFIRMED = (
+    "Nothing was kept: Keep Anyway needs you to confirm the warning that we found no Evidence "
+    "for this Claim."
+)
+
+
 @router.post("/api/applications/{application_id}/removed/{claim_id}/keep")
-def keep_anyway(application_id: UUID, claim_id: str, user_id: UserId) -> ApplicationView:
-    """Keep a Removed Claim after the warning, which the person confirmed in the app."""
+def keep_anyway(
+    application_id: UUID,
+    claim_id: str,
+    user_id: UserId,
+    body: Annotated[dict[str, Any] | None, Body()] = None,
+) -> ApplicationView:
+    """Keep a Removed Claim, only when the request says the person confirmed the warning: the
+    screen's second step isn't the only guard, so a request that skips it keeps nothing."""
+    if (body or {}).get("confirmed") is not True:
+        raise HTTPException(409, NOT_CONFIRMED)
     with connect() as conn:
         record_keep_anyway(conn, user_id, application_id, claim_id, kept=True)
     return application_view(user_id, application_id)

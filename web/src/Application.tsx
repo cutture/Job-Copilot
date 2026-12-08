@@ -898,7 +898,11 @@ export function Application({
             <RemovedClaims
               removed={pack.removed_claims!}
               submitted={!!application?.submitted_at}
-              onKeep={(claimId) => update(`removed/${claimId}/keep`, "POST", "We couldn't keep this Claim. Try again.")}
+              onKeep={(claimId) =>
+                update(`removed/${claimId}/keep`, "POST", "We couldn't keep this Claim. Try again.", {
+                  confirmed: true,
+                })
+              }
               onUnkeep={(claimId) =>
                 update(`removed/${claimId}/keep`, "DELETE", "We couldn't stop keeping this Claim. Try again.")
               }

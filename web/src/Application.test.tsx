@@ -224,6 +224,9 @@ describe("Application", () => {
     // Labelled in the documents and the list, with Stop keeping to undo it.
     expect(await screen.findByRole("button", { name: "Stop keeping" })).toBeTruthy();
     expect(calls).toContain("POST /api/applications/a/removed/e0b1/keep");
+    // The API keeps nothing unless the request says the warning was confirmed.
+    const [, init] = vi.mocked(fetch).mock.calls.find(([, i]) => i?.method === "POST")!;
+    expect(JSON.parse(String(init?.body))).toEqual({ confirmed: true });
     expect(within(screen.getByLabelText("Resume")).getByText("Kept by you")).toBeTruthy();
   });
 
