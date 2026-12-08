@@ -221,6 +221,7 @@ def run_once() -> bool:
         job = conn.execute(
             """DELETE FROM jobs WHERE id = (
                    SELECT id FROM jobs j
+                   -- Every person's queue: the worker takes the next job, whoever's it is.
                    -- A paused model step's work waits in the queue until the pause ends.
                    WHERE NOT EXISTS (
                        SELECT 1 FROM step_pauses p

@@ -34,6 +34,7 @@ EXPIRED_POSTING_DELETES_ON = f"(p.expired_at + interval '{EXPIRED_POSTING_DAYS} 
 OTHER_VERSIONS_DELETES_ON = f"(a.submitted_at + interval '{OTHER_VERSIONS_DAYS} days')::date"
 EVAL_RUN_DELETES_ON = f"(r.started_at + interval '{EVAL_RUN_MONTHS} months')::date"
 LEDGER_DELETES_ON = f"(created_at + interval '{LEDGER_MONTHS} months')::date"
+LEDGER_DUE = f"user_id = %s AND {LEDGER_DELETES_ON} <= current_date"
 
 
 def _delete_postings(conn: Any, user_id: UUID, deletes_on: str) -> None:
@@ -94,14 +95,13 @@ def _clean_up_user(conn: Any, user_id: UUID) -> None:
         f"DELETE FROM eval_runs r WHERE user_id = %s AND {EVAL_RUN_DELETES_ON} <= current_date",
         (user_id,),
     )
-    ledger_due = f"user_id = %s AND {LEDGER_DELETES_ON} <= current_date"
     conn.execute(
         f"""INSERT INTO trace_deletions (trace_id)
-            SELECT trace_id FROM model_calls WHERE {ledger_due} AND trace_id IS NOT NULL
+            SELECT trace_id FROM model_calls WHERE {LEDGER_DUE} AND trace_id IS NOT NULL
             ON CONFLICT DO NOTHING""",
         (user_id,),
     )
-    conn.execute(f"DELETE FROM model_calls WHERE {ledger_due}", (user_id,))
+    conn.execute(f"DELETE FROM model_calls WHERE {LEDGER_DUE}", (user_id,))
 
 
 def clean_up() -> None:

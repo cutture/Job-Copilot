@@ -283,8 +283,8 @@ UNOPENED_PACK_DAYS = 90
 # When Application `a`'s never-submitted Pack is deleted.
 UNOPENED_PACK_DELETES_ON = f"(a.opened_at + interval '{UNOPENED_PACK_DAYS} days')::date"
 # What Application `a` has cost so far.
-COST = """(SELECT COALESCE(sum(cost_usd), 0) FROM model_calls
-           WHERE application_id = a.id AND user_id = a.user_id)"""
+COST = """(SELECT COALESCE(sum(c.cost_usd), 0) FROM model_calls c
+           WHERE c.application_id = a.id AND c.user_id = a.user_id)"""
 
 
 # --- API ---------------------------------------------------------------------------------
@@ -322,13 +322,14 @@ def application_view(user_id: UUID, application_id: UUID) -> ApplicationView:
                        (SELECT count(*) FROM application_packs v
                         WHERE v.application_id = a.id AND v.user_id = a.user_id) AS versions,
                        a.versions_written,
-                       (SELECT sum(cost_usd) FROM model_calls
-                        WHERE application_id = a.id AND user_id = a.user_id
+                       (SELECT sum(c.cost_usd) FROM model_calls c
+                        WHERE c.application_id = a.id AND c.user_id = a.user_id
                           AND step IN ('pack_resume', 'pack_cover_letter', 'pack_verification'))
                          AS writing_cost
                 FROM applications a
                 JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
-                LEFT JOIN application_packs pack ON pack.id = {LATEST_PACK}
+                LEFT JOIN application_packs pack
+                       ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
                 LEFT JOIN profiles pr ON pr.user_id = a.user_id
                 WHERE a.id = %s AND a.user_id = %s""",
             (application_id, user_id),
@@ -437,8 +438,9 @@ def retry_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
         if latest["status"] != "waiting":
             raise HTTPException(409, "This Application Pack isn't waiting.")
         conn.execute(
-            "UPDATE application_packs SET status = 'generating', failure = NULL WHERE id = %s",
-            (latest["id"],),
+            """UPDATE application_packs SET status = 'generating', failure = NULL
+               WHERE id = %s AND user_id = %s""",
+            (latest["id"], user_id),
         )
         queue_pack(conn, user_id, latest["id"])
     # Retry starts paused steps again at once, rather than waiting out the pause.
@@ -461,7 +463,8 @@ def list_applications(user_id: UserId) -> list[ApplicationRow]:
                             THEN {UNOPENED_PACK_DELETES_ON} END AS deletes_on
                 FROM applications a
                 JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
-                LEFT JOIN application_packs pack ON pack.id = {LATEST_PACK}
+                LEFT JOIN application_packs pack
+                       ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
                 WHERE a.user_id = %s
                 ORDER BY a.created_at DESC""",
             (user_id,),
@@ -615,7 +618,7 @@ def kept_claims(user_id: UserId) -> KeptClaims:
                                      FROM jsonb_array_elements(pack.removed_claims) r
                                      WHERE r ->> 'kept' = 'true')), 0)::int AS kept
                 FROM applications a
-                JOIN application_packs pack ON pack.id = {LATEST_PACK}
+                JOIN application_packs pack ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
                 WHERE a.user_id = %s AND pack.status = 'ready'""",
             (user_id,),
         ).fetchone()

@@ -29,8 +29,8 @@ NO_PACK = "This Application has no Application Pack."
 
 
 # The newest Pack version of Application `a`.
-LATEST_PACK = """(SELECT id FROM application_packs
-                  WHERE application_id = a.id AND user_id = a.user_id
+LATEST_PACK = """(SELECT latest.id FROM application_packs latest
+                  WHERE latest.application_id = a.id AND latest.user_id = a.user_id
                   ORDER BY version DESC LIMIT 1)"""
 
 
@@ -45,7 +45,7 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
         f"""SELECT pack.*, a.submitted_at, p.title, p.employer, pr.name, pr.contact,
                    COALESCE(pr.accent_colour, 'navy') AS accent_colour
             FROM applications a
-            LEFT JOIN application_packs pack ON pack.id = {LATEST_PACK}
+            LEFT JOIN application_packs pack ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
             JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
             LEFT JOIN profiles pr ON pr.user_id = a.user_id
             WHERE a.id = %s AND a.user_id = %s

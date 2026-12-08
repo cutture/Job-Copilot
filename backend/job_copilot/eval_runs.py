@@ -120,9 +120,9 @@ def record_result(
                SELECT %(owner)s, %(run_id)s, %(case_id)s, %(area)s, %(status)s,
                       %(hard)s, %(checked)s, %(reason)s, %(fix_area)s,
                       %(scores)s, %(scores_checked)s, %(models)s
-               WHERE NOT EXISTS (SELECT 1 FROM eval_results
-                                 WHERE user_id = %(owner)s AND run_id = %(run_id)s
-                                   AND case_id = %(case_id)s)""",
+               WHERE NOT EXISTS (SELECT 1 FROM eval_results e
+                                 WHERE e.user_id = %(owner)s AND e.run_id = %(run_id)s
+                                   AND e.case_id = %(case_id)s)""",
             {
                 "owner": owner,
                 "run_id": run_id,
@@ -259,8 +259,8 @@ def finish_runs(owner: UUID, run_id: int) -> None:
             # ponytail: a run's cost is all eval spending since it started, so two runs at
             # once would count each other's; tag model calls with their run if they overlap.
             """UPDATE eval_runs r SET finished_at = now(),
-                   cost_usd = (SELECT COALESCE(sum(cost_usd), 0) FROM model_calls
-                               WHERE user_id = %(eval_user)s AND created_at >= r.started_at)
+                   cost_usd = (SELECT COALESCE(sum(c.cost_usd), 0) FROM model_calls c
+                               WHERE c.user_id = %(eval_user)s AND c.created_at >= r.started_at)
                WHERE r.user_id = %(owner)s AND r.id = %(run_id)s AND r.finished_at IS NULL
                  AND NOT EXISTS (SELECT 1 FROM jobs j
                                  WHERE j.user_id = r.user_id AND j.kind = %(kind)s
