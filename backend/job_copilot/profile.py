@@ -704,7 +704,10 @@ def _telling_words(text: str) -> set[str]:
     }
 
 
-def change_with(change: str) -> str:
+ProfileChange = Literal["added", "deleted", "both"]
+
+
+def change_with(change: Literal["added", "deleted"]) -> str:
     """SQL for a Match's profile_change once this change is added to it."""
     # A Match marked before what changed was recorded stays unsaid rather than guessed.
     return f"""CASE WHEN m.profile_change IS NULL AND m.profile_changed THEN NULL

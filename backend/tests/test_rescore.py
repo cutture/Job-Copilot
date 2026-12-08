@@ -273,7 +273,7 @@ def with_a_missing_requirement(client: TestClient, provider: FakeProvider) -> tu
     return posting["id"], evidence_id
 
 
-def change(client: TestClient, posting_id: str) -> Any:
+def profile_change_of(client: TestClient, posting_id: str) -> Any:
     return listed(client, posting_id)["match"]["profile_change"]
 
 
@@ -281,17 +281,17 @@ def test_profile_changed_says_whether_evidence_was_added_deleted_or_both(
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting_id, evidence_id = with_a_missing_requirement(client, provider)
-    assert change(client, posting_id) is None
+    assert profile_change_of(client, posting_id) is None
 
     client.delete(f"/api/evidence/{evidence_id}")
-    assert change(client, posting_id) == "deleted"
+    assert profile_change_of(client, posting_id) == "deleted"
     add_evidence(client, "Ran Kubernetes clusters for Example Co")
-    assert change(client, posting_id) == "both"
+    assert profile_change_of(client, posting_id) == "both"
 
     provider.answers[rating.RATING_MODEL] = judged("missing", "missing", "met")
     client.post("/api/rescore", json={"job_posting_ids": [posting_id]})
     run_worker()
-    assert change(client, posting_id) is None
+    assert profile_change_of(client, posting_id) is None
     assert listed(client, posting_id)["match"]["profile_changed"] is False
 
 
@@ -300,5 +300,19 @@ def test_evidence_added_alone_is_said_as_added(client: TestClient, provider: Fak
 
     add_evidence(client, "Ran Kubernetes clusters for Example Co")
 
-    assert change(client, posting_id) == "added"
+    assert profile_change_of(client, posting_id) == "added"
+    assert listed(client, posting_id)["match"]["profile_changed"] is True
+
+
+def test_a_match_marked_before_changes_were_recorded_stays_unexplained(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, _ = with_a_missing_requirement(client, provider)
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute("UPDATE matches SET profile_changed = true, profile_change = NULL")
+
+    add_evidence(client, "Ran Kubernetes clusters for Example Co")
+
+    # What changed before isn't known, so "added" alone would say too little.
+    assert profile_change_of(client, posting_id) is None
     assert listed(client, posting_id)["match"]["profile_changed"] is True

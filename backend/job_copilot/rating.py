@@ -19,6 +19,7 @@ from job_copilot.db import connect
 from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
+    ProfileChange,
     confirmed_evidence,
     ensure_profile,
     strip_controls,
@@ -160,7 +161,7 @@ class MatchView(BaseModel):
     # The Profile changed since this rating: Evidence was added, or Evidence it used was deleted.
     profile_changed: bool = False
     # What changed: Evidence "added", "deleted" or "both"; None if marked before it was kept.
-    profile_change: Literal["added", "deleted", "both"] | None = None
+    profile_change: ProfileChange | None = None
     # The posting's own seniority statement, kept so a Rescore can judge it again: {} when it
     # states none, None for a Match rated before it was kept.
     seniority: dict[str, Any] | None = None

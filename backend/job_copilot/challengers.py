@@ -213,11 +213,14 @@ def get_recommendations(user_id: UserId) -> list[ModelRecommendation]:
     return recommendations(user_id)
 
 
+NOT_RECOMMENDED = "That model isn't recommended for this step now. Reload the page to see what is."
+
+
 @router.post("/api/model-recommendations/approve")
 def approve(choice: Choice, user_id: UserId) -> list[StepModel]:
     """Use the recommended model for its step, and check it with an Eval Run straight away."""
     if not any((r.step, r.model) == (choice.step, choice.model) for r in recommendations(user_id)):
-        raise HTTPException(409, "That model isn't recommended for this step now.")
+        raise HTTPException(409, NOT_RECOMMENDED)
     with connect() as conn:
         conn.execute(
             """INSERT INTO step_models (user_id, step, model) VALUES (%s, %s, %s)

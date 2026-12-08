@@ -24,13 +24,13 @@ from job_copilot.pack_writing import (
     resume_drafts,
 )
 
-NOT_READY = "This Application Pack isn't ready yet."
-NO_PACK = "This Application has no Application Pack."
+NOT_READY = "This Application Pack isn't ready yet. Wait for it to finish, then reload the page."
+NO_PACK = "This Application has no Application Pack. Reload the page to see it as it is now."
 
 
-# The newest Pack version of Application `a`.
 APPLICATION_GONE = "This Application no longer exists. Go back to Your Job Postings."
 
+# The newest Pack version of Application `a`.
 LATEST_PACK = """(SELECT latest.id FROM application_packs latest
                   WHERE latest.application_id = a.id AND latest.user_id = a.user_id
                   ORDER BY version DESC LIMIT 1)"""
@@ -62,7 +62,7 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
 # --- Claims without Evidence -------------------------------------------------------------
 
 UNSAVED_DRAFT = "This Pack was written before Claims could be kept. Write a new Pack to keep it."
-NOT_KEPT = "This Claim isn't kept."
+NOT_KEPT = "This Claim isn't kept. Reload the page to see the Pack as it is now."
 KEEPS_SENT_PACK = "A Submitted Application keeps the Pack you sent."
 NOT_LISTED = "This Claim is no longer listed. Refresh the page to see the Pack as it is now."
 PACK_CHANGED = "This Application Pack changed meanwhile. Look again, then try again."

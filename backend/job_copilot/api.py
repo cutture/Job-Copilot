@@ -138,6 +138,9 @@ POSTING_FIELDS = (
     "nearby",
 )
 COLUMNS = ", ".join(POSTING_FIELDS)
+NOT_WAITING_TO_RATE = (
+    "This Job Posting isn't waiting to be rated again. Reload the page to see it as it is now."
+)
 MATCH_FIELDS = (
     "band",
     "reasons",
@@ -179,7 +182,7 @@ def retry_rating(posting_id: UUID, user_id: UserId) -> None:
         if updated:
             rating.queue_rating(conn, user_id, posting_id)
     if not updated:
-        raise HTTPException(409, "This Job Posting isn't waiting to be rated again.")
+        raise HTTPException(409, NOT_WAITING_TO_RATE)
     gateway.resume_steps(user_id, jobs.STEPS_OF["rate_match"])
 
 

@@ -388,7 +388,7 @@ def apply(new: NewApplication, user_id: UserId, response: Response) -> Applicati
             (new.job_posting_id, user_id),
         ).fetchone()
         if match is None:
-            raise HTTPException(409, "Only a rated Match can be applied to.")
+            raise HTTPException(409, ONLY_RATED)
         created: Any = conn.execute(
             """INSERT INTO applications (user_id, job_posting_id, source, band, requirements,
                                          rubric_version)
@@ -437,7 +437,7 @@ def retry_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
     with connect() as conn:
         latest = latest_pack(conn, user_id, application_id)
         if latest["status"] != "waiting":
-            raise HTTPException(409, "This Application Pack isn't waiting.")
+            raise HTTPException(409, PACK_NOT_WAITING)
         conn.execute(
             """UPDATE application_packs SET status = 'generating', failure = NULL
                WHERE id = %s AND user_id = %s""",
@@ -472,6 +472,11 @@ def list_applications(user_id: UserId) -> list[ApplicationRow]:
         ).fetchall()
     return [ApplicationRow(**row) for row in rows]
 
+
+ONLY_RATED = (
+    "Only a rated Match can be applied to. Reload the page to see this Job Posting as it is now."
+)
+PACK_NOT_WAITING = "This Application Pack isn't waiting. Reload the page to see it as it is now."
 
 NOT_CONFIRMED = (
     "Nothing was kept: Keep Anyway needs you to confirm the warning that we found no Evidence "

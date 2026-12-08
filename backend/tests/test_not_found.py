@@ -3,6 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from job_copilot import api, applications, challengers, pack_versions
+
 GONE = "00000000-0000-0000-0000-00000000dead"
 
 
@@ -29,3 +31,19 @@ def test_a_missing_item_says_where_to_go_next(client: TestClient, method: str, p
     assert response.status_code == 404, response.text
     detail = response.json()["detail"]
     assert detail.endswith(".") and ("Go back to" in detail or "Reload the page" in detail)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pack_versions.NOT_READY,
+        pack_versions.NO_PACK,
+        pack_versions.NOT_KEPT,
+        applications.PACK_NOT_WAITING,
+        applications.ONLY_RATED,
+        api.NOT_WAITING_TO_RATE,
+        challengers.NOT_RECOMMENDED,
+    ],
+)
+def test_a_refusal_the_screen_shows_says_what_to_do_next(message: str) -> None:
+    assert "reload the page" in message.casefold()
