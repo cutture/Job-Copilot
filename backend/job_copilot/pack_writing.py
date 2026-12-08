@@ -843,17 +843,3 @@ def write_pack(
     )
     draft = {"resume": final["resume"], "cover_letter": final["cover_letter"]}
     return WrittenPack(*_documents(final), final["model"], draft)
-
-
-def without_signature(text: str, name: str | None, contact: str | None) -> str:
-    """A Change Request with the person's name and contact line masked: neither goes to any
-    model, so a request that names them can't send them."""
-    parts = [(p, "[your contact line]") for p in re.split(r"\s*[|,;·•]\s*", contact or "")]
-    parts += [(contact or "", "[your contact line]")]
-    parts += [(word, "[your name]") for word in (name or "").split()]
-    parts += [(name or "", "[your name]")]
-    # Longest first, so a whole contact line is masked before its parts.
-    for value, mask in sorted(parts, key=lambda pair: -len(pair[0])):
-        if len(value.strip()) >= 2:
-            text = re.sub(rf"(?<!\w){re.escape(value.strip())}(?!\w)", mask, text, flags=re.I)
-    return text

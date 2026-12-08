@@ -309,6 +309,8 @@ CURRENCY_CODES = "USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SGD|NZD|SEK|NOK|DKK|IDR|VN
 CONTACT_DETAILS = re.compile(
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
     r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
+    # A GitHub profile, not a repository: a repository is Evidence of work.
+    r"|(?:https?://)?(?:www\.)?github\.com/[\w-]+(?![\w/-])"
     r"|\+\d[\d\s().-]{6,}\d"
     r"|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{4}"
     r"|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{4}\b"

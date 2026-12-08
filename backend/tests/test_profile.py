@@ -12,6 +12,7 @@ from job_copilot import worker
 from job_copilot.api import app, current_user_id
 from job_copilot.profile import confirmed_evidence
 from tests.conftest import TEST_DB, FakeProvider
+from tests.test_rating import set_profile
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
 RESUME_LINES = ["Sam Rivera", "Python Developer, Example Co, 2021 to present", "Built RAG apps"]
@@ -96,7 +97,7 @@ def test_a_docx_resume_is_read_and_its_evidence_is_proposed_by_an_eligible_model
         (EXTRACTED[1], "resume", False),
     ]
     assert provider.received[0]["model"] == "anthropic/claude-haiku-5-5"
-    assert "Sam Rivera" in str(provider.received[0]["messages"])
+    assert "Built RAG apps" in str(provider.received[0]["messages"])
 
 
 def test_a_pdf_resume_is_read(client: TestClient) -> None:
@@ -367,14 +368,10 @@ def test_an_answer_cut_off_at_the_limit_keeps_its_complete_items(
     ]
 
 
-def test_the_reading_asks_for_enough_room_and_no_contact_details(
-    client: TestClient, provider: FakeProvider
-) -> None:
+def test_the_reading_asks_for_enough_room(client: TestClient, provider: FakeProvider) -> None:
     extract(client, provider, EXTRACTED)
 
-    system = provider.received[0]["messages"][0]["content"]
     assert provider.received[0]["max_tokens"] >= 8000
-    assert "contact details" in system
 
 
 def test_reading_again_does_not_duplicate_evidence(
@@ -395,13 +392,13 @@ def test_a_reading_overtaken_by_a_new_upload_is_discarded(
 ) -> None:
     from job_copilot import gateway
 
-    upload(client, "old.docx", make_docx(["Old resume"]))
+    upload(client, "old.docx", make_docx(["Old resume, 2020"]))
     real = gateway.call_provider
     answers = iter([json.dumps(["From the old resume"]), json.dumps(["From the new resume"])])
 
     def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> object:
-        if "Old resume" in messages[-1]["content"]:
-            upload(client, "new.docx", make_docx(["New resume"]))
+        if "Old resume, 2020" in messages[-1]["content"]:
+            upload(client, "new.docx", make_docx(["New resume, 2024"]))
         answer = real(model, messages, max_tokens)
         return gateway.ProviderAnswer(next(answers), answer.input_tokens, answer.output_tokens)
 
@@ -449,3 +446,50 @@ def test_all_unconfirmed_evidence_can_be_confirmed_at_once(
     assert response.status_code == 200
     assert response.json() == {"confirmed": 2}
     assert all(e["confirmed"] for e in evidence(client))
+
+
+def sent_to_the_model(provider: FakeProvider) -> str:
+    return json.dumps(provider.received[-1]["messages"])
+
+
+def test_reading_a_first_resume_never_sends_its_name_or_contact_details(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    lines = [
+        "Sam Rivera",
+        "sam.rivera@example.com | +1 555 010 0199 | linkedin.com/in/sam-rivera"
+        " | github.com/samrivera",
+        "Python Developer, Example Co, 2021 to present",
+        "Built RAG apps, code at github.com/samrivera/rag-demo",
+    ]
+    provider.text = json.dumps(EXTRACTED)
+
+    upload(client, "resume.docx", make_docx(lines))
+    worker.run_once()
+
+    sent = sent_to_the_model(provider)
+    for detail in ("Sam Rivera", "sam.rivera@example.com", "555 010 0199", "sam-rivera"):
+        assert detail not in sent
+    # A repository is Evidence of work, so only the profile link goes.
+    assert sent.count("github.com/samrivera") == 1
+    assert "github.com/samrivera/rag-demo" in sent
+    assert [e["text"] for e in evidence(client)] == EXTRACTED
+
+
+def test_reading_a_resume_masks_the_saved_name_and_contact_line_wherever_they_are(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    set_profile(client, name="Sam Rivera", contact="Portland, Oregon")
+    lines = [
+        "Curriculum Vitae",
+        "Python Developer, Example Co, 2021 to present",
+        "References from Sam Rivera's managers, Portland, Oregon, on request",
+    ]
+    provider.text = json.dumps(EXTRACTED)
+
+    upload(client, "resume.docx", make_docx(lines))
+    worker.run_once()
+
+    sent = sent_to_the_model(provider)
+    assert "Sam" not in sent and "Rivera" not in sent and "Portland" not in sent
+    assert "Python Developer, Example Co" in sent

@@ -52,8 +52,8 @@ from job_copilot.pack_writing import (
     regroup,
     resume_sections,
     verify,
-    without_signature,
 )
+from job_copilot.profile import without_signature
 
 # isort: off
 # Re-exported for the tests that build documents, and patch the Pack writer, through here.

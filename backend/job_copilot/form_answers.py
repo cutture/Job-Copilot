@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import gateway, pack_writing, sources
+from job_copilot import gateway, pack_writing, profile, sources
 from job_copilot.db import UserId, connect
 from job_copilot.pack_writing import (
     CREDENTIALS_RULE,
@@ -418,7 +418,7 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
         return
     # The Profile name and contact line never go to a model, so a question naming them is masked.
     questions = {
-        f"q{r['id']}": pack_writing.without_signature(r["question"], app["name"], app["contact"])
+        f"q{r['id']}": profile.without_signature(r["question"], app["name"], app["contact"])
         for r in rows
     }
     try:

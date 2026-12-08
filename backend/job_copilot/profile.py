@@ -243,11 +243,39 @@ def _reading_from(answer: str) -> tuple[list[str], Headings]:
     return [text for text in texts if text][:MAX_ITEMS], sections
 
 
+def without_signature(text: str, name: str | None, contact: str | None) -> str:
+    """Text with the person's name and contact line masked: neither goes to any model, so a
+    Change Request, form question or resume that holds them can't send them."""
+    parts = [(p, "[your contact line]") for p in re.split(r"\s*[|,;·•]\s*", contact or "")]
+    parts += [(contact or "", "[your contact line]")]
+    parts += [(word, "[your name]") for word in (name or "").split()]
+    parts += [(name or "", "[your name]")]
+    # Longest first, so a whole contact line is masked before its parts.
+    for value, mask in sorted(parts, key=lambda pair: -len(pair[0])):
+        if len(value.strip()) >= 2:
+            text = re.sub(rf"(?<!\w){re.escape(value.strip())}(?!\w)", mask, text, flags=re.I)
+    return text
+
+
+# A resume's first line is almost always the name, which no pattern can tell from other words.
+NAME_LINE = re.compile(r"[^\W\d_]+(?:[ '.-][^\W\d_]+){1,3}")
+
+
+def for_reading(text: str, name: str | None, contact: str | None) -> str:
+    """A resume as a model may see it: no name, contact line or contact details."""
+    lines = text.splitlines()
+    first = next((n for n, line in enumerate(lines) if line.strip()), None)
+    if first is not None and NAME_LINE.fullmatch(lines[first].strip()):
+        lines[first] = "[your name]"
+    return gateway.strip_contacts(without_signature("\n".join(lines), name, contact))
+
+
 def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
     version = payload.get("resume_version")
     with connect() as conn:
         profile = conn.execute(
-            "SELECT resume_text, resume_version FROM profiles WHERE user_id = %s", (user_id,)
+            "SELECT resume_text, resume_version, name, contact FROM profiles WHERE user_id = %s",
+            (user_id,),
         ).fetchone()
     if profile is None or not profile["resume_text"] or profile["resume_version"] != version:
         return
@@ -256,7 +284,10 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
         step="resume_evidence",
         messages=[
             {"role": "system", "content": EXTRACTION_PROMPT},
-            {"role": "user", "content": profile["resume_text"]},
+            {
+                "role": "user",
+                "content": for_reading(profile["resume_text"], profile["name"], profile["contact"]),
+            },
         ],
         max_output_tokens=EXTRACTION_MAX_OUTPUT_TOKENS,
     )
