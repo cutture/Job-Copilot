@@ -434,6 +434,8 @@ def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
 ) -> None:
     from job_copilot import eval_runs
 
+    # No honest search makes queuing its Eval Runs fail, so a broken one is swapped in to reach
+    # the guard that lets the search start anyway.
     def broken(*args: Any, **kwargs: Any) -> None:
         raise OSError("the cases file is missing")
 

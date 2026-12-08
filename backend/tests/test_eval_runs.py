@@ -221,6 +221,8 @@ def test_a_case_the_worker_was_running_when_it_died_shows_as_not_run(
 def test_a_case_whose_result_cant_be_saved_is_still_recorded_as_failed(
     client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # No honest input makes saving a result fail, so a broken save is swapped in to reach the
+    # guard that records the case as failed.
     def cant_save(*args: object) -> None:
         raise psycopg.OperationalError("lost connection")
 

@@ -151,14 +151,9 @@ def test_a_rescore_shows_as_running_until_its_saved_not_just_while_queued(
 ) -> None:
     posting, _ = rated(client, provider)
     seen: list[bool] = []
-    judging = rating.rejudge
-
-    def watched(*args: Any, **kwargs: Any) -> Any:
-        # The worker has taken the job off the queue by now; the Match still says Rescoring.
-        seen.append(listed(client, posting["id"])["rescoring"])
-        return judging(*args, **kwargs)
-
-    monkeypatch.setattr(rating, "rejudge", watched)
+    # While the model judges, the worker has taken the job off the queue; the Match still says
+    # Rescoring.
+    provider.during = lambda: seen.append(listed(client, posting["id"])["rescoring"])
     provider.answers[rating.RATING_MODEL] = judged("met", "met", "met")
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     # Asking again while it's running queues nothing more.

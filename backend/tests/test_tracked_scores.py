@@ -7,7 +7,7 @@ from typing import Any
 import psycopg
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, gateway, rating
+from job_copilot import eval_runs, evals, rating
 from job_copilot.tracked_scores import (
     CaseScores,
     ExtractedRequirement,
@@ -184,7 +184,7 @@ def test_reordering_reverses_the_asks_and_the_sentences_after_the_first() -> Non
 
 
 def test_a_failed_reordering_leaves_the_cases_own_result_alone(
-    client: TestClient, provider: FakeProvider, tmp_path: Path, monkeypatch: Any
+    client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
     provider.answers = {
         rating.RATING_MODEL: json.dumps(
@@ -194,16 +194,13 @@ def test_a_failed_reordering_leaves_the_cases_own_result_alone(
             )
         )
     }
-    rate = rating.rate_posting
-    calls = iter([None, gateway.ModelUnavailable("down")])
 
-    def second_call_fails(*args: Any) -> Any:
-        error = next(calls)
-        if error:
-            raise error
-        return rate(*args)
+    def down_after_the_first_rating() -> None:
+        # The case's own rating is answered; the reordered one finds every model down.
+        if len(provider.received) > 1:
+            provider.error = TimeoutError("timed out")
 
-    monkeypatch.setattr(rating, "rate_posting", second_call_fails)
+    provider.during = down_after_the_first_rating
 
     run_id = evals.run(OWNER, cases_file(tmp_path, "scoring-thin-posting"))
 

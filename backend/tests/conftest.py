@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -81,6 +81,8 @@ class FakeProvider:
     answers: dict[str, str] = field(default_factory=dict)
     # Answers for a request whose user message is JSON naming this "task".
     tasks: dict[str, str] = field(default_factory=dict)
+    # Run inside each model call, for what happens while a model is answering.
+    during: Callable[[], None] | None = None
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +91,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
 
     def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> gateway.ProviderAnswer:
         fake.received.append({"model": model, "messages": messages, "max_tokens": max_tokens})
+        if fake.during:
+            fake.during()
         if fake.error:
             raise fake.error
         if model in fake.errors:

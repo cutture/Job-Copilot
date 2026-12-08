@@ -180,23 +180,18 @@ def test_a_version_number_is_never_reused_and_the_estimate_counts_every_version(
 
 
 def test_a_version_deleted_while_being_written_saves_and_records_nothing(
-    client: TestClient, provider: FakeProvider, monkeypatch: Any
+    client: TestClient, provider: FakeProvider
 ) -> None:
-    from job_copilot import applications
-
     application_id = ready_pack(client, provider)
     keep(client, application_id, LED)
     ask(client, application_id, SHORTER)
-    written = applications.write_pack
 
-    def then_go_back(*args: Any, **kwargs: Any) -> Any:
-        pack = written(*args, **kwargs)
+    def go_back() -> None:
         # The person goes back while the worker is still writing.
         with psycopg.connect(TEST_DB, autocommit=True) as conn:
             conn.execute("DELETE FROM application_packs WHERE version = 2")
-        return pack
 
-    monkeypatch.setattr(applications, "write_pack", then_go_back)
+    provider.during = go_back
     run_worker()
 
     with psycopg.connect(TEST_DB) as conn:
