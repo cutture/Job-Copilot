@@ -177,7 +177,8 @@ def test_a_recheck_queues_a_windows_postings_quickly(
     assert timed("Recheck of 5,000 postings", 5.0, worker.run_once)
     with psycopg.connect(TEST_DB) as conn:
         queued: Any = conn.execute(
-            "SELECT count(*) FROM jobs WHERE kind = 'process_posting'"
+            "SELECT count(*) FROM jobs WHERE user_id = %s AND kind = 'process_posting'",
+            (SEEDED_USER_ID,),
         ).fetchone()
     assert queued[0] == 5_000
 

@@ -253,7 +253,8 @@ def _save_postings(
             (user_id, board.source),
         ).fetchall()
     }
-    # Postings already stored are skipped in one query rather than one insert each.
+    # Postings already stored are skipped in one query rather than one insert each. The insert
+    # keeps ON CONFLICT DO NOTHING for a search running at the same time.
     stored = {
         row["external_id"]
         for row in conn.execute(
