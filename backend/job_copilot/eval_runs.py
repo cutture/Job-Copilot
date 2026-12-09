@@ -18,16 +18,13 @@ from pydantic import BaseModel
 
 from job_copilot import gateway, jobs
 from job_copilot.db import EVAL_USER_ID, UserId, connect
-from job_copilot.jobs import JobKind
 from job_copilot.tracked_scores import CaseScores, TrackedScore, scores_for
 
 router = APIRouter()
 
 CASES_FILE = Path(__file__).parent.parent / "evals" / "cases.json"
-# The kind of queued job that runs one Eval Case. The worker takes every other job first.
-EVAL_CASE_JOB: JobKind = jobs.EVAL_CASE
 # A case of run `r` is still queued.
-CASES_QUEUED = jobs.queued_for(EVAL_CASE_JOB, "r.id", "r.user_id")
+CASES_QUEUED = jobs.queued_for(jobs.EVAL_CASE, "r.id", "r.user_id")
 WORKER_STOPPED = "The worker stopped during this case"
 NOT_RECORDED = "The worker couldn't record this case"
 FIX_WORKER = "The worker: its log names the error"
@@ -105,7 +102,7 @@ def _queue_cases(conn: Any, owner: UUID, run_id: int, case_ids: list[str]) -> No
     jobs.queue(
         conn,
         owner,
-        EVAL_CASE_JOB,
+        jobs.EVAL_CASE,
         *({"run_id": run_id, "case_id": case_id} for case_id in case_ids),
     )
 

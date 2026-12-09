@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, pack_writing, worker
+from job_copilot import eval_runs, evals, jobs, pack_writing, worker
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.filter import FILTER_MODEL
@@ -50,7 +50,7 @@ def counts() -> Counts:
                       (SELECT count(*) FROM jobs j JOIN eval_runs r
                          ON r.id = (j.payload ->> 'run_id')::bigint
                        WHERE j.kind = %s AND r.challenger_model IS NULL)""",
-            (eval_runs.EVAL_CASE_JOB,),
+            (jobs.EVAL_CASE,),
         ).fetchone()
     assert row is not None
     return Counts(runs=int(row[0]), case_jobs=int(row[1]))
@@ -209,7 +209,7 @@ def test_a_case_the_worker_was_running_when_it_died_shows_as_not_run(
         worker.run_once()
     # The worker claimed the last case, which deletes its job, and then died.
     with psycopg.connect(TEST_DB) as conn:
-        conn.execute("DELETE FROM jobs WHERE kind = %s", (eval_runs.EVAL_CASE_JOB,))
+        conn.execute("DELETE FROM jobs WHERE kind = %s", (jobs.EVAL_CASE,))
 
     worker.finish_interrupted_evals()
 

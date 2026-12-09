@@ -1,11 +1,12 @@
-"""Queued work: the kinds of job, and everything about the queue. Only this module touches the
-jobs table, so how work is queued, claimed and dropped changes in one place.
+"""Queued work: the kinds of job, and everything about the queue. Only this module writes the
+jobs table, and other modules read it through its functions and SQL, so how work is queued,
+claimed and dropped changes in one place.
 
 A misspelt kind fails the type check rather than being dropped by the worker as unknown.
 """
 
 import json
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -33,7 +34,8 @@ STEPS_OF: dict[JobKind, tuple[str, ...]] = {
 }
 
 # The record each kind of job is about, named by its key in the job's payload.
-KEY_OF: dict[JobKind, str] = {
+RecordKey = Literal["job_posting_id", "resume_version", "search_id", "pack_id", "run_id"]
+KEY_OF: dict[JobKind, RecordKey] = {
     "process_posting": "job_posting_id",
     "extract_evidence": "resume_version",
     "rate_match": "job_posting_id",
@@ -81,9 +83,10 @@ def claim(conn: Any) -> Any:
     ).fetchone()
 
 
-def drop_for(conn: Any, user_id: UUID, key: str, ids: list[Any]) -> None:
+def drop_for(conn: Any, user_id: UUID, key: RecordKey, ids: list[Any]) -> None:
     """Drop queued work for records that are going, so a worker never writes them back."""
-    if key not in KEY_OF.values():
+    # The type check catches a wrong key; this catches one built at run time.
+    if key not in get_args(RecordKey):
         raise ValueError(f"No kind of job is about {key}")
     conn.execute(
         "DELETE FROM jobs WHERE user_id = %s AND payload ->> %s = ANY(%s)",
@@ -107,7 +110,8 @@ def any_queued(conn: Any, user_id: UUID, kind: JobKind) -> bool:
 def queued_for(kind: JobKind, record: str, owner: str) -> str:
     """SQL that is true while a job of this kind is queued for a record, to put in a query.
 
-    `record` and `owner` are the query's expressions for the record's id and its user_id."""
+    `record` and `owner` are the query's expressions for the record's id and its user_id. They
+    go into the SQL as written, so they must be code such as "p.id", never input."""
     return f"""EXISTS (SELECT 1 FROM jobs j WHERE j.kind = '{kind}'
                        AND j.user_id = {owner}
                        AND j.payload ->> '{KEY_OF[kind]}' = ({record})::text)"""

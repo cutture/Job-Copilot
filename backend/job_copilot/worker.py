@@ -185,7 +185,7 @@ HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "rescore_match": (rating.rescore_match, rating.rescore_failed),
     "search": (search.run_search, search.finish_search),
     "generate_pack": (applications.generate_pack, applications.pack_failed),
-    eval_runs.EVAL_CASE_JOB: (_run_eval_case, _eval_case_failed),
+    jobs.EVAL_CASE: (_run_eval_case, _eval_case_failed),
 }
 
 

@@ -35,6 +35,7 @@ MAX_REQUIREMENTS = 40
 MAX_TEXT_LENGTH = 300
 RatingState = Literal["rated", "rating", "waiting"]
 RATE_MATCH: JobKind = "rate_match"
+PROCESS_POSTING: JobKind = "process_posting"
 # A rating job is already queued for posting `p`.
 RATING_QUEUED = jobs.queued_for(RATE_MATCH, "p.id", "p.user_id")
 # A Rescore was asked for posting `p`'s Match and hasn't finished.
@@ -650,7 +651,7 @@ def queue_ratings(user_id: UUID) -> None:
     claimed jobs before running more than one.
     """
     with connect() as conn:
-        if jobs.any_queued(conn, user_id, "process_posting"):
+        if jobs.any_queued(conn, user_id, PROCESS_POSTING):
             return
         # Locked, so two calls can't both spend what's left.
         latest = conn.execute(
