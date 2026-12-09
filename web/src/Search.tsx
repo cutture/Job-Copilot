@@ -23,8 +23,17 @@ async function getJson<T>(path: ApiPath): Promise<T> {
   return result.data;
 }
 
-// firstRun: the person has no Job Postings at all yet.
-export function Search({ onProgress, firstRun = false }: { onProgress: () => void; firstRun?: boolean }) {
+// firstRun: the person has no Job Postings at all yet. onSearching: whether a search is running,
+// so the dashboard polls the Job Postings list while it does.
+export function Search({
+  onProgress,
+  onSearching,
+  firstRun = false,
+}: {
+  onProgress: () => void;
+  onSearching: (searching: boolean) => void;
+  firstRun?: boolean;
+}) {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const [adding, setAdding] = useState(false);
@@ -53,13 +62,11 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   }, []);
 
   const searching = status?.searching ?? false;
-  // A search saves its postings as it ends, so the list refreshes then; while they're processed,
-  // the dashboard polls the list itself, so a tick never fetches it twice.
-  usePolling(searching, () =>
-    refresh().then((next) => {
-      if (!next.searching) onProgress();
-    }),
-  );
+  // Search's own status and Watchlist; the dashboard polls the Job Postings list, once a tick.
+  usePolling(searching, refresh);
+  useEffect(() => onSearching(searching), [searching, onSearching]);
+  // Off this screen, no search keeps the list polling.
+  useEffect(() => () => onSearching(false), [onSearching]);
 
   async function searchNow() {
     setMessage("");

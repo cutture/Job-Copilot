@@ -89,6 +89,15 @@ def search(client: TestClient) -> None:
         pass
 
 
+def saved_texts() -> list[str]:
+    """The seeded person's postings' text, as saved; the list doesn't carry it."""
+    with psycopg.connect(TEST_DB) as conn:
+        rows = conn.execute(
+            "SELECT text FROM job_postings WHERE user_id = %s ORDER BY id", (SEEDED_USER_ID,)
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
 def saved_text(posting_id: str) -> str:
     """A posting's text as saved; the Job Postings list doesn't carry it."""
     with psycopg.connect(TEST_DB) as conn:

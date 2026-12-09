@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Search } from "./Search";
+import { POLL_MS } from "./usePolling";
 
 type Call = { url: string; method: string; body: string };
 
@@ -36,7 +37,7 @@ describe("Search", () => {
         ]),
     });
 
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
     expect(await screen.findByText("3 of 5 runs left today")).toBeTruthy();
     expect(screen.getByText("We couldn't reach Northwind Labs on Greenhouse.")).toBeTruthy();
@@ -48,31 +49,35 @@ describe("Search", () => {
       "GET /api/search": () => status(2, true),
       "GET /api/watchlist": () => json([{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }]),
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Searching your Watchlist\. New Matches appear as they're rated\./)).toBeTruthy();
 
     cleanup();
     serve({ "GET /api/search": () => status(0), "GET /api/watchlist": () => json([]) });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Today's 5 searches are used\. Search is available again tomorrow\./)).toBeTruthy();
   });
 
-  it("refreshes the Job Postings once, when the search ends", async () => {
+  it("says when a search starts and when it ends, and never fetches the Job Postings itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let checks = 0;
-    serve({
+    const calls = serve({
       // Running for the first check and the first tick, then done.
       "GET /api/search": () => status(4, (checks += 1) <= 2),
       "GET /api/watchlist": () => json([]),
       "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
     });
-    const onProgress = vi.fn();
-    render(<Search onProgress={onProgress} />);
+    const onSearching = vi.fn();
+    render(<Search onProgress={() => {}} onSearching={onSearching} />);
+    await waitFor(() => expect(onSearching).toHaveBeenLastCalledWith(true));
 
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    expect(onProgress).not.toHaveBeenCalled();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    expect(onProgress).toHaveBeenCalledTimes(1);
-  }, 10000);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(onSearching).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await waitFor(() => expect(onSearching).toHaveBeenLastCalledWith(false));
+    expect(calls.filter((call) => call.url === "/api/job-postings")).toEqual([]);
+    vi.useRealTimers();
+  });
 
   it("adds an employer from a careers URL and explains an unsupported one", async () => {
     let added = false;
@@ -88,7 +93,7 @@ describe("Search", () => {
         return json({ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }, 201);
       },
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Add a job source" }));
 
     fireEvent.change(screen.getByLabelText("Add employer by careers page URL"), {
@@ -114,7 +119,7 @@ describe("Search", () => {
         return json({ id: "j", name: "Jobicy", source: "Jobicy", failure: null }, 201);
       },
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Jobicy: remote jobs from many employers/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Add Jobicy" }));
@@ -136,7 +141,7 @@ describe("Search", () => {
       },
       "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 3, kept_for_applications: 1 }),
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(screen.queryByText(/4dayweek.io: jobs with a 4-day week/)).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: "Remove 4dayweek.io" }));
@@ -162,7 +167,7 @@ describe("Search", () => {
       "GET /api/watchlist": () => json([]),
       "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
     expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete 4dayweek.io copies" })).toBeNull();
@@ -175,7 +180,7 @@ describe("Search", () => {
       "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 2 }),
       "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 2, kept_for_applications: 0 }),
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete 4dayweek.io copies" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -198,7 +203,7 @@ describe("Search", () => {
         return status(0, true);
       },
     });
-    render(<Search onProgress={() => {}} />);
+    render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Search now" }));
 

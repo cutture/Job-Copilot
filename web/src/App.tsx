@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { load, send } from "./api";
 import { usePolling } from "./usePolling";
@@ -149,7 +149,15 @@ export function App() {
   // Open Matches whose rating relied on Evidence that's since been deleted.
   const profileChanged = rated.filter((posting) => posting.match.profile_changed && !posting.application_id).length;
 
-  usePolling(processing, refreshPostings);
+  // A search saves each Source's postings as it goes, so the list is polled while it runs, and
+  // read once more as it ends: one poller, so a tick fetches the list once.
+  const [searching, setSearching] = useState(false);
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    if (wasSearching.current && !searching) refreshPostings();
+    wasSearching.current = searching;
+  }, [searching, refreshPostings]);
+  usePolling(processing || searching, refreshPostings);
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();
@@ -292,7 +300,7 @@ export function App() {
       )}
       {view === "postings" && <>
       <CheckIns />
-      <Search onProgress={refreshPostings} firstRun={postings?.length === 0} />
+      <Search onProgress={refreshPostings} onSearching={setSearching} firstRun={postings?.length === 0} />
       <form onSubmit={addPosting}>
         <label htmlFor="posting" style={{ display: "block", fontWeight: 600 }}>
           Paste a Job Posting

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { POLL_MS } from "./usePolling";
 
 const posting = {
   id: "1",
@@ -14,10 +15,11 @@ const posting = {
 };
 
 let paused: unknown[] = [];
+let searching = false;
 
 function respondWith(listed: unknown[][]) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/search") return new Response(JSON.stringify({ runs_left: 5, daily_limit: 5, searching: false }));
+    if (url === "/api/search") return new Response(JSON.stringify({ runs_left: 5, daily_limit: 5, searching }));
     if (url === "/api/watchlist") return new Response("[]");
     if (url === "/api/evals/status") return new Response(JSON.stringify({ failing: false, failing_since: null }));
     if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
@@ -35,6 +37,8 @@ function respondWith(listed: unknown[][]) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  searching = false;
 });
 
 describe("pasting a Job Posting", () => {
@@ -94,25 +98,46 @@ describe("pasting a Job Posting", () => {
     expect(polls()).toBe(pollsWhenDone);
   }, 10000);
 
+  // Fetches of the list, which is what the server sees; posts and deletes don't count.
+  const listFetches = (fetchMock: ReturnType<typeof respondWith>) =>
+    fetchMock.mock.calls.filter(([url, init]) => url === "/api/job-postings" && !init).length;
+
   it("fetches the list once a tick while a search runs and postings are processed", async () => {
-    const fetchMock = respondWith([]);
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/search") return new Response(JSON.stringify({ runs_left: 4, daily_limit: 5, searching: true }));
-      if (url === "/api/job-postings") return new Response(JSON.stringify([posting]));
-      if (url === "/api/evals/status") return new Response(JSON.stringify({ failing: false, failing_since: null }));
-      if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
-      if (url.startsWith("/api/job-postings/from/")) return new Response(JSON.stringify({ copies: 0 }));
-      return new Response(url === "/api/paused-steps" || url === "/api/check-ins" || url === "/api/watchlist" ? "[]" : "{}");
-    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    searching = true;
+    const fetchMock = respondWith(Array.from({ length: 20 }, () => [posting]));
     render(<App />);
     await screen.findByText("Working on the title…");
-    const lists = () => fetchMock.mock.calls.filter(([url]) => url === "/api/job-postings").length;
-    const before = lists();
+    const before = listFetches(fetchMock);
 
     // Both the search and the queued posting want the list refreshed; one fetch serves both.
-    await new Promise((resolve) => setTimeout(resolve, 4500));
-    expect(lists() - before).toBe(2);
-  }, 10000);
+    await vi.advanceTimersByTimeAsync(2 * POLL_MS);
+    expect(listFetches(fetchMock) - before).toBe(2);
+  });
+
+  it("polls the list while a search runs, reads it once more as it ends, then stops", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    searching = true;
+    const rated = { ...posting, status: "received", rating_state: "waiting" };
+    const fetchMock = respondWith(Array.from({ length: 20 }, () => [rated]));
+    render(<App />);
+    await screen.findByText(/Searching your Watchlist/);
+    // The dashboard starts polling once Search reports the search, a moment later.
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    const before = listFetches(fetchMock);
+
+    // Each Source's postings are saved as the search goes, so they show while it runs.
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(listFetches(fetchMock) - before).toBe(1);
+
+    searching = false;
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await waitFor(() => expect(screen.queryByText(/Searching your Watchlist/)).toBeNull());
+    const ended = listFetches(fetchMock);
+    expect(ended - before).toBe(3);
+    await vi.advanceTimersByTimeAsync(2 * POLL_MS);
+    expect(listFetches(fetchMock)).toBe(ended);
+  });
 
   it("clears the text and doesn't invite a retry when only the refresh fails", async () => {
     let lists = 0;

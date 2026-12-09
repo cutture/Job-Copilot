@@ -27,7 +27,8 @@ from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
 pytestmark = pytest.mark.perf
 
 POSTINGS, MATCHES, APPLICATIONS = 2_000, 1_500, 300
-# Model calls per Application: Filter, rating, Pack writing and Verification, Form answers.
+# Model calls per Application: about 20 with Filter, rating, a Pack's sections and their
+# Verification, a rewrite or two and some Form answers.
 CALLS_PER_APPLICATION = 20
 
 
@@ -93,8 +94,8 @@ def seed_volume(client: TestClient, provider: FakeProvider) -> None:
             """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens,
                                         cost_usd, application_id)
                SELECT a.user_id, 'claude-haiku', 'pack_resume', 1000, 500, 0.001, a.id
-               FROM applications a, generate_series(1, %s) n""",
-            (CALLS_PER_APPLICATION,),
+               FROM applications a, generate_series(1, %s) n WHERE a.user_id = %s""",
+            (CALLS_PER_APPLICATION, SEEDED_USER_ID),
         )
 
 

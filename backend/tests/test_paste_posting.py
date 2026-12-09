@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.api import app, current_user_id
-from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
+from tests.test_search import saved_texts
 
 POSTING = "Senior GenAI Engineer\nNorthwind Labs\nYou have shipped LLM features to production."
 
@@ -16,15 +16,6 @@ POSTING = "Senior GenAI Engineer\nNorthwind Labs\nYou have shipped LLM features 
 @pytest.fixture(autouse=True)
 def filter_answer(provider: FakeProvider) -> None:
     provider.text = facts(title="Senior GenAI Engineer")
-
-
-def saved_texts() -> list[str]:
-    """The seeded person's postings' text, as saved; the list doesn't carry it."""
-    with psycopg.connect(TEST_DB) as conn:
-        rows = conn.execute(
-            "SELECT text FROM job_postings WHERE user_id = %s ORDER BY id", (SEEDED_USER_ID,)
-        ).fetchall()
-    return [row[0] for row in rows]
 
 
 def test_pasted_posting_is_listed_with_manual_source(client: TestClient) -> None:
