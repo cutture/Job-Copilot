@@ -85,6 +85,8 @@ class EmployerSource:
     poll_interval = timedelta(minutes=15)
     # A posting gone from the board's list has closed.
     expires_when_missing = True
+    # The Source's terms ask for copies to be deleted if it withdraws access.
+    licensed = False
     # Careers page host -> API host.
     HOSTS: dict[str, str] = {}
     # A Source whose employers also get their own subdomain, e.g. northwind-labs.recruitee.com,
@@ -452,6 +454,7 @@ class Jobicy:
     """
 
     source = "Jobicy"
+    licensed = False
     # A job feed, added to the Watchlist as a whole rather than by a careers URL.
     reads_careers_urls = False
     date_field = "pubDate"
@@ -579,6 +582,7 @@ class FourDayWeek:
     """
 
     source = "4dayweek.io"
+    licensed = True
     # A job feed, added to the Watchlist as a whole rather than by a careers URL.
     reads_careers_urls = False
     # v2's name for v1's "posted".
@@ -949,6 +953,10 @@ ADAPTERS: dict[str, Adapter] = {
     adapter.source: adapter
     for adapter in (GREENHOUSE, ASHBY, LEVER, WORKABLE, RECRUITEE, JOBICY, FOURDAYWEEK)
 }
+
+
+# Sources whose terms ask for copies to be deleted if they withdraw access.
+LICENSED = {adapter.source for adapter in ADAPTERS.values() if adapter.licensed}
 
 
 def find_board(url: str) -> Board | None:

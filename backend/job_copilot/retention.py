@@ -10,8 +10,8 @@ from uuid import UUID
 
 import httpx
 
-from job_copilot import gateway
-from job_copilot.applications import UNOPENED_PACK_DELETES_ON, delete_packs, drop_queued_work
+from job_copilot import gateway, jobs
+from job_copilot.applications import UNOPENED_PACK_DELETES_ON, delete_packs
 from job_copilot.db import connect
 
 log = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ def _delete_postings(conn: Any, user_id: UUID, deletes_on: str) -> None:
         (user_id,),
     ).fetchall()
     ids = [p["id"] for p in postings]
-    drop_queued_work(conn, user_id, "job_posting_id", ids)
+    jobs.drop_for(conn, user_id, "job_posting_id", ids)
     conn.execute(
         "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)", (user_id, ids)
     )
@@ -85,7 +85,7 @@ def _clean_up_user(conn: Any, user_id: UUID) -> None:
             RETURNING pack.id""",
         (user_id,),
     ).fetchall()
-    drop_queued_work(conn, user_id, "pack_id", [p["id"] for p in unsent_versions])
+    jobs.drop_for(conn, user_id, "pack_id", [p["id"] for p in unsent_versions])
     conn.execute(
         f"""DELETE FROM eval_results e USING eval_runs r
             WHERE e.run_id = r.id AND e.user_id = r.user_id AND r.user_id = %s

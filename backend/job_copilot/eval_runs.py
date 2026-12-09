@@ -25,7 +25,9 @@ router = APIRouter()
 
 CASES_FILE = Path(__file__).parent.parent / "evals" / "cases.json"
 # The kind of queued job that runs one Eval Case. The worker takes every other job first.
-EVAL_CASE_JOB: JobKind = "eval_case"
+EVAL_CASE_JOB: JobKind = jobs.EVAL_CASE
+# A case of run `r` is still queued.
+CASES_QUEUED = jobs.queued_for(EVAL_CASE_JOB, "r.id", "r.user_id")
 WORKER_STOPPED = "The worker stopped during this case"
 NOT_RECORDED = "The worker couldn't record this case"
 FIX_WORKER = "The worker: its log names the error"
@@ -265,12 +267,10 @@ def finish_interrupted_runs(owner: UUID, cases_file: Path = CASES_FILE) -> None:
     """
     with connect() as conn:
         open_runs = conn.execute(
-            """SELECT r.id FROM eval_runs r
+            f"""SELECT r.id FROM eval_runs r
                WHERE r.user_id = %s AND r.finished_at IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM jobs j
-                                 WHERE j.user_id = r.user_id AND j.kind = %s
-                                   AND (j.payload ->> 'run_id')::bigint = r.id)""",
-            (owner, EVAL_CASE_JOB),
+                 AND NOT {CASES_QUEUED}""",
+            (owner,),
         ).fetchall()
     cases = load_cases(cases_file)["cases"]
     for run in open_runs:
@@ -285,14 +285,12 @@ def finish_runs(owner: UUID, run_id: int) -> None:
         conn.execute(
             # ponytail: a run's cost is all eval spending since it started, so two runs at
             # once would count each other's; tag model calls with their run if they overlap.
-            """UPDATE eval_runs r SET finished_at = now(),
+            f"""UPDATE eval_runs r SET finished_at = now(),
                    cost_usd = (SELECT COALESCE(sum(c.cost_usd), 0) FROM model_calls c
                                WHERE c.user_id = %(eval_user)s AND c.created_at >= r.started_at)
                WHERE r.user_id = %(owner)s AND r.id = %(run_id)s AND r.finished_at IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM jobs j
-                                 WHERE j.user_id = r.user_id AND j.kind = %(kind)s
-                                   AND (j.payload ->> 'run_id')::bigint = r.id)""",
-            {"eval_user": EVAL_USER_ID, "owner": owner, "run_id": run_id, "kind": EVAL_CASE_JOB},
+                 AND NOT {CASES_QUEUED}""",
+            {"eval_user": EVAL_USER_ID, "owner": owner, "run_id": run_id},
         )
 
 

@@ -557,7 +557,7 @@ def save_preferences(preferences: Preferences, user_id: UserId) -> Profile:
 def _queue_reading(conn: Any, user_id: UUID) -> None:
     """Queue one reading of the resume, replacing any reading still waiting."""
     kind: JobKind = "extract_evidence"
-    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = %s", (user_id, kind))
+    jobs.drop_kind(conn, user_id, kind)
     version = conn.execute(
         "SELECT resume_version FROM profiles WHERE user_id = %s", (user_id,)
     ).fetchone()["resume_version"]

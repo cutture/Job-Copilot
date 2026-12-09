@@ -1,8 +1,10 @@
-"""Queued work: the kinds of job, listed once, and the one way to queue them.
+"""Queued work: the kinds of job, and everything about the queue. Only this module touches the
+jobs table, so how work is queued, claimed and dropped changes in one place.
 
 A misspelt kind fails the type check rather than being dropped by the worker as unknown.
 """
 
+import json
 from typing import Any, Literal
 from uuid import UUID
 
@@ -30,11 +32,82 @@ STEPS_OF: dict[JobKind, tuple[str, ...]] = {
     "eval_case": (),
 }
 
+# The record each kind of job is about, named by its key in the job's payload.
+KEY_OF: dict[JobKind, str] = {
+    "process_posting": "job_posting_id",
+    "extract_evidence": "resume_version",
+    "rate_match": "job_posting_id",
+    "rescore_match": "job_posting_id",
+    "search": "search_id",
+    "generate_pack": "pack_id",
+    "eval_case": "run_id",
+}
+
+# Eval Cases wait behind everything else, so the person's own work goes first.
+EVAL_CASE: JobKind = "eval_case"
+
 
 def queue(conn: Any, user_id: UUID, kind: JobKind, *payloads: dict[str, Any]) -> None:
     """Queue one job of this kind for each payload, in order."""
+    for payload in payloads:
+        # A misspelt key would match nothing when the work is dropped or looked for.
+        if KEY_OF[kind] not in payload:
+            raise ValueError(f"A {kind} job needs {KEY_OF[kind]} in its payload")
     with conn.cursor() as cursor:
         cursor.executemany(
             "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, %s, %s)",
             [(user_id, kind, Jsonb(payload)) for payload in payloads],
         )
+
+
+def claim(conn: Any) -> Any:
+    """Take the next job, anyone's, off the queue: its user_id, kind and payload, or None.
+
+    A paused model step's work waits, and Eval Cases come after everything else. The job is
+    gone once the caller's transaction commits, so a second worker never gets it."""
+    return conn.execute(
+        # The next job is anyone's; the row deleted is that job, of that person.
+        """DELETE FROM jobs USING (
+               SELECT j.id, j.user_id FROM jobs j
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM step_pauses p
+                   WHERE p.user_id = j.user_id AND p.paused_until > now()
+                     AND p.step IN (SELECT jsonb_array_elements_text(%s::jsonb -> j.kind)))
+               ORDER BY j.kind = %s, j.id FOR UPDATE SKIP LOCKED LIMIT 1
+           ) claimed
+           WHERE jobs.id = claimed.id AND jobs.user_id = claimed.user_id
+           RETURNING jobs.user_id, jobs.kind, jobs.payload""",
+        (json.dumps(STEPS_OF), EVAL_CASE),
+    ).fetchone()
+
+
+def drop_for(conn: Any, user_id: UUID, key: str, ids: list[Any]) -> None:
+    """Drop queued work for records that are going, so a worker never writes them back."""
+    if key not in KEY_OF.values():
+        raise ValueError(f"No kind of job is about {key}")
+    conn.execute(
+        "DELETE FROM jobs WHERE user_id = %s AND payload ->> %s = ANY(%s)",
+        (user_id, key, [str(i) for i in ids]),
+    )
+
+
+def drop_kind(conn: Any, user_id: UUID, kind: JobKind) -> None:
+    """Drop the person's queued jobs of this kind, as when a newer one replaces them."""
+    conn.execute("DELETE FROM jobs WHERE user_id = %s AND kind = %s", (user_id, kind))
+
+
+def any_queued(conn: Any, user_id: UUID, kind: JobKind) -> bool:
+    """Whether the person has a job of this kind still queued."""
+    row = conn.execute(
+        "SELECT 1 FROM jobs WHERE user_id = %s AND kind = %s LIMIT 1", (user_id, kind)
+    ).fetchone()
+    return row is not None
+
+
+def queued_for(kind: JobKind, record: str, owner: str) -> str:
+    """SQL that is true while a job of this kind is queued for a record, to put in a query.
+
+    `record` and `owner` are the query's expressions for the record's id and its user_id."""
+    return f"""EXISTS (SELECT 1 FROM jobs j WHERE j.kind = '{kind}'
+                       AND j.user_id = {owner}
+                       AND j.payload ->> '{KEY_OF[kind]}' = ({record})::text)"""

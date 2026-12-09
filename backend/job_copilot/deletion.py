@@ -11,8 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import sources
-from job_copilot.applications import delete_packs, drop_queued_work, forget_evidence
+from job_copilot import jobs, sources
+from job_copilot.applications import delete_packs, forget_evidence
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
 from job_copilot.pack_versions import APPLICATION_GONE
@@ -96,7 +96,7 @@ def delete_posting(posting_id: UUID, user_id: UserId) -> None:
             (posting_id, user_id),
         ).fetchall()
         _delete_applications(conn, user_id, [a["id"] for a in applications])
-        drop_queued_work(conn, user_id, "job_posting_id", [posting_id])
+        jobs.drop_for(conn, user_id, "job_posting_id", [posting_id])
         conn.execute(
             "DELETE FROM matches WHERE job_posting_id = %s AND user_id = %s", (posting_id, user_id)
         )
@@ -120,16 +120,12 @@ class SourceCopies(BaseModel):
     copies: int
 
 
-# Sources whose terms ask for copies to be deleted if they withdraw access.
-LICENSED_SOURCES = {sources.FOURDAYWEEK.source}
-
-
 def _removed_note(source: str) -> str:
     return f"Removed: {source}'s licence ended."
 
 
 def _licensed(source: str) -> None:
-    if source not in LICENSED_SOURCES:
+    if source not in sources.LICENSED:
         raise HTTPException(
             404,
             "Job Copilot doesn't search that Source. Reload the page to see the Sources it does.",
@@ -167,7 +163,7 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
         ).fetchall()
         every = [p["id"] for p in postings]
         applied = [p["id"] for p in postings if p["applied"]]
-        drop_queued_work(conn, user_id, "job_posting_id", every)
+        jobs.drop_for(conn, user_id, "job_posting_id", every)
         conn.execute(
             "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)", (user_id, every)
         )

@@ -36,9 +36,7 @@ MAX_TEXT_LENGTH = 300
 RatingState = Literal["rated", "rating", "waiting"]
 RATE_MATCH: JobKind = "rate_match"
 # A rating job is already queued for posting `p`.
-RATING_QUEUED = f"""EXISTS (SELECT 1 FROM jobs j WHERE j.kind = '{RATE_MATCH}'
-                           AND j.user_id = p.user_id
-                           AND j.payload ->> 'job_posting_id' = p.id::text)"""
+RATING_QUEUED = jobs.queued_for(RATE_MATCH, "p.id", "p.user_id")
 # A Rescore was asked for posting `p`'s Match and hasn't finished.
 # ponytail: a worker crash mid-Rescore leaves it marked, as a crash leaves a rating queued; add a
 # lease when jobs need retries.
@@ -652,10 +650,7 @@ def queue_ratings(user_id: UUID) -> None:
     claimed jobs before running more than one.
     """
     with connect() as conn:
-        if conn.execute(
-            "SELECT 1 FROM jobs WHERE user_id = %s AND kind = 'process_posting' LIMIT 1",
-            (user_id,),
-        ).fetchone():
+        if jobs.any_queued(conn, user_id, "process_posting"):
             return
         # Locked, so two calls can't both spend what's left.
         latest = conn.execute(

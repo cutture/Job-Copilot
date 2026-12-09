@@ -601,7 +601,7 @@ def previous_version(application_id: UUID, user_id: UserId) -> ApplicationView:
         conn.execute(
             "DELETE FROM application_packs WHERE id = %s AND user_id = %s", (pack["id"], user_id)
         )
-        drop_queued_work(conn, user_id, "pack_id", [pack["id"]])
+        jobs.drop_for(conn, user_id, "pack_id", [pack["id"]])
         conn.execute(
             "UPDATE application_packs SET reviewed_at = NULL WHERE id = %s AND user_id = %s",
             (earlier["id"], user_id),
@@ -696,14 +696,6 @@ def report_outcome(application_id: UUID, report: OutcomeReport, user_id: UserId)
 EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
 
 
-def drop_queued_work(conn: Any, user_id: UUID, key: str, ids: list[Any]) -> None:
-    """Queued work for records that are going, so a worker never writes them back."""
-    conn.execute(
-        "DELETE FROM jobs WHERE user_id = %s AND payload ->> %s = ANY(%s)",
-        (user_id, key, [str(i) for i in ids]),
-    )
-
-
 def delete_packs(conn: Any, user_id: UUID, application_ids: list[Any]) -> None:
     """Delete every Pack version of these Applications, and any work queued for them."""
     packs = conn.execute(
@@ -711,7 +703,7 @@ def delete_packs(conn: Any, user_id: UUID, application_ids: list[Any]) -> None:
            RETURNING id""",
         (user_id, application_ids),
     ).fetchall()
-    drop_queued_work(conn, user_id, "pack_id", [p["id"] for p in packs])
+    jobs.drop_for(conn, user_id, "pack_id", [p["id"] for p in packs])
 
 
 @router.delete("/api/applications/{application_id}/pack")

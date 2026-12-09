@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 from collections.abc import Callable
@@ -223,22 +222,7 @@ def run_once() -> bool:
     # The job is claimed and committed before any model call, so a failure can never pay twice.
     # ponytail: a crash mid-job leaves that posting queued; add a lease when jobs need retries.
     with connect() as conn:
-        job = conn.execute(
-            # The next job is anyone's; the row deleted is that job, of that person.
-            """DELETE FROM jobs USING (
-                   SELECT j.id, j.user_id FROM jobs j
-                   -- A paused model step's work waits in the queue until the pause ends.
-                   WHERE NOT EXISTS (
-                       SELECT 1 FROM step_pauses p
-                       WHERE p.user_id = j.user_id AND p.paused_until > now()
-                         AND p.step IN (SELECT jsonb_array_elements_text(%s::jsonb -> j.kind)))
-                   ORDER BY j.kind = %s, j.id FOR UPDATE SKIP LOCKED LIMIT 1
-               ) claimed
-               WHERE jobs.id = claimed.id AND jobs.user_id = claimed.user_id
-               RETURNING jobs.user_id, jobs.kind, jobs.payload""",
-            # Eval Cases wait behind everything else, so the person's own work goes first.
-            (json.dumps(jobs.STEPS_OF), eval_runs.EVAL_CASE_JOB),
-        ).fetchone()
+        job = jobs.claim(conn)
     if job is None:
         return False
     _run(job)
