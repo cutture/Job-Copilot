@@ -646,10 +646,8 @@ def queue_rating(conn: Any, user_id: UUID, posting_id: UUID | str) -> None:
 def queue_ratings(user_id: UUID) -> None:
     """Once Filter has seen a search's postings, queue the newest waiting, up to its run's ratings.
 
-    ponytail: assumes one worker. The worker deletes a job when it claims it, so a second worker
-    could start ratings while Filter still runs, or queue a rating already claimed. Add a lease on
-    claimed jobs before running more than one.
-    """
+    A claimed job stays queued until it's done, so with several worker threads this waits for
+    Filter still running, and never queues a rating another thread is running."""
     with connect() as conn:
         if jobs.any_queued(conn, user_id, PROCESS_POSTING):
             return

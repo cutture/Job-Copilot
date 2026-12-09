@@ -95,10 +95,12 @@ def test_it_says_whether_a_kind_or_a_records_work_is_still_queued() -> None:
 
 
 def claim_all() -> list[str]:
+    """Claim and finish every job that can be claimed, as one worker would."""
     kinds = []
     with connect() as conn:
         while job := jobs.claim(conn):
             kinds.append(job["kind"])
+            jobs.done(conn, job)
     return kinds
 
 
@@ -136,3 +138,33 @@ def test_a_job_is_claimed_once_when_two_workers_claim_together() -> None:
         # The first claim's transaction is still open when the second worker looks.
         assert jobs.claim(first) is not None
         assert jobs.claim(second) is None
+        first.commit()
+        # Once the claim is saved, the job is taken while it runs.
+        assert jobs.claim(second) is None
+
+
+def test_a_taken_job_counts_as_queued_until_it_is_done() -> None:
+    with connect() as conn:
+        jobs.queue(conn, OWNER, "rate_match", posting(7))
+        job = jobs.claim(conn)
+        assert job is not None
+        # Ratings and Eval Runs wait for work still running, not only work still queued.
+        assert jobs.any_queued(conn, OWNER, "rate_match") is True
+        rating_queued: Any = conn.execute(
+            f"SELECT {jobs.queued_for('rate_match', '7', '%s')} AS queued", (OWNER,)
+        ).fetchone()
+        assert rating_queued["queued"] is True
+
+        jobs.done(conn, job)
+        assert jobs.any_queued(conn, OWNER, "rate_match") is False
+
+
+def test_jobs_a_stopped_worker_had_taken_are_let_go_at_start() -> None:
+    with connect() as conn:
+        jobs.queue(conn, OWNER, "process_posting", posting(1), posting(2))
+        assert jobs.claim(conn) is not None
+
+        jobs.forget_taken(conn)
+
+    # As before leases, a crash loses the job it was running, and the rest wait.
+    assert queued() == [("process_posting", posting(2))]

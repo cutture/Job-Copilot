@@ -248,12 +248,9 @@ def queue_challenger_runs(owner: UUID, now: datetime, cases_file: Path = CASES_F
 
 def case_not_recorded(owner: UUID, run_id: int, case_id: str) -> None:
     """A case job that failed outside its case still shows in its run, as failed."""
-    try:
-        for case in load_cases()["cases"]:
-            if case["id"] == case_id:
-                record_result(owner, run_id, case, "failed", False, NOT_RECORDED, FIX_WORKER)
-    finally:
-        finish_runs(owner, run_id)
+    for case in load_cases()["cases"]:
+        if case["id"] == case_id:
+            record_result(owner, run_id, case, "failed", False, NOT_RECORDED, FIX_WORKER)
 
 
 def finish_interrupted_runs(owner: UUID, cases_file: Path = CASES_FILE) -> None:

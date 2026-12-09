@@ -19,6 +19,7 @@ from job_copilot import worker
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import EDUCATION, apply, rated_match, run_worker
+from tests.test_filter import facts
 from tests.test_rating import set_profile
 from tests.test_review_and_record import ready_pack, review
 from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
@@ -256,3 +257,31 @@ def test_export_and_delete_everything_stay_quick_with_a_years_data(
     )
     assert deleted.status_code == 200, deleted.text
     assert client.get("/api/job-postings").json() == []
+
+
+def test_three_worker_threads_drain_filter_work_much_faster_than_one(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    provider.text = facts(title="Senior GenAI Engineer")
+    # Each model call waits, as a real one does, so the threads have waiting to overlap.
+    provider.during = partial(time.sleep, 0.3)
+
+    def paste(batch: str) -> None:
+        for n in range(30):
+            text = f"Invented role {batch}{n}\nExample Employer\nYou have shipped LLM features."
+            assert client.post("/api/job-postings", json={"text": text}).status_code == 201
+
+    def drain(threads: int) -> float:
+        start = time.perf_counter()
+        timed(
+            f"30 pasted postings, {threads} worker threads",
+            120.0,
+            partial(worker.run_workers, threads, True),
+        )
+        return time.perf_counter() - start
+
+    paste("a")
+    one = drain(1)
+    paste("b")
+    three = drain(3)
+    assert three < one * 0.6

@@ -63,24 +63,48 @@ def queue(conn: Any, user_id: UUID, kind: JobKind, *payloads: dict[str, Any]) ->
 
 
 def claim(conn: Any) -> Any:
-    """Take the next job, anyone's, off the queue: its user_id, kind and payload, or None.
+    """Take the next job, anyone's: its id, user_id, kind and payload, or None.
 
-    A paused model step's work waits, and Eval Cases come after everything else. The job is
-    gone once the caller's transaction commits, so a second worker never gets it."""
+    A paused model step's work waits, and Eval Cases come after everything else. Once the
+    caller's transaction commits the job is taken, so no other worker gets it, but it stays in
+    the queue until `done`: work still running counts as queued, so ratings and Eval Runs wait
+    for it."""
     return conn.execute(
-        # The next job is anyone's; the row deleted is that job, of that person.
-        """DELETE FROM jobs USING (
+        # The next job is anyone's; the row taken is that job, of that person.
+        """UPDATE jobs SET claimed_at = now() FROM (
                SELECT j.id, j.user_id FROM jobs j
-               WHERE NOT EXISTS (
+               WHERE j.claimed_at IS NULL AND NOT EXISTS (
                    SELECT 1 FROM step_pauses p
                    WHERE p.user_id = j.user_id AND p.paused_until > now()
                      AND p.step IN (SELECT jsonb_array_elements_text(%s::jsonb -> j.kind)))
                ORDER BY j.kind = %s, j.id FOR UPDATE SKIP LOCKED LIMIT 1
            ) claimed
            WHERE jobs.id = claimed.id AND jobs.user_id = claimed.user_id
-           RETURNING jobs.user_id, jobs.kind, jobs.payload""",
+           RETURNING jobs.id, jobs.user_id, jobs.kind, jobs.payload""",
         (json.dumps(STEPS_OF), EVAL_CASE),
     ).fetchone()
+
+
+def done(conn: Any, job: Any) -> None:
+    """Take a claimed job off the queue once its worker has finished it, failed or not."""
+    conn.execute("DELETE FROM jobs WHERE id = %s AND user_id = %s", (job["id"], job["user_id"]))
+
+
+def forget_taken(conn: Any) -> None:
+    """At start, before any worker runs: drop jobs a stopped worker had taken, everyone's.
+
+    ponytail: as before leases, a crash loses the job it was running; retry them when that bites.
+    """
+    conn.execute(
+        """DELETE FROM jobs j USING users u
+           WHERE j.user_id = u.id AND j.claimed_at IS NOT NULL"""
+    )
+
+
+def any_left(conn: Any) -> bool:
+    """Whether anyone's work is still queued or running."""
+    row = conn.execute("SELECT 1 FROM jobs j JOIN users u ON j.user_id = u.id LIMIT 1").fetchone()
+    return row is not None
 
 
 def drop_for(conn: Any, user_id: UUID, key: RecordKey, ids: list[Any]) -> None:

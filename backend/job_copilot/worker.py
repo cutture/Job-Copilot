@@ -1,4 +1,6 @@
 import logging
+import os
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -209,6 +211,12 @@ def _run(job: dict[str, Any]) -> None:
     except Exception as error:
         log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
         on_failure(job["user_id"], job["payload"])
+    finally:
+        # Done before the checks below, which wait for work still queued or running.
+        with connect() as conn:
+            jobs.done(conn, job)
+    if job["kind"] == jobs.EVAL_CASE:
+        eval_runs.finish_runs(job["user_id"], job["payload"]["run_id"])
     # A search, or Filter on one of its postings, may be the last step before its ratings start.
     if job["kind"] == "search" or (
         job["kind"] == "process_posting"
@@ -229,16 +237,59 @@ def run_once() -> bool:
     return True
 
 
+def _work(until_empty: bool) -> None:
+    """One worker thread: run jobs, waiting when there are none."""
+    while True:
+        try:
+            if run_once():
+                continue
+            if until_empty:
+                with connect() as conn:
+                    # Another thread's job may still queue more, so stop only when none is left.
+                    if not jobs.any_left(conn):
+                        return
+        except Exception:
+            # A database error never stops the thread; it tries again after a wait.
+            log.exception("Worker thread failed to take a job")
+        time.sleep(0.05 if until_empty else IDLE_SECONDS)
+
+
+def run_workers(threads: int, until_empty: bool = False) -> None:
+    """Run jobs on this many threads at once; with until_empty, return when the queue is empty.
+
+    Jobs are claimed with a lease, and Filter and ratings take their own locks, so threads never
+    run a job twice or start ratings while Filter still runs."""
+    workers = [
+        threading.Thread(target=_work, args=(until_empty,), name=f"worker-{n}")
+        for n in range(threads)
+    ]
+    for thread in workers:
+        thread.start()
+    for thread in workers:
+        thread.join()
+
+
+def _clean_up_daily() -> None:
+    while True:
+        try:
+            daily_clean_up(datetime.now(UTC))
+        except Exception:
+            log.exception("Daily clean-up failed")
+        time.sleep(IDLE_SECONDS)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    # Before any thread runs, so no job still running is taken for a stopped worker's.
+    with connect() as conn:
+        jobs.forget_taken(conn)
     finish_interrupted_evals()
     queue_eval_run_after_a_change()
-    while True:
-        # Nothing else that spends on models starts here: Eval Runs start with a search, on
-        # request, or once above when the prompts or Verification changed.
-        daily_clean_up(datetime.now(UTC))
-        if not run_once():
-            time.sleep(IDLE_SECONDS)
+    # Nothing else that spends on models starts here: Eval Runs start with a search, on
+    # request, or once above when the prompts or Verification changed.
+    threading.Thread(target=_clean_up_daily, name="clean-up", daemon=True).start()
+    # ponytail: 3 by default, as free and low-rate models hit rate limits sooner with more.
+    run_workers(int(os.environ.get("WORKER_THREADS", "3")))
 
 
 if __name__ == "__main__":

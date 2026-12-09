@@ -470,8 +470,9 @@ def _check_cap(
 ) -> None:
     chars = sum(len(message["content"]) for message in messages)
     estimate = price_of(rule, chars // CHARS_PER_TOKEN_ESTIMATE + 1, max_output_tokens)
-    # ponytail: check then call, so parallel workers could overshoot slightly; reserve spend
-    # in a transaction if more than one worker runs paid calls for a user.
+    # ponytail: check then call, so the worker's threads (WORKER_THREADS, 3 by default) can
+    # overshoot the cap by up to one call's estimate each; reserve spend under a lock if that
+    # ever matters.
     with connect() as conn:
         for cap_owner in caps_for(user_id):
             cap, spent = cap_and_spent(conn, cap_owner)

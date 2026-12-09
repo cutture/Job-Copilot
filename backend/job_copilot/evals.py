@@ -434,14 +434,13 @@ def _running_as(challenger: eval_runs.Challenger | None) -> Iterator[None]:
 def run_queued_case(
     owner: UUID, run_id: int, case_id: str, cases_file: Path = eval_runs.CASES_FILE
 ) -> None:
-    """Run one queued case of a run, and finish the run after its last case."""
+    """Run one queued case of a run. The worker finishes the run once its job is done."""
     loaded = eval_runs.load_cases(cases_file)
     # A case removed from the file since the run was queued is skipped.
     with _running_as(eval_runs.challenger_of(owner, run_id)):
         for case in loaded["cases"]:
             if case["id"] == case_id:
                 _record(owner, run_id, case, loaded["profile"])
-    eval_runs.finish_runs(owner, run_id)
 
 
 def run(
