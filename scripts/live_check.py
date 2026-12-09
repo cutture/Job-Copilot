@@ -238,10 +238,9 @@ def main() -> None:
         try:
             check(created["id"])
         finally:
-            # Only the posting this run made, and only while it still carries the marker.
-            if MARKER in posting(created["id"])["text"]:
-                call("DELETE", f"/api/job-postings/{created['id']}")
-                print("cleaned up: the invented posting, its Match, Application and Pack")
+            # Only the posting this run made, by the ID it was given, as with the Evidence.
+            call("DELETE", f"/api/job-postings/{created['id']}")
+            print("cleaned up: the invented posting, its Match, Application and Pack")
     finally:
         # Only the Evidence this run added, by the IDs it was given; one failure skips none.
         failed = 0
