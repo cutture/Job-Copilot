@@ -376,6 +376,30 @@ def test_a_prompt_change_queues_a_run_at_start_and_warns_until_a_run_passes(
     assert unchecked_change(client) is False
 
 
+def test_a_run_that_judged_nothing_on_the_change_keeps_the_warning(
+    client: TestClient, provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filter_run(provider, tmp_path, passes=True)
+    monkeypatch.setattr(pack_writing, "VERIFY_PROMPT", pack_writing.VERIFY_PROMPT + " Be strict.")
+
+    filter_run(provider, tmp_path, passes=True, checked=False)
+
+    assert unchecked_change(client) is True
+
+
+def test_a_change_queues_no_run_beside_one_under_way(
+    provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filter_run(provider, tmp_path, passes=True)
+    eval_runs.queue_run_now(OWNER)
+    monkeypatch.setattr(pack_writing, "VERIFY_PROMPT", pack_writing.VERIFY_PROMPT + " Be strict.")
+    before = counts()
+
+    worker.queue_eval_run_after_a_change()
+
+    assert counts() == before
+
+
 def test_a_failed_run_on_the_change_keeps_the_warning(
     client: TestClient, provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

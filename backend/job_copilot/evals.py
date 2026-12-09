@@ -237,7 +237,8 @@ def judge(expect: dict[str, Any], outcome: Outcome) -> Verdict:
             f"({'; '.join(outcome.band_reasons)})"
         )
         fixes.append(FIX_BAND)
-        hard = True
+        # Any wrong Band is a Hard Failure; no Band means the Filter set it aside.
+        hard |= outcome.band is not None
     if expect.get("hard_blocker") and not outcome.missing_hard_blockers:
         failures.append("Missed the Hard Blocker")
         fixes.append(FIX_HARD_BLOCKER)

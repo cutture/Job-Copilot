@@ -66,8 +66,7 @@ export function EvalBanner() {
       )}
       {status.unchecked_change && (
         <p role="status" style={{ background: "#fff8e1", color: "#6d4c00", border: "1px solid #f0d78c", padding: "8px 12px" }}>
-          Prompts or Verification rules changed. An Eval Run is checking them; until it passes, check your Application
-          Packs closely.
+          Prompts or Verification rules changed. Until an Eval Run passes on them, check your Application Packs closely.
         </p>
       )}
     </>

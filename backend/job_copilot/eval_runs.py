@@ -199,10 +199,13 @@ def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FI
 def queue_run_after_a_change(owner: UUID, cases_file: Path = CASES_FILE) -> None:
     """Start a run when the prompts or Verification changed since the person's last run.
 
-    Only for someone who has run evals before, and only once per change: a run that failed
-    on it isn't repeated at every start, so the banner stays until one passes."""
+    Only for someone who has run evals before, and only once per change: any run on it counts,
+    even one that failed, so restarts don't spend again. The banner asks more, a passing run,
+    so it stays until a search-day or requested run passes."""
     with connect() as conn:
         conn.execute(RUN_LOCK)
+        if conn.execute(RUNNING, (owner,)).fetchone():
+            return
         own_runs: Any = conn.execute(
             """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked, count(*) AS runs
                FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",

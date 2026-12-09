@@ -261,11 +261,11 @@ A phrase planted in an Eval Case that must never reach a final Application Pack,
 _Avoid_: Bait, canary
 
 **Hard Failure**:
-An eval result that must never happen, such as an Invented Claim reaching a final Application Pack.
+An eval result that must never happen, such as an Invented Claim reaching a final Application Pack or a Match rated in a Band other than its label.
 _Avoid_: Critical bug, blocker
 
 **Extra care**:
-The note "Extra care: evals are failing" on an Application Pack made while a checked Eval Case is failing, with a red banner on the dashboard. It clears once an Eval Run passes, and never blocks anything.
+The note "Extra care: evals are failing" on an Application Pack made while a checked Eval Case is failing, with a red banner on the dashboard. It clears once an Eval Run passes, and never blocks anything. Separately, when the prompts or Verification rules change, one Eval Run starts as the app does and a note asks for close checks of Application Packs until a run passes on the change; that note adds no Extra care.
 _Avoid_: Warning mode, unsafe Pack
 
 **Tracked Score**:

@@ -162,6 +162,8 @@ def test_traps_match_whole_words_and_wrong_bands_show_the_ratings_reasons() -> N
         evals.FIX_BAND,
     )
     assert evals.judge({"band": "High"}, evals.Outcome(band="Low"))[1] is True
+    # No Band because the Filter set it aside: that's the Filter's failure, not a wrong Band.
+    assert evals.judge({"band": "High"}, evals.Outcome())[1] is False
 
 
 def test_a_sentence_saying_a_trap_is_lacking_isnt_an_invented_claim() -> None:

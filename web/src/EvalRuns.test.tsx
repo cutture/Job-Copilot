@@ -205,7 +205,7 @@ describe("EvalBanner", () => {
     serve({ "/api/evals/status": { failing: false, failing_since: null, unchecked_change: true } });
     render(<EvalBanner />);
     expect((await screen.findByRole("status")).textContent).toContain(
-      "Prompts or Verification rules changed. An Eval Run is checking them; until it passes, check your Application Packs closely.",
+      "Prompts or Verification rules changed. Until an Eval Run passes on them, check your Application Packs closely.",
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
