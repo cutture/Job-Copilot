@@ -166,5 +166,20 @@ def test_jobs_a_stopped_worker_had_taken_are_let_go_at_start() -> None:
 
         jobs.forget_taken(conn)
 
-    # As before leases, a crash loses the job it was running, and the rest wait.
+    # As before jobs were kept while taken, a crash loses the job it was running; the rest wait.
     assert queued() == [("process_posting", posting(2))]
+
+
+def test_eval_cases_run_one_at_a_time_while_other_work_goes_on() -> None:
+    with connect() as conn:
+        jobs.queue(conn, OWNER, jobs.EVAL_CASE, {"run_id": "1", "case_id": "a"})
+        jobs.queue(conn, OWNER, jobs.EVAL_CASE, {"run_id": "1", "case_id": "b"})
+        first = jobs.claim(conn)
+        assert first["kind"] == jobs.EVAL_CASE
+        # Another thread finds no Eval Case to take while one runs, but still takes other work.
+        assert jobs.claim(conn) is None
+        jobs.queue(conn, OWNER, "rate_match", posting(1))
+        assert jobs.claim(conn)["kind"] == "rate_match"
+
+        jobs.done(conn, first)
+        assert jobs.claim(conn)["payload"]["case_id"] == "b"

@@ -722,6 +722,16 @@ def resume_steps(user_id: UUID, steps: Sequence[str]) -> None:
         )
 
 
+def _succeeded(user_id: UUID, step: str) -> None:
+    """Clear a step's failure count, but not a pause another worker thread set meanwhile."""
+    with connect() as conn:
+        conn.execute(
+            """DELETE FROM step_pauses WHERE user_id = %s AND step = %s
+               AND (paused_until IS NULL OR paused_until <= now())""",
+            (user_id, step),
+        )
+
+
 def can_take(user_id: UUID, model: str, step: str) -> bool:
     """Whether this model may take this model step's data for the person now."""
     data_class = STEPS[step].data_class
@@ -796,7 +806,7 @@ def complete_first(
                 used = _used.get()
                 if used is not None:
                     used[model_step] = completion.model
-                resume_steps(user_id, [model_step])
+                _succeeded(user_id, model_step)
                 return completion
             except CapReached:
                 if user_id == EVAL_USER_ID:
@@ -804,7 +814,8 @@ def complete_first(
                 failures.append(f"{model}: monthly cap reached")
             except ModelUnavailable as error:
                 if error.rate_limited and attempt < RATE_LIMIT_TRIES:
-                    # ponytail: waits in the worker, holding the queue; fine for one person.
+                    # ponytail: waits in this worker thread, holding it; the other threads go
+                    # on, but share the limit. Rate-limit per provider if many people use it.
                     time.sleep(RATE_LIMIT_WAIT_SECONDS)
                     continue
                 if error.out_of_credit and is_paid(model):

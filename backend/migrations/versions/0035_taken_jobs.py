@@ -1,4 +1,4 @@
-"""A claimed job stays in the queue, marked as taken, until its worker is done with it."""
+"""A claimed job stays in the queue, marked as taken, until its worker thread is done with it."""
 
 from alembic import op
 

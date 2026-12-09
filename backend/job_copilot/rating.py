@@ -39,8 +39,8 @@ PROCESS_POSTING: JobKind = "process_posting"
 # A rating job is already queued for posting `p`.
 RATING_QUEUED = jobs.queued_for(RATE_MATCH, "p.id", "p.user_id")
 # A Rescore was asked for posting `p`'s Match and hasn't finished.
-# ponytail: a worker crash mid-Rescore leaves it marked, as a crash leaves a rating queued; add a
-# lease when jobs need retries.
+# ponytail: a worker crash mid-Rescore leaves it marked, as the crash loses its rating job; retry
+# crashed jobs if that bites.
 RESCORING = "m.rescore_requested_at IS NOT NULL"
 # The most Matches one Rescore takes.
 MAX_RESCORE = 200

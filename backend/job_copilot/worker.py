@@ -202,15 +202,22 @@ def _found_by_search(user_id: UUID, posting_id: str) -> bool:
 
 def _run(job: dict[str, Any]) -> None:
     handlers = HANDLERS.get(job["kind"])
-    if handlers is None:
-        log.error("Dropped job with unknown kind: %s", job["kind"])
-        return
-    work, on_failure = handlers
     try:
-        work(job["user_id"], job["payload"])
-    except Exception as error:
-        log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
-        on_failure(job["user_id"], job["payload"])
+        if handlers is None:
+            log.error("Dropped job with unknown kind: %s", job["kind"])
+            return
+        work, on_failure = handlers
+        try:
+            work(job["user_id"], job["payload"])
+        except Exception as error:
+            log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
+            try:
+                on_failure(job["user_id"], job["payload"])
+            except Exception as error:
+                # Logged, so the job is still done and an Eval Run still finishes below.
+                log.warning(
+                    "Recording a failed %s job failed: %s", job["kind"], type(error).__name__
+                )
     finally:
         # Done before the checks below, which wait for work still queued or running.
         with connect() as conn:
@@ -228,7 +235,6 @@ def _run(job: dict[str, Any]) -> None:
 def run_once() -> bool:
     """Process one queued job. Returns False when the queue is empty."""
     # The job is claimed and committed before any model call, so a failure can never pay twice.
-    # ponytail: a crash mid-job leaves that posting queued; add a lease when jobs need retries.
     with connect() as conn:
         job = jobs.claim(conn)
     if job is None:
@@ -251,14 +257,15 @@ def _work(until_empty: bool) -> None:
         except Exception:
             # A database error never stops the thread; it tries again after a wait.
             log.exception("Worker thread failed to take a job")
+        # A test waits only briefly, for another thread's job that may queue more.
         time.sleep(0.05 if until_empty else IDLE_SECONDS)
 
 
 def run_workers(threads: int, until_empty: bool = False) -> None:
     """Run jobs on this many threads at once; with until_empty, return when the queue is empty.
 
-    Jobs are claimed with a lease, and Filter and ratings take their own locks, so threads never
-    run a job twice or start ratings while Filter still runs."""
+    A claimed job stays queued, as taken, until it's done, and Filter and ratings take their own
+    locks, so threads never run a job twice or start ratings while Filter still runs."""
     workers = [
         threading.Thread(target=_work, args=(until_empty,), name=f"worker-{n}")
         for n in range(threads)
@@ -288,7 +295,8 @@ def main() -> None:
     # Nothing else that spends on models starts here: Eval Runs start with a search, on
     # request, or once above when the prompts or Verification changed.
     threading.Thread(target=_clean_up_daily, name="clean-up", daemon=True).start()
-    # ponytail: 3 by default, as free and low-rate models hit rate limits sooner with more.
+    # ponytail: 3 by default, as free and low-rate models hit rate limits sooner with more;
+    # rate-limit per provider before raising it much.
     run_workers(int(os.environ.get("WORKER_THREADS", "3")))
 
 

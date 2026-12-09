@@ -70,6 +70,7 @@ services:
     environment:
       <<: *model-settings
       RATINGS_PER_RUN: ${RATINGS_PER_RUN:-50}
+      WORKER_THREADS: ${WORKER_THREADS:-3}
       # Check-in emails link back to the app on this port.
       WEB_PORT: ${WEB_PORT:-8765}
     depends_on:

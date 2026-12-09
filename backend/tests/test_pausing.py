@@ -69,6 +69,27 @@ def test_a_success_clears_the_count(provider: FakeProvider) -> None:
     assert ask() == gateway.HAIKU
 
 
+def test_a_success_on_another_thread_leaves_a_pause_set_meanwhile(
+    provider: FakeProvider,
+) -> None:
+    def another_thread_pauses_rating() -> None:
+        provider.during = None
+        provider.error = TimeoutError()
+        fail_times(3)
+        provider.error = None
+
+    # This call passed the pause check before another worker thread paused the step.
+    provider.during = another_thread_pauses_rating
+    ask()
+
+    assert [step for step, _ in gateway.paused_steps(SEEDED_USER_ID)] == ["rating"]
+    with pytest.raises(gateway.StepPaused):
+        ask()
+    # Retry still starts the step again at once.
+    gateway.resume_steps(SEEDED_USER_ID, ["rating"])
+    assert ask() == gateway.HAIKU
+
+
 def test_reaching_the_cap_isnt_a_failure(provider: FakeProvider, monkeypatch: Any) -> None:
     monkeypatch.delenv("GROQ_API_KEY")
     with psycopg.connect(TEST_DB, autocommit=True) as conn:

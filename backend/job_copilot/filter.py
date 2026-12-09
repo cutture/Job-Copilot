@@ -375,8 +375,9 @@ def limit_nearby(conn: Any, user_id: UUID, posting_id: Any, decision: Decision) 
     transaction that saves the decision: it locks the search, so two workers can't both take
     its last place. A pasted posting, with no search, is never limited.
 
-    ponytail: postings are Filtered one job at a time, so a search's first Nearby postings are
-    kept, the newest first from each employer; rank across employers if more often compete.
+    ponytail: postings are Filtered roughly in queue order, a few worker threads at once, so a
+    search's first Nearby postings are kept, about the newest first from each employer; rank
+    across employers if more often compete.
     """
     place = decision.nearby_place
     if place is None:

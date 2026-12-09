@@ -1,63 +1,54 @@
 """Several worker threads share one queue: each job runs once, and ratings and Eval Runs wait
 for work still running, not only work still queued."""
 
-import threading
 import time
+from collections import Counter
+from functools import partial
 from typing import Any
-from uuid import UUID
 
-import pytest
+from fastapi.testclient import TestClient
 
 from job_copilot import jobs, rating, worker
 from job_copilot.db import SEEDED_USER_ID, connect
+from job_copilot.filter import FILTER_MODEL
+from tests.conftest import FakeProvider
+from tests.test_rating import add_evidence, set_profile
+from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
 
 OWNER = SEEDED_USER_ID
 
 
-def test_three_threads_run_every_job_once_including_jobs_queued_while_they_run(
-    monkeypatch: pytest.MonkeyPatch,
+def test_three_threads_filter_every_posting_once_and_rate_each_at_most_once(
+    client: TestClient,
+    provider: FakeProvider,
+    boards: FakeBoards,  # noqa: F811
 ) -> None:
-    ran: list[tuple[str, str]] = []
-    lock = threading.Lock()
-
-    def record(kind: str) -> worker.Handler:
-        def handle(user_id: UUID, payload: dict[str, Any]) -> None:
-            time.sleep(0.02)
-            with lock:
-                ran.append((kind, payload[jobs.KEY_OF[kind]]))  # type: ignore[index]
-            # A search queues its postings' Filter work while the other threads run.
-            if kind == "search":
-                with connect() as conn:
-                    jobs.queue(
-                        conn,
-                        user_id,
-                        "process_posting",
-                        *({"job_posting_id": f"s{n}"} for n in range(5)),
-                    )
-
-        return handle
-
-    for kind in ("process_posting", "rate_match", "search"):
-        monkeypatch.setitem(worker.HANDLERS, kind, (record(kind), lambda user_id, payload: None))
-    monkeypatch.setattr(rating, "queue_ratings", lambda user_id: None)
-    with connect() as conn:
-        jobs.queue(
-            conn, OWNER, "process_posting", *({"job_posting_id": f"p{n}"} for n in range(20))
-        )
-        jobs.queue(conn, OWNER, "rate_match", *({"job_posting_id": f"r{n}"} for n in range(10)))
-        jobs.queue(conn, OWNER, "search", {"search_id": "1"})
+    set_profile(client)
+    add_evidence(client)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    boards.jobs["northwindlabs"] = [job(n, 1, f"Applied AI Engineer {n}") for n in range(12)]
+    for n in range(5):
+        text = f"Invented role {n}\nExample Employer\nYou have shipped LLM features."
+        assert client.post("/api/job-postings", json={"text": text}).status_code == 201
+    assert client.post("/api/search").status_code == 202
+    # Each model call waits a little, so the threads' work overlaps.
+    provider.during = partial(time.sleep, 0.02)
 
     worker.run_workers(3, until_empty=True)
 
-    expected = (
-        [("process_posting", f"p{n}") for n in range(20)]
-        + [("rate_match", f"r{n}") for n in range(10)]
-        + [("search", "1")]
-        + [("process_posting", f"s{n}") for n in range(5)]
-    )
-    assert sorted(ran) == sorted(expected)
     with connect() as conn:
-        assert not jobs.any_queued(conn, OWNER, "process_posting")
+        postings: Any = conn.execute(
+            "SELECT count(*) AS n FROM job_postings WHERE user_id = %s AND status <> 'queued'",
+            (OWNER,),
+        ).fetchone()
+        matches: Any = conn.execute(
+            "SELECT count(*) AS n FROM matches WHERE user_id = %s", (OWNER,)
+        ).fetchone()
+    calls = Counter(call["model"] for call in provider.received)
+    assert postings["n"] == 17
+    assert calls[FILTER_MODEL] == 17
+    assert matches["n"] > 0
+    assert calls[rating.RATING_MODEL] == matches["n"]
 
 
 def test_a_searchs_ratings_wait_while_another_thread_still_filters_a_posting() -> None:

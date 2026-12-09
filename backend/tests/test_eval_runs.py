@@ -233,6 +233,24 @@ def test_a_case_whose_result_cant_be_saved_is_still_recorded_as_failed(
     assert set(statuses(client)) == {("failed", "The worker couldn't record this case")}
 
 
+def test_a_run_still_finishes_when_recording_a_failed_case_fails_too(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As above, no honest input breaks saving; here both the case and its failure can't be saved.
+    def cant_save(*args: object) -> None:
+        raise psycopg.OperationalError("lost connection")
+
+    monkeypatch.setattr(evals, "_record", cant_save)
+    monkeypatch.setattr(eval_runs, "record_result", cant_save)
+    queue_todays_run()
+
+    run_worker()
+
+    [run] = daily_runs(client)
+    assert run["finished_at"] is not None
+    assert counts().case_jobs == 0
+
+
 def test_queued_cases_stop_at_the_eval_cap(client: TestClient, provider: FakeProvider) -> None:
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("UPDATE users SET monthly_cap_usd = 0 WHERE id = %s", (EVAL_USER_ID,))

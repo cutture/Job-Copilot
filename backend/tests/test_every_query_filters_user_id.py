@@ -18,6 +18,14 @@ STATEMENT = re.compile(r"\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b")
 # writes it; comma joins ("FROM a, b") and local variables put into f-strings aren't read.
 REFERENCE = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO|USING)\s+(\w+)(?:\s+(?:AS\s+)?([a-z_]\w*))?")
 NOT_ALIASES = {"as", "do", "on", "set", "where", "using", "values", "returning"}
+# The only statements meant to cover everyone's rows, each with why.
+EVERYONES = {
+    "DELETE FROM jobs WHERE claimed_at IS NOT NULL": "at start, no worker runs anyone's jobs",
+    "SELECT 1 FROM jobs LIMIT 1": "a test's threads stop once nobody's work is left",
+    "SELECT 1 FROM jobs WHERE kind = %s AND claimed_at IS NOT NULL LIMIT 1": (
+        "Eval Cases run one at a time, whoever's they are"
+    ),
+}
 
 
 def persons_tables() -> set[str]:
@@ -109,6 +117,7 @@ def test_every_query_filters_on_the_persons_user_id() -> None:
         f"{path.name}:{line} {table}"
         for path in sorted(SOURCE.glob("*.py"))
         for line, sql in sql_strings(path)
+        if sql not in EVERYONES
         for table in unfiltered(sql, tables)
     ]
     assert failures == []
