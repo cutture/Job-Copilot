@@ -57,6 +57,23 @@ describe("Search", () => {
     expect(await screen.findByText(/Today's 5 searches are used\. Search is available again tomorrow\./)).toBeTruthy();
   });
 
+  it("refreshes the Job Postings once, when the search ends", async () => {
+    let checks = 0;
+    serve({
+      // Running for the first check and the first tick, then done.
+      "GET /api/search": () => status(4, (checks += 1) <= 2),
+      "GET /api/watchlist": () => json([]),
+      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
+    });
+    const onProgress = vi.fn();
+    render(<Search onProgress={onProgress} />);
+
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(onProgress).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(onProgress).toHaveBeenCalledTimes(1);
+  }, 10000);
+
   it("adds an employer from a careers URL and explains an unsupported one", async () => {
     let added = false;
     const calls = serve({

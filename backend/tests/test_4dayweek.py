@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from job_copilot import sources
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB
-from tests.test_search import TODAY, FakeBoards, boards, listed, search
+from tests.test_search import TODAY, FakeBoards, boards, listed, saved_text, search
 from tests.test_sources import ENGLISH
 
 __all__ = ["boards"]  # The fixture the searches below use.
@@ -101,7 +101,7 @@ def test_a_search_adds_4dayweek_postings_credited_to_4dayweek(
         == posting["apply_url"]
         == "https://4dayweek.io/job/applied-ai-engineer-1"
     )
-    assert "\nSchedule: 4-day week, 32–32 hours a week\n" in posting["text"]
+    assert "\nSchedule: 4-day week, 32–32 hours a week\n" in saved_text(posting["id"])
     assert "q=Applied+AI+Engineer" in fourdayweek.asked[0]
 
 

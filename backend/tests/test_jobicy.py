@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from job_copilot import sources
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB
-from tests.test_search import TODAY, FakeBoards, boards, listed, search
+from tests.test_search import TODAY, FakeBoards, boards, listed, saved_text, search
 
 __all__ = ["boards"]  # The fixture the searches below use.
 
@@ -99,7 +99,7 @@ def test_a_search_adds_jobicy_postings_with_the_employer_and_a_credit_link_to_jo
         == "https://jobicy.com/jobs/9001-invented-role"
     )
     assert "tag=Applied+AI+Engineer" in jobicy.asked[0]
-    assert "\nLocation: LATAM, Canada\n" in posting["text"]
+    assert "\nLocation: LATAM, Canada\n" in saved_text(posting["id"])
 
 
 def test_postings_jobicy_says_have_closed_expire(client: TestClient, jobicy: FakeJobicy) -> None:

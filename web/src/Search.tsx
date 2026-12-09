@@ -53,8 +53,13 @@ export function Search({ onProgress, firstRun = false }: { onProgress: () => voi
   }, []);
 
   const searching = status?.searching ?? false;
-  // New postings appear while the search runs.
-  usePolling(searching, () => refresh().then(onProgress));
+  // A search saves its postings as it ends, so the list refreshes then; while they're processed,
+  // the dashboard polls the list itself, so a tick never fetches it twice.
+  usePolling(searching, () =>
+    refresh().then((next) => {
+      if (!next.searching) onProgress();
+    }),
+  );
 
   async function searchNow() {
     setMessage("");

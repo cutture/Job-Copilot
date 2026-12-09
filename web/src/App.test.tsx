@@ -6,7 +6,6 @@ const posting = {
   id: "1",
   title: "Senior GenAI Engineer",
   source: "Manual Source",
-  text: "Senior GenAI Engineer",
   status: "queued",
   posting_type: null,
   filter_reason: null,
@@ -93,6 +92,26 @@ describe("pasting a Job Posting", () => {
     const pollsWhenDone = polls();
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(polls()).toBe(pollsWhenDone);
+  }, 10000);
+
+  it("fetches the list once a tick while a search runs and postings are processed", async () => {
+    const fetchMock = respondWith([]);
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/search") return new Response(JSON.stringify({ runs_left: 4, daily_limit: 5, searching: true }));
+      if (url === "/api/job-postings") return new Response(JSON.stringify([posting]));
+      if (url === "/api/evals/status") return new Response(JSON.stringify({ failing: false, failing_since: null }));
+      if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
+      if (url.startsWith("/api/job-postings/from/")) return new Response(JSON.stringify({ copies: 0 }));
+      return new Response(url === "/api/paused-steps" || url === "/api/check-ins" || url === "/api/watchlist" ? "[]" : "{}");
+    });
+    render(<App />);
+    await screen.findByText("Working on the title…");
+    const lists = () => fetchMock.mock.calls.filter(([url]) => url === "/api/job-postings").length;
+    const before = lists();
+
+    // Both the search and the queued posting want the list refreshed; one fetch serves both.
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    expect(lists() - before).toBe(2);
   }, 10000);
 
   it("clears the text and doesn't invite a retry when only the refresh fails", async () => {

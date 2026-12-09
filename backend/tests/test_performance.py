@@ -27,6 +27,8 @@ from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
 pytestmark = pytest.mark.perf
 
 POSTINGS, MATCHES, APPLICATIONS = 2_000, 1_500, 300
+# Model calls per Application: Filter, rating, Pack writing and Verification, Form answers.
+CALLS_PER_APPLICATION = 20
 
 
 def timed[T](what: str, limit: float, run: Callable[[], T]) -> T:
@@ -87,6 +89,13 @@ def seed_volume(client: TestClient, provider: FakeProvider) -> None:
                WHERE p.application_id = %s AND a.id <> %s""",
             (application_id, application_id),
         )
+        conn.execute(
+            """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens,
+                                        cost_usd, application_id)
+               SELECT a.user_id, 'claude-haiku', 'pack_resume', 1000, 500, 0.001, a.id
+               FROM applications a, generate_series(1, %s) n""",
+            (CALLS_PER_APPLICATION,),
+        )
 
 
 def test_the_dashboard_lists_stay_quick_with_a_years_postings(
@@ -96,6 +105,11 @@ def test_the_dashboard_lists_stay_quick_with_a_years_postings(
     postings = timed("Job Postings list", 1.0, lambda: client.get("/api/job-postings"))
     assert postings.status_code == 200
     assert len(postings.json()) == POSTINGS
+    print(f"Job Postings list payload: {len(postings.content) / 1024:.0f} KiB")
+    status = timed(
+        "Eval status, 20 times", 1.0, lambda: [client.get("/api/evals/status") for _ in range(20)]
+    )
+    assert all(r.status_code == 200 for r in status)
     applications = timed("Applications list", 1.0, lambda: client.get("/api/applications"))
     assert applications.status_code == 200
     assert len(applications.json()) == APPLICATIONS

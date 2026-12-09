@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import rating, sources, worker
 from job_copilot.api import app, current_user_id
+from job_copilot.db import SEEDED_USER_ID
 from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts, prefer
@@ -86,6 +87,17 @@ def search(client: TestClient) -> None:
     assert client.post("/api/search").status_code == 202
     while worker.run_once():
         pass
+
+
+def saved_text(posting_id: str) -> str:
+    """A posting's text as saved; the Job Postings list doesn't carry it."""
+    with psycopg.connect(TEST_DB) as conn:
+        row: Any = conn.execute(
+            "SELECT text FROM job_postings WHERE id = %s AND user_id = %s",
+            (posting_id, SEEDED_USER_ID),
+        ).fetchone()
+    text: str = row[0]
+    return text
 
 
 def listed(client: TestClient) -> dict[str, dict[str, Any]]:

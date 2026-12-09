@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.api import app, current_user_id
+from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 
@@ -17,6 +18,15 @@ def filter_answer(provider: FakeProvider) -> None:
     provider.text = facts(title="Senior GenAI Engineer")
 
 
+def saved_texts() -> list[str]:
+    """The seeded person's postings' text, as saved; the list doesn't carry it."""
+    with psycopg.connect(TEST_DB) as conn:
+        rows = conn.execute(
+            "SELECT text FROM job_postings WHERE user_id = %s ORDER BY id", (SEEDED_USER_ID,)
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
 def test_pasted_posting_is_listed_with_manual_source(client: TestClient) -> None:
     created = client.post("/api/job-postings", json={"text": POSTING})
 
@@ -25,7 +35,9 @@ def test_pasted_posting_is_listed_with_manual_source(client: TestClient) -> None
     assert len(listed) == 1
     assert listed[0]["title"] == "Senior GenAI Engineer"
     assert listed[0]["source"] == "Manual Source"
-    assert listed[0]["text"] == POSTING
+    # The dashboard never shows a posting's text, so the list leaves it out.
+    assert "text" not in listed[0]
+    assert saved_texts() == [POSTING]
 
 
 def test_worker_processes_a_pasted_posting_from_the_queue(client: TestClient) -> None:
@@ -53,7 +65,7 @@ def test_pasted_url_is_kept_as_text(client: TestClient) -> None:
     client.post("/api/job-postings", json={"text": url})
     worker.run_once()
 
-    assert client.get("/api/job-postings").json()[0]["text"] == url
+    assert saved_texts() == [url]
 
 
 def test_a_person_sees_only_their_own_postings(client: TestClient) -> None:
@@ -70,7 +82,8 @@ def test_a_person_sees_only_their_own_postings(client: TestClient) -> None:
     finally:
         app.dependency_overrides.clear()
 
-    assert [p["text"] for p in client.get("/api/job-postings").json()] == [POSTING]
+    assert len(client.get("/api/job-postings").json()) == 1
+    assert saved_texts() == [POSTING]
 
 
 def test_every_table_carries_a_user_id() -> None:
@@ -100,7 +113,7 @@ def test_the_worker_titles_a_posting_with_a_model_and_records_the_call(
 
     listed = client.get("/api/job-postings").json()[0]
     assert listed["title"] == "GenAI Engineer at Northwind Labs"
-    assert listed["text"] == POSTING
+    assert saved_texts() == [POSTING]
     assert provider.received[0]["model"] == "groq/openai/gpt-oss-20b"
     assert provider.received[0]["messages"][-1]["content"] == POSTING
     with psycopg.connect(TEST_DB) as conn:
@@ -162,7 +175,7 @@ def test_nul_characters_in_pasted_text_are_removed(client: TestClient) -> None:
     created = client.post("/api/job-postings", json={"text": "Engineer\x00 role"})
 
     assert created.status_code == 201
-    assert created.json()["text"] == "Engineer role"
+    assert saved_texts() == ["Engineer role"]
 
 
 def test_an_unexpected_error_after_a_model_call_is_not_retried(

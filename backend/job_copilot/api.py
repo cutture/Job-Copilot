@@ -94,7 +94,6 @@ class JobPosting(BaseModel):
     id: UUID
     title: str
     source: str
-    text: str
     status: str
     posting_type: str | None
     filter_reason: str | None
@@ -124,7 +123,6 @@ POSTING_FIELDS = (
     "id",
     "title",
     "source",
-    "text",
     "status",
     "posting_type",
     "filter_reason",
