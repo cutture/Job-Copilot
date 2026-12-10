@@ -470,9 +470,11 @@ def _graph() -> Any:
     graph.add_node("write_resume", write_resume, retry_policy=RETRY)
     graph.add_node("write_cover_letter", write_cover_letter, retry_policy=RETRY)
     graph.add_node("verify", verify, retry_policy=RETRY)
+    # The resume and cover letter don't depend on each other, so they're written at the same
+    # time; Verification starts once both are in.
     graph.add_edge(START, "write_resume")
-    graph.add_edge("write_resume", "write_cover_letter")
-    graph.add_edge("write_cover_letter", "verify")
+    graph.add_edge(START, "write_cover_letter")
+    graph.add_edge(["write_resume", "write_cover_letter"], "verify")
     graph.add_edge("verify", END)
     return graph.compile()
 

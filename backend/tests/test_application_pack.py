@@ -1,13 +1,15 @@
 """Apply and Application Pack journeys. Only model providers are faked."""
 
 import json
+import threading
 from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, worker
+from job_copilot import gateway, rating, worker
 from job_copilot.api import app, current_user_id
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_rating import (
@@ -258,20 +260,23 @@ def test_each_part_is_its_own_call_and_verification_sees_no_writing_context(
 
     calls = provider.received[before:]
     tasks = [json.loads(c["messages"][-1]["content"])["task"] for c in calls]
-    assert tasks[:3] == ["resume", "cover_letter", "verify"]
+    # The resume and cover letter are written at the same time, so either may come first.
+    assert sorted(tasks[:2]) == ["cover_letter", "resume"] and tasks[2] == "verify"
+    by_task = {task: call for task, call in zip(tasks[:3], calls[:3], strict=True)}
+    writers = [by_task["resume"], by_task["cover_letter"]]
     # Asked again, Verification is sent only the one line it left out, FastAPI.
     again = json.loads(calls[-1]["messages"][-1]["content"])["statements"]
     assert [s["text"] for s in again] == ["FastAPI"]
     assert {c["model"] for c in calls} == {"anthropic/claude-haiku-5-5"}
     # The cover letter is about the main Requirements only.
-    asked = [json.loads(c["messages"][-1]["content"])["requirements"] for c in calls[:2]]
+    asked = [json.loads(c["messages"][-1]["content"])["requirements"] for c in writers]
     assert "Terraform" in [r["requirement"] for r in asked[0]]
     assert {r["kind"] for r in asked[1]} <= {"hard_blocker", "must_have"}
-    verification = calls[2]
+    verification = by_task["verify"]
     sent = json.dumps(verification["messages"])
     assert POSTING[:40] not in sent
-    assert calls[0]["messages"][0]["content"] not in sent
-    assert calls[1]["messages"][0]["content"] not in sent
+    for writer in writers:
+        assert writer["messages"][0]["content"] not in sent
 
 
 def test_a_failing_model_makes_the_pack_wait_with_a_warning_until_retried(
@@ -414,3 +419,39 @@ def test_applying_needs_confirmed_evidence_to_write_from(
     assert client.get("/api/applications").json() == []
     run_worker()
     assert len(provider.received) == writing_calls
+
+
+def test_the_resume_and_cover_letter_are_written_at_the_same_time(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    posting_id, ids = rated_match(client, provider)
+    write(provider, ids)
+    # Each writer's call waits until the other has started: written one after the other, the
+    # first would wait out the timeout and fail, and the Pack would wait.
+    both_writing = threading.Barrier(2, timeout=10)
+    answer = gateway.call_provider
+
+    def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> Any:
+        try:
+            task = json.loads(messages[-1]["content"]).get("task")
+        except (json.JSONDecodeError, AttributeError):
+            task = None
+        if task in ("resume", "cover_letter"):
+            both_writing.wait()
+        return answer(model, messages, max_tokens)
+
+    monkeypatch.setattr(gateway, "call_provider", call)
+    started = apply(client, posting_id)
+    run_worker()
+
+    pack = client.get(f"/api/applications/{started['id']}").json()["pack"]
+    assert pack["status"] == "ready"
+    # Both drafts are recorded, with their model and cost, against the Application.
+    with psycopg.connect(TEST_DB) as conn:
+        calls = conn.execute(
+            """SELECT step, model, cost_usd FROM model_calls
+               WHERE application_id = %s AND step IN ('pack_resume', 'pack_cover_letter')""",
+            (started["id"],),
+        ).fetchall()
+    assert sorted(step for step, _, _ in calls) == ["pack_cover_letter", "pack_resume"]
+    assert all(model and cost > 0 for _, model, cost in calls)

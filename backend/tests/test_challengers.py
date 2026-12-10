@@ -10,10 +10,11 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, gateway, rating
+from job_copilot import eval_runs, evals, gateway, pack_writing, rating
 from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import DataClass
 from tests.conftest import TEST_DB, FakeProvider
+from tests.test_application_pack import rated_match, write
 from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_rating import answer
 
@@ -265,3 +266,24 @@ def test_a_verification_challenger_run_keeps_rating_and_writing_on_their_models(
         "Writing Application Packs": "Claude Haiku 5.5",
         "Verification": "Claude Sonnet 5.5",
     }
+
+
+def test_a_writing_challenger_writes_both_the_resume_and_the_cover_letter(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    confirm_groq_zdr(client)
+    _, ids = rated_match(client, provider)
+    write(provider, ids)
+    before = len(provider.received)
+
+    # The two are written at the same time; each must still take the Challenger alone.
+    with gateway.challenging(gateway.Challenger("pack", GROQ)):
+        pack_writing.write_pack(OWNER, "A posting", [], pack_writing.pack_evidence(OWNER))
+
+    writers = {
+        task: c["model"]
+        for c in provider.received[before:]
+        if (task := json.loads(c["messages"][-1]["content"]).get("task"))
+        in ("resume", "cover_letter")
+    }
+    assert writers == {"resume": GROQ, "cover_letter": GROQ}
