@@ -22,7 +22,6 @@ from job_copilot.pack_contents import (
     listed,
     regroup,
 )
-from job_copilot.pack_versions import placed_ids, unkeep_absent
 
 # What a new rating sets: a Match rated against the current Evidence has nothing changed.
 CLEARED = "profile_changed = false, profile_change = NULL"
@@ -192,8 +191,8 @@ def deleted(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
             continue
         listing = [RemovedClaim(**r) for r in pack["removed_claims"]]
         # A kept line that left with its job heading isn't kept any more.
-        unkeep_absent(listing, placed_ids(resume, letter))
+        pack_versions.unkeep_absent(listing, pack_versions.placed_ids(resume, letter))
         # Changed documents need reviewing again; a Submitted Pack's review stays.
         pack_versions.rewrite(
-            conn, user_id, pack["id"], (resume, letter), listing + removed, pack["submitted"]
+            conn, user_id, pack["id"], resume, letter, listing + removed, pack["submitted"]
         )

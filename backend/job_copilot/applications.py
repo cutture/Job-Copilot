@@ -41,7 +41,7 @@ from job_copilot.pack_writing import (
 )
 
 # isort: off
-# Re-exported for the tests that build documents through here.
+# Re-exported for the tests that build documents, or name a Claim's kind, through here.
 from job_copilot.pack_writing import (
     claim_kind as claim_kind,
 )
@@ -171,9 +171,6 @@ COST = """(SELECT COALESCE(sum(c.cost_usd), 0) FROM model_calls c
            WHERE c.application_id = a.id AND c.user_id = a.user_id)"""
 
 
-# --- API ---------------------------------------------------------------------------------
-
-
 def _cited_ids(resume: Resume) -> set[int]:
     return {ref.id for claim in resume.all_claims() for ref in claim.evidence if ref.id is not None}
 
@@ -282,7 +279,7 @@ def apply(new: NewApplication, user_id: UserId, response: Response) -> Applicati
             application_id = existing["id"]
         else:
             application_id = created["id"]
-            pack_versions.start(conn, user_id, application_id, version=1)
+            pack_versions.start(conn, user_id, application_id, first=True)
     return application_view(user_id, application_id)
 
 
@@ -464,7 +461,7 @@ def review_pack(application_id: UUID, review: Review, user_id: UserId) -> Applic
 def mark_submitted(application_id: UUID, user_id: UserId) -> ApplicationView:
     """The person says they submitted it themselves; nothing here ever submits."""
     with connect() as conn:
-        sent = pack_versions.to_send(conn, user_id, application_id)
+        sent = pack_versions.settle_submitted(conn, user_id, application_id)
         conn.execute(
             # The version sent is kept with the Application; the others go later.
             """UPDATE applications SET submitted_at = COALESCE(submitted_at, now()),
@@ -488,7 +485,7 @@ def report_outcome(application_id: UUID, report: OutcomeReport, user_id: UserId)
     return application_view(user_id, application_id)
 
 
-# --- Deleting Packs ----------------------------------------------------------------------
+# --- Deleting a Pack, and writing a new one ----------------------------------------------
 
 
 @router.delete("/api/applications/{application_id}/pack")
@@ -503,5 +500,5 @@ def delete_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
 def write_new_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
     """Write a new Pack for an Application whose Pack was deleted."""
     with connect() as conn:
-        pack_versions.write_again(conn, user_id, application_id)
+        pack_versions.start_new_pack(conn, user_id, application_id)
     return application_view(user_id, application_id)

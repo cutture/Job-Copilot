@@ -222,7 +222,7 @@ def _save_placed(
     """
     resume, letter = _placed(pack["draft"], present)
     gone = unkeep_absent(removed, placed_ids(resume, letter))
-    rewrite(conn, user_id, pack["id"], (resume, letter), removed)
+    rewrite(conn, user_id, pack["id"], resume, letter, removed)
     return gone
 
 
@@ -403,17 +403,17 @@ def start(
     user_id: UUID,
     application_id: UUID,
     change_requests: list[str] | None = None,
-    version: int | None = None,
+    first: bool = False,
 ) -> None:
-    """Start a Pack version and queue its writing. A new Application's first is version 1,
-    where its count of versions written starts; any later one takes the next number."""
+    """Start a Pack version and queue its writing. A new Application's first is version 1, which
+    its count of versions written already holds; any later one takes the next number."""
     pack: Any = conn.execute(
         """INSERT INTO application_packs (user_id, application_id, version, change_requests)
            VALUES (%s, %s, %s, %s) RETURNING id""",
         (
             user_id,
             application_id,
-            version or next_version(conn, user_id, application_id),
+            1 if first else next_version(conn, user_id, application_id),
             Jsonb(change_requests or []),
         ),
     ).fetchone()
@@ -433,7 +433,7 @@ def request_changes(conn: Any, user_id: UUID, application_id: UUID, request: str
     start(conn, user_id, application_id, asked)
 
 
-def write_again(conn: Any, user_id: UUID, application_id: UUID) -> None:
+def start_new_pack(conn: Any, user_id: UUID, application_id: UUID) -> None:
     """Start a new Pack for an Application whose Pack was deleted."""
     if latest_pack(conn, user_id, application_id)["id"] is not None:
         raise HTTPException(409, "This Application already has an Application Pack.")
@@ -478,14 +478,13 @@ def settle_written(
     )
 
 
-def settle_waiting(user_id: UUID, pack_id: int, failure: Failure | None) -> None:
-    """A version no model could write waits, for Retry."""
-    with connect() as conn:
-        conn.execute(
-            """UPDATE application_packs SET status = 'waiting', failure = %s
-               WHERE id = %s AND user_id = %s AND status = 'generating'""",
-            (failure, pack_id, user_id),
-        )
+def settle_waiting(conn: Any, user_id: UUID, pack_id: int, failure: Failure | None) -> None:
+    """A version that couldn't be written waits for Retry, with why if it's known."""
+    conn.execute(
+        """UPDATE application_packs SET status = 'waiting', failure = %s
+           WHERE id = %s AND user_id = %s AND status = 'generating'""",
+        (failure, pack_id, user_id),
+    )
 
 
 def retry(user_id: UUID, application_id: UUID) -> None:
@@ -541,13 +540,13 @@ def rewrite(
     conn: Any,
     user_id: UUID,
     pack_id: int,
-    documents: tuple[Resume, CoverLetter],
+    resume: Resume,
+    letter: CoverLetter,
     removed: list[RemovedClaim],
     review_stays: bool = False,
 ) -> None:
     """Save a version's changed documents. They need reviewing again, unless the review stays,
     as a Submitted Pack's does."""
-    resume, letter = documents
     conn.execute(
         """UPDATE application_packs SET resume = %s, cover_letter = %s, removed_claims = %s,
                reviewed_at = CASE WHEN %s THEN reviewed_at END
@@ -573,8 +572,8 @@ def check_reviewed(pack: Any) -> None:
         raise HTTPException(409, NOT_REVIEWED)
 
 
-def to_send(conn: Any, user_id: UUID, application_id: UUID) -> int | None:
-    """The version sent when the person marks the Application Submitted. A ready Pack must be
+def settle_submitted(conn: Any, user_id: UUID, application_id: UUID) -> int | None:
+    """The version Submitted, when the person marks the Application Submitted. A ready Pack must be
     reviewed first. With none ready, they applied with their own resume: any version still
     being written, or waiting, is dropped, so none appears later."""
     pack = latest_pack(conn, user_id, application_id)

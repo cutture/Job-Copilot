@@ -1,5 +1,6 @@
 """Writing an Application Pack: the prompts, the LangGraph workflow that writes the
-resume and cover letter in separate model calls, and Verification.
+resume and cover letter in separate model calls, Verification, and the Pack job, which settles
+the version through pack_versions.
 
 A change to the Pack prompts or Verification, which needs a clean Eval Run, is made here.
 """
@@ -620,13 +621,15 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
     except gateway.GatewayError as error:
         # No model on the Fallback List could take the call, so the Pack waits.
         log.warning("Application Pack waiting: %s", type(error).__name__)
-        pack_versions.settle_waiting(user_id, pack_id, "model_unavailable")
+        with connect() as conn:
+            pack_versions.settle_waiting(conn, user_id, pack_id, "model_unavailable")
         return
     except (ValueError, KeyError, TypeError) as error:
         # Where an answer stopped being JSON, never its text.
         where = f" at character {error.pos}" if isinstance(error, json.JSONDecodeError) else ""
         log.warning("Application Pack answer unusable: %s%s", type(error).__name__, where)
-        pack_versions.settle_waiting(user_id, pack_id, "unusable_answer")
+        with connect() as conn:
+            pack_versions.settle_waiting(conn, user_id, pack_id, "unusable_answer")
         return
     with connect() as conn:
         if not pack_versions.still_writing(conn, user_id, pack_id):
@@ -655,4 +658,5 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
 
 
 def pack_failed(user_id: UUID, payload: dict[str, Any]) -> None:
-    pack_versions.settle_waiting(user_id, payload["pack_id"], None)
+    with connect() as conn:
+        pack_versions.settle_waiting(conn, user_id, payload["pack_id"], None)
