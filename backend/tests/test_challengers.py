@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from job_copilot import eval_runs, evals, gateway, pack_writing, rating
 from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import DataClass
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, task_of
 from tests.test_application_pack import rated_match, write
 from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_rating import answer
@@ -276,14 +276,14 @@ def test_a_writing_challenger_writes_both_the_resume_and_the_cover_letter(
     write(provider, ids)
     before = len(provider.received)
 
-    # The two are written at the same time; each must still take the Challenger alone.
+    # The two are written at the same time, in LangGraph's threads; the Challenger set here
+    # must still reach both.
     with gateway.challenging(gateway.Challenger("pack", GROQ)):
         pack_writing.write_pack(OWNER, "A posting", [], pack_writing.pack_evidence(OWNER))
 
     writers = {
         task: c["model"]
         for c in provider.received[before:]
-        if (task := json.loads(c["messages"][-1]["content"]).get("task"))
-        in ("resume", "cover_letter")
+        if (task := task_of(c["messages"])) in ("resume", "cover_letter")
     }
     assert writers == {"resume": GROQ, "cover_letter": GROQ}

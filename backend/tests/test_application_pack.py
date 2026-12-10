@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import gateway, rating, worker
 from job_copilot.api import app, current_user_id
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, task_of
 from tests.test_rating import (
     POSTING,
     add_evidence,
@@ -432,11 +432,7 @@ def test_the_resume_and_cover_letter_are_written_at_the_same_time(
     answer = gateway.call_provider
 
     def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> Any:
-        try:
-            task = json.loads(messages[-1]["content"]).get("task")
-        except (json.JSONDecodeError, AttributeError):
-            task = None
-        if task in ("resume", "cover_letter"):
+        if task_of(messages) in ("resume", "cover_letter"):
             both_writing.wait()
         return answer(model, messages, max_tokens)
 
@@ -444,6 +440,7 @@ def test_the_resume_and_cover_letter_are_written_at_the_same_time(
     started = apply(client, posting_id)
     run_worker()
 
+    assert not both_writing.broken, "The resume and cover letter were written one at a time"
     pack = client.get(f"/api/applications/{started['id']}").json()["pack"]
     assert pack["status"] == "ready"
     # Both drafts are recorded, with their model and cost, against the Application.

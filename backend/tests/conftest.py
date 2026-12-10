@@ -66,6 +66,15 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+def task_of(messages: list[dict[str, str]]) -> str | None:
+    """The "task" a request's user message names, or None when it isn't such a request."""
+    try:
+        task = json.loads(messages[-1]["content"]).get("task")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    return task if isinstance(task, str) else None
+
+
 @dataclass
 class FakeProvider:
     """Stands in for model providers and records everything it receives."""
@@ -98,11 +107,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
         if model in fake.errors:
             raise fake.errors[model]
         text = fake.answers.get(model, fake.text)
-        try:
-            task = json.loads(messages[-1]["content"]).get("task")
-        except (json.JSONDecodeError, AttributeError):
-            task = None
-        text = fake.tasks.get(task, text) if isinstance(task, str) else text
+        task = task_of(messages)
+        text = fake.tasks.get(task, text) if task else text
         return gateway.ProviderAnswer(text, fake.input_tokens, fake.output_tokens)
 
     monkeypatch.setattr(gateway, "call_provider", call)
