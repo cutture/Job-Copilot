@@ -23,6 +23,7 @@ from job_copilot import (
     github,
     jobs,
     model_settings,
+    postings,
     profile,
     rating,
     retention,
@@ -138,9 +139,6 @@ POSTING_FIELDS = (
     "nearby",
 )
 COLUMNS = ", ".join(POSTING_FIELDS)
-NOT_WAITING_TO_RATE = (
-    "This Job Posting isn't waiting to be rated again. Reload the page to see it as it is now."
-)
 MATCH_FIELDS = (
     "band",
     "reasons",
@@ -166,24 +164,14 @@ def paste_posting(posting: PastedPosting, user_id: UserId) -> JobPosting:
                 VALUES (%s, %s, %s, %s) RETURNING {COLUMNS}""",
             (user_id, MANUAL_SOURCE, title, posting.text),
         ).fetchone()
-        search.queue_processing(conn, user_id, row["id"])
+        postings.queue_processing(conn, user_id, row["id"])
     return JobPosting(**row, expired=False)
 
 
 @app.post("/api/job-postings/{posting_id}/retry-rating", status_code=202)
 def retry_rating(posting_id: UUID, user_id: UserId) -> None:
     """Rate a posting that couldn't be rated again, starting a paused rating step at once."""
-    with connect() as conn:
-        updated = conn.execute(
-            """UPDATE job_postings SET status = 'received'
-               WHERE id = %s AND user_id = %s AND status = 'not_rated'""",
-            (posting_id, user_id),
-        ).rowcount
-        if updated:
-            rating.queue_rating(conn, user_id, posting_id)
-    if not updated:
-        raise HTTPException(409, NOT_WAITING_TO_RATE)
-    gateway.resume_steps(user_id, jobs.STEPS_OF["rate_match"])
+    postings.retry_rating(user_id, posting_id)
 
 
 class RescoreRequest(BaseModel):
@@ -224,10 +212,7 @@ def list_postings(user_id: UserId) -> list[JobPosting]:
                        p.expired_at IS NOT NULL AS expired, a.id AS application_id,
                        CASE WHEN p.status = 'filtered' AND a.id IS NULL
                             THEN {retention.FILTERED_DELETES_ON} END AS deletes_on,
-                       CASE WHEN p.status <> 'received' THEN NULL
-                            WHEN m.job_posting_id IS NOT NULL THEN 'rated'
-                            WHEN {rating.RATING_QUEUED} THEN 'rating'
-                            ELSE 'waiting' END AS rating_state,
+                       {postings.RATING_STATE} AS rating_state,
                        COALESCE({rating.RESCORING}, false) AS rescoring
                 FROM job_postings p
                 LEFT JOIN matches m ON m.job_posting_id = p.id AND m.user_id = p.user_id

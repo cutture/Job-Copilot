@@ -4,15 +4,15 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from job_copilot import (
     check_in_email,
     eval_runs,
-    filter,
     jobs,
     pack_writing,
+    postings,
     profile,
     rating,
     retention,
@@ -24,127 +24,18 @@ from job_copilot.jobs import JobKind
 log = logging.getLogger(__name__)
 
 IDLE_SECONDS = 2.0
-MAX_TITLE_LENGTH = 120
-
-
-def _clean_title(answer: str) -> str | None:
-    """Model output is untrusted: keep one short line with no control characters."""
-    for line in answer.splitlines():
-        title = profile.strip_controls(line)
-        if title:
-            return title[:MAX_TITLE_LENGTH]
-    return None
-
-
-def _process_posting(user_id: UUID, posting_id: str) -> None:
-    with connect() as conn:
-        posting = conn.execute(
-            "SELECT text, search_id FROM job_postings WHERE id = %s AND user_id = %s",
-            (posting_id, user_id),
-        ).fetchone()
-    if posting is None:
-        return
-    if not filter.is_english(posting["text"]):
-        _save(user_id, posting_id, status="filtered", reason="Not written in English")
-        return
-    facts = filter.read_facts(user_id, posting["text"])
-    title = _clean_title(facts.title)
-    if title is None:
-        raise ValueError("The model returned no title")
-    decision = filter.decide(facts, filter.preferences_for(user_id))
-    with connect() as conn:
-        decision = filter.limit_nearby(conn, user_id, posting_id, decision)
-        _write(
-            conn,
-            user_id,
-            posting_id,
-            status="received" if decision.passed else "filtered",
-            reason=decision.reason,
-            title=title,
-            posting_type=facts.posting_type,
-            salary_note=decision.salary_note,
-            nearby=decision.nearby_place is not None,
-        )
-        # A pasted posting is rated at once; a search's wait for the rest of its run.
-        if decision.passed and posting["search_id"] is None:
-            rating.queue_rating(conn, user_id, posting_id)
-
-
-def _save(
-    user_id: UUID,
-    posting_id: str,
-    *,
-    status: str,
-    reason: str | None,
-    title: str | None = None,
-    posting_type: str | None = None,
-    salary_note: str | None = None,
-    nearby: bool = False,
-) -> None:
-    with connect() as conn:
-        _write(
-            conn,
-            user_id,
-            posting_id,
-            status=status,
-            reason=reason,
-            title=title,
-            posting_type=posting_type,
-            salary_note=salary_note,
-            nearby=nearby,
-        )
-
-
-def _write(
-    conn: Any,
-    user_id: UUID,
-    posting_id: str,
-    *,
-    status: str,
-    reason: str | None,
-    title: str | None = None,
-    posting_type: str | None = None,
-    salary_note: str | None = None,
-    nearby: bool = False,
-) -> None:
-    conn.execute(
-        # A Source gives its own title; only pasted postings need the model's.
-        """UPDATE job_postings SET status = %s, filter_reason = %s,
-                   title = CASE WHEN external_id IS NULL THEN COALESCE(%s, title) ELSE title END,
-                   posting_type = %s, salary_note = %s, nearby = %s
-               WHERE id = %s AND user_id = %s""",
-        (status, reason, title, posting_type, salary_note, nearby, posting_id, user_id),
-    )
-
-
-def _mark_unavailable(user_id: UUID, posting_id: str) -> None:
-    with connect() as conn:
-        conn.execute(
-            "UPDATE job_postings SET status = 'model_unavailable' WHERE id = %s AND user_id = %s",
-            (posting_id, user_id),
-        )
-
-
-def _process_posting_job(user_id: UUID, payload: dict[str, Any]) -> None:
-    _process_posting(user_id, payload["job_posting_id"])
-
-
-def _posting_failed(user_id: UUID, payload: dict[str, Any]) -> None:
-    _mark_unavailable(user_id, payload["job_posting_id"])
 
 
 Handler = Callable[[UUID, dict[str, Any]], None]
 
 
-def _run_eval_case(user_id: UUID, payload: dict[str, Any]) -> None:
-    # Imported here, so only the worker loads DeepEval, and only when evals run.
-    from job_copilot import evals
+class Handlers(NamedTuple):
+    """A kind of job: its work, what to record if it fails, so one failure never blocks the
+    queue, and what follows once it's done, whether it worked or not."""
 
-    evals.run_queued_case(user_id, payload["run_id"], payload["case_id"])
-
-
-def _eval_case_failed(user_id: UUID, payload: dict[str, Any]) -> None:
-    eval_runs.case_not_recorded(user_id, payload["run_id"], payload["case_id"])
+    work: Handler
+    failed: Handler
+    after: Handler | None = None
 
 
 # The day clean-up last ran, so it runs once a day while the app is running.
@@ -179,25 +70,17 @@ def queue_eval_run_after_a_change() -> None:
     eval_runs.queue_run_after_a_change(current_user_id())
 
 
-# Each kind of job, and what to record if it fails, so one failure never blocks the queue.
-HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
-    "process_posting": (_process_posting_job, _posting_failed),
-    "extract_evidence": (profile.extract_evidence, profile.mark_extraction_failed),
-    "rate_match": (rating.rate_match, rating.mark_not_rated),
-    "rescore_match": (rating.rescore_match, rating.rescore_failed),
-    "search": (search.run_search, search.finish_search),
-    "generate_pack": (pack_writing.generate_pack, pack_writing.pack_failed),
-    jobs.EVAL_CASE: (_run_eval_case, _eval_case_failed),
+HANDLERS: dict[JobKind, Handlers] = {
+    "process_posting": Handlers(
+        postings.process_posting, postings.posting_failed, postings.after_filter
+    ),
+    "extract_evidence": Handlers(profile.extract_evidence, profile.mark_extraction_failed),
+    "rate_match": Handlers(rating.rate_match, postings.rating_failed),
+    "rescore_match": Handlers(rating.rescore_match, rating.rescore_failed),
+    "search": Handlers(search.run_search, search.finish_search, postings.after_search),
+    "generate_pack": Handlers(pack_writing.generate_pack, pack_writing.pack_failed),
+    jobs.EVAL_CASE: Handlers(eval_runs.run_case, eval_runs.case_failed, eval_runs.case_done),
 }
-
-
-def _found_by_search(user_id: UUID, posting_id: str) -> bool:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT search_id FROM job_postings WHERE id = %s AND user_id = %s",
-            (posting_id, user_id),
-        ).fetchone()
-    return row is not None and row["search_id"] is not None
 
 
 def _run(job: dict[str, Any]) -> None:
@@ -206,7 +89,7 @@ def _run(job: dict[str, Any]) -> None:
         if handlers is None:
             log.error("Dropped job with unknown kind: %s", job["kind"])
             return
-        work, on_failure = handlers
+        work, on_failure, _ = handlers
         try:
             work(job["user_id"], job["payload"])
         except Exception as error:
@@ -214,22 +97,16 @@ def _run(job: dict[str, Any]) -> None:
             try:
                 on_failure(job["user_id"], job["payload"])
             except Exception as error:
-                # Logged, so the job is still done and an Eval Run still finishes below.
+                # Logged, so the job is still done and what follows it still runs below.
                 log.warning(
                     "Recording a failed %s job failed: %s", job["kind"], type(error).__name__
                 )
     finally:
-        # Done before the checks below, which wait for work still queued or running.
+        # Done before what follows, which may wait for work still queued or running.
         with connect() as conn:
             jobs.done(conn, job)
-    if job["kind"] == jobs.EVAL_CASE:
-        eval_runs.finish_runs(job["user_id"], job["payload"]["run_id"])
-    # A search, or Filter on one of its postings, may be the last step before its ratings start.
-    if job["kind"] == "search" or (
-        job["kind"] == "process_posting"
-        and _found_by_search(job["user_id"], job["payload"]["job_posting_id"])
-    ):
-        rating.queue_ratings(job["user_id"])
+    if handlers is not None and handlers.after is not None:
+        handlers.after(job["user_id"], job["payload"])
 
 
 def run_once() -> bool:

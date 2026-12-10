@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import api, applications, challengers, pack_versions
+from job_copilot import applications, challengers, pack_versions, postings
 
 GONE = "00000000-0000-0000-0000-00000000dead"
 
@@ -41,7 +41,7 @@ def test_a_missing_item_says_where_to_go_next(client: TestClient, method: str, p
         pack_versions.NOT_KEPT,
         pack_versions.PACK_NOT_WAITING,
         applications.ONLY_RATED,
-        api.NOT_WAITING_TO_RATE,
+        postings.NOT_WAITING_TO_RATE,
         challengers.NOT_RECOMMENDED,
     ],
 )

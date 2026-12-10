@@ -171,6 +171,19 @@ class Greenhouse(EmployerSource):
         )
         return f"https://{host}/{board.token}"
 
+    def form(self, api_host: Any, token: Any, external_id: Any) -> dict[str, Any] | None:
+        """A saved posting's application form, or None when what was saved can't make a safe
+        URL. The parts are checked again before they do: a known Greenhouse API host, a valid
+        board token and a job number."""
+        job = str(external_id or "")
+        if (
+            api_host not in set(self.HOSTS.values())
+            or not TOKEN.match(str(token or ""))
+            or not (job.isascii() and job.isdigit())
+        ):
+            return None
+        return self.questions(Board(self.source, api_host, token), job)
+
     def questions(self, board: Board, external_id: str) -> dict[str, Any]:
         """The job's application form: its questions, and its compliance and demographic ones."""
         found: dict[str, Any] = fetch_json(f"{self._api(board)}/jobs/{external_id}?questions=true")

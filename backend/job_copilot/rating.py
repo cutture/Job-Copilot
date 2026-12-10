@@ -627,14 +627,6 @@ def queue_rescores(user_id: UUID, posting_ids: list[UUID]) -> int:
     return len(rows)
 
 
-def mark_not_rated(user_id: UUID, payload: dict[str, Any]) -> None:
-    with connect() as conn:
-        conn.execute(
-            "UPDATE job_postings SET status = 'not_rated' WHERE id = %s AND user_id = %s",
-            (payload["job_posting_id"], user_id),
-        )
-
-
 def queue_rating(conn: Any, user_id: UUID, posting_id: UUID | str) -> None:
     """Rate one posting the person asked for, outside any search's ratings per run, unless rated."""
     if not conn.execute(

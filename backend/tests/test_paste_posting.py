@@ -4,7 +4,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import worker
+from job_copilot import filter, worker
 from job_copilot.api import app, current_user_id
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
@@ -172,11 +172,12 @@ def test_nul_characters_in_pasted_text_are_removed(client: TestClient) -> None:
 def test_an_unexpected_error_after_a_model_call_is_not_retried(
     client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # No honest posting breaks title cleaning: a broken step reaches the no-pay-twice guard.
-    def broken(_: str) -> str:
+    # No honest posting breaks Filter's decision: a broken step after the model call reaches
+    # the no-pay-twice guard.
+    def broken(*_: object) -> None:
         raise RuntimeError("unexpected")
 
-    monkeypatch.setattr(worker, "_clean_title", broken)
+    monkeypatch.setattr(filter, "decide", broken)
     client.post("/api/job-postings", json={"text": POSTING})
 
     assert worker.run_once() is True

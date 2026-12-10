@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from job_copilot import eval_runs, jobs, sources
+from job_copilot import eval_runs, jobs, postings, sources
 from job_copilot.db import UserId, connect
 from job_copilot.profile import ensure_profile
 
@@ -24,11 +24,6 @@ SEARCH_TIMEOUT = timedelta(minutes=30)
 
 def daily_limit() -> int:
     return int(os.environ.get("SEARCHES_PER_DAY", "5"))
-
-
-def queue_processing(conn: Any, user_id: UUID, *posting_ids: Any) -> None:
-    """Queue processing for each posting, in order, in one batch."""
-    jobs.queue(conn, user_id, "process_posting", *({"job_posting_id": str(p)} for p in posting_ids))
 
 
 # --- API ---------------------------------------------------------------------------------
@@ -209,36 +204,12 @@ def search_now(user_id: UserId) -> SearchStatus:
 # --- Search job --------------------------------------------------------------------------
 
 
-# After a preference change, Filter runs again on these; otherwise only on those it couldn't read.
-AFTER_PREFERENCE_CHANGE = ["received", "filtered", "model_unavailable", "not_rated"]
-MODEL_COULDNT_READ = ["model_unavailable"]
-
-
-def _filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) -> None:
-    """Run Filter again on postings with these statuses still in the Search Window."""
-    # A posting the person has applied to keeps its rating.
-    rows = conn.execute(
-        """UPDATE job_postings SET status = 'queued', filter_reason = NULL, nearby = false
-           WHERE user_id = %s AND expired_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM applications a
-                             WHERE a.job_posting_id = job_postings.id
-                               AND a.user_id = job_postings.user_id)
-             AND status = ANY(%s)
-             AND COALESCE(posted_on, created_at::date) >= current_date - %s
-           RETURNING id, COALESCE(posted_on, created_at::date) AS posted""",
-        (user_id, statuses, window),
-    ).fetchall()
-    # Newest first, so a search's Nearby places go to its newest postings again.
-    newest_first = sorted(rows, key=lambda r: r["posted"], reverse=True)
-    queue_processing(conn, user_id, *(row["id"] for row in newest_first))
-
-
 def _save_postings(
     conn: Any,
     user_id: UUID,
     entry: dict[str, Any],
     board: sources.Board,
-    postings: list[sources.SourcePosting],
+    found: list[sources.SourcePosting],
     window: int,
     search_id: int | None = None,
 ) -> None:
@@ -260,11 +231,11 @@ def _save_postings(
         for row in conn.execute(
             """SELECT external_id FROM job_postings
                WHERE user_id = %s AND source = %s AND external_id = ANY(%s)""",
-            (user_id, board.source, [posting.external_id for posting in postings]),
+            (user_id, board.source, [posting.external_id for posting in found]),
         ).fetchall()
     }
     # Newest first, so a search's two Nearby postings are the newest ones it finds.
-    newest_first = sorted(postings, key=lambda p: p.posted_on or today, reverse=True)
+    newest_first = sorted(found, key=lambda p: p.posted_on or today, reverse=True)
     new = []
     for posting in newest_first:
         posted_on = posting.posted_on or today
@@ -308,9 +279,9 @@ def _save_postings(
                     inserted.append(row["id"])
                 if not cursor.nextset():
                     break
-        queue_processing(conn, user_id, *inserted)
+        postings.queue_processing(conn, user_id, *inserted)
     if adapter.expires_when_missing:
-        listed = [posting.external_id for posting in postings]
+        listed = [posting.external_id for posting in found]
         conn.execute(
             """UPDATE job_postings SET expired_at = CASE WHEN external_id = ANY(%s) THEN NULL
                                                          ELSE COALESCE(expired_at, now()) END
@@ -350,11 +321,13 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
             (user_id,),
         ).fetchone()
         window = profile["search_window_days"]
-        _filter_again(
+        postings.filter_again(
             conn,
             user_id,
             window,
-            AFTER_PREFERENCE_CHANGE if profile["recheck_due"] else MODEL_COULDNT_READ,
+            postings.AFTER_PREFERENCE_CHANGE
+            if profile["recheck_due"]
+            else postings.MODEL_COULDNT_READ,
         )
         conn.execute("UPDATE profiles SET recheck_due = false WHERE user_id = %s", (user_id,))
         entries = conn.execute(
@@ -379,11 +352,9 @@ def run_search(user_id: UUID, payload: dict[str, Any]) -> None:
             continue
         board = sources.Board(entry["source"], entry["api_host"], entry["token"])
         try:
-            postings = adapter.postings(board, profile["roles"])
+            found = adapter.postings(board, profile["roles"])
             with connect() as conn:
-                _save_postings(
-                    conn, user_id, entry, board, postings, window, payload.get("search_id")
-                )
+                _save_postings(conn, user_id, entry, board, found, window, payload.get("search_id"))
                 conn.execute(
                     """UPDATE watchlist SET failure = %s, last_checked_at = now()
                        WHERE id = %s AND user_id = %s""",

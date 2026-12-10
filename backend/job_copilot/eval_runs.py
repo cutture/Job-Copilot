@@ -512,3 +512,21 @@ def eval_status(conn: Any, user_id: UUID) -> EvalStatus:
 def get_eval_status(user_id: UserId) -> EvalStatus:
     with connect() as conn:
         return eval_status(conn, user_id)
+
+
+# --- The Eval Case job -------------------------------------------------------------------
+
+
+def run_case(user_id: UUID, payload: dict[str, Any]) -> None:
+    # Imported here, so only the worker loads DeepEval, and only when evals run.
+    from job_copilot import evals
+
+    evals.run_queued_case(user_id, payload["run_id"], payload["case_id"])
+
+
+def case_failed(user_id: UUID, payload: dict[str, Any]) -> None:
+    case_not_recorded(user_id, payload["run_id"], payload["case_id"])
+
+
+def case_done(user_id: UUID, payload: dict[str, Any]) -> None:
+    finish_runs(user_id, payload["run_id"])

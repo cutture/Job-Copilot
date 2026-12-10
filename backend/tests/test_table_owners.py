@@ -63,3 +63,42 @@ def test_only_its_owner_sets_an_owned_column() -> None:
         if path.stem != COLUMN_OWNERS[column]
     ]
     assert failures == []
+
+
+# A column one module alone may set, in a table others write too: (table, column), and module.
+# Read per statement, as "status" is a column of several tables.
+STATEMENT_COLUMN_OWNERS = {("job_postings", "status"): "postings"}
+
+
+def sets_column(sql: str, table: str, column: str) -> bool:
+    """Whether a statement writing the table assigns the column, or inserts a value for it."""
+    if table not in writes(sql):
+        return False
+    assigned = re.search(rf"(?<![.\w]){column}\s*=(?!=)", sql)
+    inserted = re.search(rf"INSERT\s+INTO\s+{table}\b[^(]*\([^)]*\b{column}\b", sql)
+    return bool(assigned or inserted)
+
+
+def test_the_check_finds_a_tables_column_set_or_inserted() -> None:
+    assert sets_column(
+        "UPDATE job_postings SET status = 'x' WHERE id = %s", "job_postings", "status"
+    )
+    assert sets_column(
+        "INSERT INTO job_postings (user_id, status) VALUES (%s, %s)", "job_postings", "status"
+    )
+    assert not sets_column("UPDATE application_packs SET status = 'x'", "job_postings", "status")
+    assert not sets_column("UPDATE job_postings SET expired_at = now()", "job_postings", "status")
+    assert not sets_column(
+        "SELECT 1 FROM job_postings p WHERE p.status = 'x'", "job_postings", "status"
+    )
+
+
+def test_only_its_owner_sets_an_owned_column_of_a_table() -> None:
+    failures = [
+        f"{path.name}:{line} sets {table}.{column}"
+        for path in sorted(SOURCE.glob("*.py"))
+        for line, sql in sql_strings(path)
+        for (table, column), owner in STATEMENT_COLUMN_OWNERS.items()
+        if sets_column(sql, table, column) and path.stem != owner
+    ]
+    assert failures == []

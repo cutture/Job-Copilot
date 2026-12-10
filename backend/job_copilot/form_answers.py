@@ -296,21 +296,13 @@ def _source_questions(app: Any) -> tuple[list[Question], Origin, str]:
     common = [Question(question=q, kind=k, field=f) for q, k, f in COMMON]
     if app["source"] != sources.GREENHOUSE.source:
         return common, "common", NOT_PUBLISHED
-    job = str(app["external_id"] or "")
-    # The stored parts are checked again before they make a URL: a known Greenhouse API host,
-    # a valid board token and a job number.
-    if (
-        app["api_host"] not in set(sources.Greenhouse.HOSTS.values())
-        or not sources.TOKEN.match(str(app["token"] or ""))
-        or not (job.isascii() and job.isdigit())
-    ):
-        return common, "common", OFF_WATCHLIST
-    board = sources.Board(sources.GREENHOUSE.source, app["api_host"], app["token"])
     try:
-        form = sources.GREENHOUSE.questions(board, job)
+        form = sources.GREENHOUSE.form(app["api_host"], app["token"], app["external_id"])
     except (httpx.HTTPError, ValueError) as error:
         log.warning("Greenhouse questions unavailable: %s", type(error).__name__)
         return common, "common", UNREACHABLE
+    if form is None:
+        return common, "common", OFF_WATCHLIST
     found = greenhouse_questions(form if isinstance(form, dict) else {})
     if not found:
         return common, "common", NO_QUESTIONS

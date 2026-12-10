@@ -120,7 +120,10 @@ def no_search_day_evals(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     """A search queues the day's Eval Runs for real; only tests marked for it run their cases,
     so a test that searches and drains the queue doesn't run every case as well."""
     if request.node.get_closest_marker("search_day_evals") is None:
-        skipped = (lambda *args: None, lambda *args: None)
+        # The case does nothing, but its run still finishes, as after any case.
+        skipped = worker.HANDLERS[jobs.EVAL_CASE]._replace(
+            work=lambda *args: None, failed=lambda *args: None
+        )
         monkeypatch.setitem(worker.HANDLERS, jobs.EVAL_CASE, skipped)
 
 
