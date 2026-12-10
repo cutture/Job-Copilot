@@ -22,6 +22,10 @@ from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID, connect
 
 log = logging.getLogger(__name__)
 
+# litellm would download its price list as it loads; the app prices calls itself, so it never
+# needs that request. Set before litellm is first imported, in any process.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
 CALL_TIMEOUT_SECONDS = 60
 TRACE_TIMEOUT_SECONDS = 5
 PER_TOKEN = Decimal("0.000001")

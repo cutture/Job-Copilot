@@ -78,7 +78,6 @@ def test_each_call_records_model_tokens_and_cost(provider: FakeProvider) -> None
 def test_a_call_still_counts_when_its_application_was_deleted_meanwhile(
     provider: FakeProvider,
 ) -> None:
-    # A slow call can end after its Application is deleted; its spending still counts.
     provider.input_tokens, provider.output_tokens = 1_000_000, 1_000_000
     gone = UUID("00000000-0000-0000-0000-0000000000aa")
 
@@ -93,6 +92,8 @@ def test_a_call_still_counts_when_its_application_was_deleted_meanwhile(
     )
 
     assert calls() == [(HAIKU, 1_000_000, 1_000_000, Decimal("0.600000"), None)]
+    with psycopg.connect(TEST_DB) as conn:
+        assert conn.execute("SELECT application_id FROM model_calls").fetchall() == [(None,)]
 
 
 def test_free_model_calls_are_recorded_at_no_cost(provider: FakeProvider) -> None:
