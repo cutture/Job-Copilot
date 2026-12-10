@@ -1,4 +1,5 @@
-"""The Eval Runs page, whether evals are failing, and starting and finishing each run.
+"""The Eval Runs page, whether evals are failing, starting and finishing each run, deleting
+runs past their retention period, and the runs Challengers compare.
 
 It never runs a case, so it doesn't import DeepEval. A run fails when a case whose
 labels the owner has checked fails; unchecked cases show but aren't trusted yet. A run where
@@ -8,9 +9,10 @@ nothing checked passed or failed, as when the budget is used up, changes nothing
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import StrEnum
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -151,14 +153,19 @@ def record_result(
 # On free models only, a search day's run happens at most this often, to spare their limits.
 FREE_RUN_EVERY_DAYS = 7
 
-# Why a run on the person's models starts: a search day, a change to the prompts or
-# Verification, the owner asking, or now, as when a step's model changes. A Challenger is a
-# reason too: its weekly trial.
-SEARCH_DAY: Final = "search_day"
-AFTER_A_CHANGE: Final = "after_a_change"
-ASKED: Final = "asked"
-NOW: Final = "now"
-Reason = Literal["search_day", "after_a_change", "asked", "now"] | Challenger
+
+class Reason(StrEnum):
+    """Why a run on the person's models starts. A Challenger is a reason too: its weekly
+    trial."""
+
+    SEARCH_DAY = "search_day"
+    # The prompts or Verification changed since the person's last run.
+    AFTER_A_CHANGE = "after_a_change"
+    # The owner pressed Run evals now.
+    ASKED = "asked"
+    # A step's approved model changed.
+    MODEL_CHANGED = "model_changed"
+
 
 # Taken by anything that starts a run on the person's models, so two can't start together.
 RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('eval run on the person''s models'))"
@@ -168,7 +175,10 @@ RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS 
 
 
 def start(
-    owner: UUID, reason: Reason, now: datetime | None = None, cases_file: Path = CASES_FILE
+    owner: UUID,
+    reason: Reason | Challenger,
+    now: datetime | None = None,
+    cases_file: Path = CASES_FILE,
 ) -> bool:
     """Start an Eval Run for a reason, unless that reason's rules say none is due; each case
     is its own queued job. Whether a run on the person's models started.
@@ -177,52 +187,59 @@ def start(
     isn't used.
     """
     now = now or datetime.now(UTC)
-    if not isinstance(reason, str):
+    if isinstance(reason, gateway.Challenger):
         _start_challenger(owner, reason, now, cases_file)
         return False
-    days = 1 if reason != SEARCH_DAY or gateway.model_status(owner).paid else FREE_RUN_EVERY_DAYS
+    # Read before the connection opens, as reading it takes a connection of its own.
+    free = reason == Reason.SEARCH_DAY and not gateway.model_status(owner).paid
     with connect() as conn:
         conn.execute(RUN_LOCK)
-        started = reason == NOW or _due(conn, owner, reason, now, days)
+        started = _due(conn, owner, reason, now, free)
         if started:
             case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
             _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
-    if reason == SEARCH_DAY:
+    if reason == Reason.SEARCH_DAY:
         for challenger in CHALLENGERS:
             _start_challenger(owner, challenger, now, cases_file)
     return started
 
 
-def _due(conn: Any, owner: UUID, reason: str, now: datetime, days: int) -> bool:
-    """Whether a run is due on the person's models: never while one is under way.
+def _due(conn: Any, owner: UUID, reason: Reason, now: datetime, free: bool) -> bool:
+    """Whether a run on the person's models is due, for each reason.
 
-    One the owner asks for is due then. A search day's is due unless one started today, or
-    this week on free models only. A change's is due only for someone who has run evals
-    before, and only once per change: any run on it counts, even one that failed, so restarts
-    don't spend again. The banner asks more, a passing run, so it stays until a search-day or
-    requested run passes.
+    A changed model is checked at once, even while a run is under way. Otherwise none is due
+    while one is under way, so runs never pile up in the queue.
     """
-    # An earlier run still under way counts as today's, so runs never pile up in the queue.
+    if reason == Reason.MODEL_CHANGED:
+        return True
     if conn.execute(RUNNING, (owner,)).fetchone():
         return False
-    if reason == ASKED:
-        return True
-    if reason == SEARCH_DAY:
-        recent = conn.execute(
-            # The day starts at midnight UTC, whatever the database's time zone.
-            """SELECT 1 FROM eval_runs WHERE user_id = %(owner)s
-               AND challenger_model IS NULL
-               AND started_at >= date_trunc('day', %(now)s::timestamptz AT TIME ZONE 'UTC')
-                                 AT TIME ZONE 'UTC' - (%(days)s - 1) * interval '1 day'""",
-            {"owner": owner, "now": now, "days": days},
-        ).fetchone()
-        return recent is None
-    own_runs: Any = conn.execute(
-        """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked, count(*) AS runs
-           FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",
-        (_fingerprint(), owner),
-    ).fetchone()
-    return bool(own_runs["runs"] and not own_runs["checked"])
+    match reason:
+        case Reason.ASKED:
+            return True
+        case Reason.SEARCH_DAY:
+            # Due unless one started today, or this week on free models only.
+            days = FREE_RUN_EVERY_DAYS if free else 1
+            recent = conn.execute(
+                # The day starts at midnight UTC, whatever the database's time zone.
+                """SELECT 1 FROM eval_runs WHERE user_id = %(owner)s
+                   AND challenger_model IS NULL
+                   AND started_at >= date_trunc('day', %(now)s::timestamptz AT TIME ZONE 'UTC')
+                                     AT TIME ZONE 'UTC' - (%(days)s - 1) * interval '1 day'""",
+                {"owner": owner, "now": now, "days": days},
+            ).fetchone()
+            return recent is None
+        case Reason.AFTER_A_CHANGE:
+            # Only for someone who has run evals before, and only once per change: any run
+            # on it counts, even one that failed, so restarts don't spend again. The banner
+            # asks more, a passing run, so it stays until a search-day or requested run passes.
+            own_runs: Any = conn.execute(
+                """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked,
+                          count(*) AS runs
+                   FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",
+                (_fingerprint(), owner),
+            ).fetchone()
+            return bool(own_runs["runs"] and not own_runs["checked"])
 
 
 def _start_challenger(owner: UUID, challenger: Challenger, now: datetime, cases_file: Path) -> None:
@@ -476,7 +493,7 @@ def get_eval_plan(user_id: UserId) -> EvalPlan:
 @router.post("/api/eval-runs/now", status_code=202)
 def run_evals_now(user_id: UserId) -> EvalPlan:
     """Start an Eval Run on the person's models now, unless one is already under way."""
-    if not start(user_id, ASKED):
+    if not start(user_id, Reason.ASKED):
         raise HTTPException(
             409, "An Eval Run is already running. Its results show here when it finishes."
         )
@@ -534,7 +551,7 @@ def case_done(user_id: UUID, payload: dict[str, Any]) -> None:
 
 # An Eval Run is kept this long, then deleted with its results.
 RUN_MONTHS = 12
-DELETES_ON = f"(r.started_at + interval '{RUN_MONTHS} months')::date"
+_DELETES_ON = f"(r.started_at + interval '{RUN_MONTHS} months')::date"
 
 
 def delete_due(conn: Any, owner: UUID) -> None:
@@ -542,11 +559,11 @@ def delete_due(conn: Any, owner: UUID) -> None:
     conn.execute(
         f"""DELETE FROM eval_results e USING eval_runs r
             WHERE e.run_id = r.id AND e.user_id = r.user_id AND r.user_id = %s
-              AND {DELETES_ON} <= current_date""",
+              AND {_DELETES_ON} <= current_date""",
         (owner,),
     )
     conn.execute(
-        f"DELETE FROM eval_runs r WHERE user_id = %s AND {DELETES_ON} <= current_date",
+        f"DELETE FROM eval_runs r WHERE user_id = %s AND {_DELETES_ON} <= current_date",
         (owner,),
     )
 

@@ -137,8 +137,8 @@ def test_groq_challenges_rating_and_pack_writing_once_a_week(
     confirm_groq_zdr(client)
     now = datetime.now(UTC).replace(hour=23)
 
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, now)
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, now)
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, now)
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, now)
 
     rating_cases = sum("passes" not in c["expect"] for c in LOADED["cases"])
     pack_cases = sum(bool(eval_runs.PACK_LABELS & c["expect"].keys()) for c in LOADED["cases"])
@@ -155,7 +155,7 @@ def test_groq_challenges_rating_and_pack_writing_once_a_week(
             """UPDATE eval_runs SET started_at = started_at - interval '8 days',
                                    finished_at = COALESCE(finished_at, now())"""
         )
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, now)
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, now)
     assert [r[0] for r in runs()][4:] == [None, "rating", "pack", "verification"]
 
 
@@ -164,7 +164,7 @@ def test_the_verification_challenger_waits_for_an_anthropic_key(
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY")
 
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, datetime.now(UTC))
 
     assert "verification" not in [r[0] for r in runs()]
 
@@ -172,7 +172,7 @@ def test_the_verification_challenger_waits_for_an_anthropic_key(
 def test_no_challenger_runs_for_a_model_already_approved_or_one_that_cant_take_the_data(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, datetime.now(UTC))
     # Groq's Zero Data Retention isn't confirmed, so it can't run these steps; Sonnet can.
     assert [r[0] for r in runs()] == [None, "verification"]
 
@@ -181,7 +181,7 @@ def test_no_challenger_runs_for_a_model_already_approved_or_one_that_cant_take_t
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("DELETE FROM jobs")
         conn.execute("DELETE FROM eval_runs")
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, datetime.now(UTC))
     assert [r[0] for r in runs()] == [None, "pack", "verification"]
 
 
@@ -229,7 +229,7 @@ def test_a_failing_challenger_run_never_turns_on_the_banner(
 
     assert client.get("/api/evals/status").json()["failing"] is False
     # Nor does it count as today's daily run.
-    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.Reason.SEARCH_DAY, datetime.now(UTC))
     assert None in [r[0] for r in runs()]
 
 

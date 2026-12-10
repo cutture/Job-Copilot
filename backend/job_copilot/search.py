@@ -195,7 +195,7 @@ def search_now(user_id: UserId) -> SearchStatus:
     # A search is the day's use of the app, so it starts that day's Eval Run, behind the search.
     # The search is already queued, so a failure here never turns its reply into an error.
     try:
-        eval_runs.start(user_id, eval_runs.SEARCH_DAY, datetime.now(UTC))
+        eval_runs.start(user_id, eval_runs.Reason.SEARCH_DAY, datetime.now(UTC))
     except Exception as error:
         log.warning("Search day Eval Run not queued: %s", type(error).__name__)
     return status

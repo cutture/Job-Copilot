@@ -198,7 +198,7 @@ def approve(choice: Choice, user_id: UserId) -> list[StepModel]:
                                                          approved_at = now()""",
             (user_id, choice.step, choice.model),
         )
-    eval_runs.start(user_id, eval_runs.NOW)
+    eval_runs.start(user_id, eval_runs.Reason.MODEL_CHANGED)
     return get_step_models(user_id)
 
 
@@ -239,5 +239,5 @@ def switch_back(step: str, user_id: UserId) -> list[StepModel]:
             "DELETE FROM step_models WHERE user_id = %s AND step = %s", (user_id, step)
         ).rowcount
     if removed:
-        eval_runs.start(user_id, eval_runs.NOW)
+        eval_runs.start(user_id, eval_runs.Reason.MODEL_CHANGED)
     return get_step_models(user_id)
