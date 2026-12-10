@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
-from job_copilot.applications import application_view
+from job_copilot.applications import application_views
 from job_copilot.db import UserId, connect
 from job_copilot.documents import paragraph_text, summary_text
 from job_copilot.pack_contents import (
@@ -104,6 +104,7 @@ def export(user_id: UserId) -> Response:
                WHERE a.user_id = %s ORDER BY a.created_at""",
             (user_id,),
         ).fetchall()
+        views = {view.id: view for view in application_views(conn, user_id)}
         packs: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
         for pack in conn.execute(
             """SELECT application_id, version, status, failure, model, resume, cover_letter,
@@ -129,7 +130,7 @@ def export(user_id: UserId) -> Response:
             # Every kept photo is re-encoded as a JPEG.
             archive.writestr("photo.jpg", bytes(photo["photo"]))
         for number, row in enumerate(applications, start=1):
-            view = application_view(user_id, row["id"])
+            view = views[row["id"]]
             folder = f"applications/{number:02d}-{_slug(view.title)}"
             _write_json(
                 archive,

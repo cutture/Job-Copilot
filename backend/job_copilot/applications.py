@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from job_copilot import gateway, pack_versions
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
-from job_copilot.eval_runs import eval_status
+from job_copilot.eval_runs import EvalStatus, eval_status
 from job_copilot.pack_contents import (
     DraftClaim,
     DraftSection,
@@ -177,8 +177,19 @@ def _cited_ids(resume: Resume) -> set[int]:
 
 def application_view(user_id: UUID, application_id: UUID) -> ApplicationView:
     with connect() as conn:
-        row: Any = conn.execute(
-            f"""SELECT a.id, a.job_posting_id, p.title, p.employer, a.source, a.band,
+        views = application_views(conn, user_id, application_id)
+    if not views:
+        raise HTTPException(404, APPLICATION_GONE)
+    return views[0]
+
+
+def application_views(
+    conn: Any, user_id: UUID, application_id: UUID | None = None
+) -> list[ApplicationView]:
+    """The person's Applications as they're shown, oldest first; or just one. Read in one
+    query, so Export doesn't read each Application on its own."""
+    rows: Any = conn.execute(
+        f"""SELECT a.id, a.job_posting_id, p.title, p.employer, a.source, a.band,
                        a.rubric_version, a.created_at, p.apply_url,
                        pack.reviewed_at IS NOT NULL AS reviewed, a.submitted_at, a.outcome,
                        {COST} AS cost_usd, pr.name, pr.contact,
@@ -199,12 +210,17 @@ def application_view(user_id: UUID, application_id: UUID) -> ApplicationView:
                 LEFT JOIN application_packs pack
                        ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
                 LEFT JOIN profiles pr ON pr.user_id = a.user_id
-                WHERE a.id = %s AND a.user_id = %s""",
-            (application_id, user_id),
-        ).fetchone()
-        evals = eval_status(conn, user_id)
-    if row is None:
-        raise HTTPException(404, APPLICATION_GONE)
+                WHERE a.user_id = %s AND (%s::uuid IS NULL OR a.id = %s)
+                ORDER BY a.created_at""",
+        (user_id, application_id, application_id),
+    ).fetchall()
+    if not rows:
+        return []
+    evals = eval_status(conn, user_id)
+    return [_view(row, evals) for row in rows]
+
+
+def _view(row: Any, evals: EvalStatus) -> ApplicationView:
     ready = row["status"] == "ready"
     # A Pack made since evals started failing; it clears once a run passes.
     extra_care = bool(
