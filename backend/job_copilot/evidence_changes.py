@@ -1,6 +1,6 @@
-"""Evidence changes: the one place that turns Confirmed Evidence being added or deleted into
-its effects. It alone marks Matches "Profile changed", and takes deleted Evidence out of
-Application Packs; a new rating clears the label with CLEARED."""
+"""The one place that turns evidence changes into their effects: Confirmed Evidence added, or
+any Evidence deleted. It alone marks Matches "Profile changed", and takes deleted Evidence out
+of Application Packs; a new rating clears the label with CLEARED."""
 
 import re
 from typing import Any, Literal

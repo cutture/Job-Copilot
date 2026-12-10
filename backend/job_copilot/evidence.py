@@ -1,5 +1,6 @@
-"""Adding, confirming and correcting Evidence. Each change goes to Evidence changes, which
-marks the Matches it may affect."""
+"""Adding, confirming and correcting Evidence. Each change goes to evidence_changes, which
+marks the Matches it may affect. Deleting an item is in deletion.py, with every other deletion
+and its rules, such as GitHub never adding a deleted repository back."""
 
 from typing import Any
 

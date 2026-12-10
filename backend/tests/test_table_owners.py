@@ -36,26 +36,30 @@ def test_only_its_owner_writes_an_owned_table() -> None:
 COLUMN_OWNERS = {"profile_changed": "evidence_changes", "profile_change": "evidence_changes"}
 
 
-def sets(sql: str) -> set[str]:
-    """Columns a writing statement assigns. SET columns can't be qualified, so `m.x =` is a test."""
-    if not writes(sql):
-        return set()
-    return set(re.findall(r"(?<![.\w])(\w+)\s*=(?!=)", sql))
+def sets(source: str) -> set[str]:
+    """Owned columns a module's source assigns. Read from the whole source, not each statement,
+    so a fragment joined into a statement with + is caught too. SET columns can't be qualified,
+    so a comparison written m.profile_changed = true isn't an assignment."""
+    names = "|".join(COLUMN_OWNERS)
+    return set(re.findall(rf"(?<![.\w])({names})\s*=(?!=)", source))
 
 
 def test_the_check_finds_assigned_columns_but_not_compared_ones() -> None:
-    sql = "UPDATE matches m SET profile_changed = true WHERE m.profile_change = 'added'"
-    assert {"profile_changed"} <= sets(sql)
-    assert "profile_change" not in sets(sql)
-    assert sets("SELECT 1 FROM matches m WHERE profile_changed = true") == set()
+    assert sets("UPDATE matches m SET profile_changed = true WHERE m.profile_change = 'x'") == {
+        "profile_changed"
+    }
+    # A fragment joined into a statement elsewhere.
+    assert sets('"rated_at = now(), " + "profile_change = NULL" + guard') == {"profile_change"}
+    assert sets("SELECT 1 FROM matches m WHERE m.profile_changed = true") == set()
+    # A model's field isn't a column being set.
+    assert sets("    profile_changed: bool = False") == set()
 
 
 def test_only_its_owner_sets_an_owned_column() -> None:
     failures = [
-        f"{path.name}:{line} sets {column}"
+        f"{path.name} sets {column}"
         for path in sorted(SOURCE.glob("*.py"))
-        for line, sql in sql_strings(path)
-        for column in sets(sql) & COLUMN_OWNERS.keys()
+        for column in sets(path.read_text(encoding="utf-8"))
         if path.stem != COLUMN_OWNERS[column]
     ]
     assert failures == []
