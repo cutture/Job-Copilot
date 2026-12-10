@@ -1,13 +1,18 @@
-"""Pack versions and Claim decisions: the latest version, saving a version, Keep Anyway and
-Check again, carrying kept Claims forward, and finding the version before or after one."""
+"""Pack versions and Claim decisions: each version's lifecycle, from starting it with its writing
+queued to deleting it, and Keep Anyway, Check again and carrying kept Claims forward. It alone
+writes Application Packs, so the status rules live here; the routes in applications.py only
+map HTTP to it."""
 
-from typing import Any, NamedTuple
+from datetime import UTC, datetime
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from job_copilot.pack_writing import (
+from job_copilot import gateway, jobs
+from job_copilot.db import connect
+from job_copilot.pack_contents import (
     EMPTY_GROUP,
     TOO_LONG,
     UNCHECKED,
@@ -23,6 +28,7 @@ from job_copilot.pack_writing import (
     listed,
     resume_drafts,
 )
+from job_copilot.profile import without_signature
 
 NOT_READY = "This Application Pack isn't ready yet. Wait for it to finish, then reload the page."
 NO_PACK = "This Application has no Application Pack. Reload the page to see it as it is now."
@@ -216,18 +222,7 @@ def _save_placed(
     """
     resume, letter = _placed(pack["draft"], present)
     gone = unkeep_absent(removed, placed_ids(resume, letter))
-    conn.execute(
-        """UPDATE application_packs SET resume = %s, cover_letter = %s, removed_claims = %s,
-               reviewed_at = NULL
-           WHERE id = %s AND user_id = %s""",
-        (
-            Jsonb(resume.model_dump()),
-            Jsonb(letter.model_dump()),
-            Jsonb([r.model_dump() for r in removed]),
-            pack["id"],
-            user_id,
-        ),
-    )
+    rewrite(conn, user_id, pack["id"], (resume, letter), removed)
     return gone
 
 
@@ -369,3 +364,269 @@ def settle_check_again(
         refs = [EvidenceRef.model_validate(evidence[n]) for n in supported]
         present[claim.id] = claim.model_copy(update={"evidence": refs})
         _save_placed(conn, user_id, latest, present, now.removed)
+
+
+# --- The lifecycle -----------------------------------------------------------------------
+# Every write to Application Packs is here, so a Pack version's status rules live in one place:
+# started with its writing queued, written or waiting, gone back from, reviewed, and deleted.
+
+# A Pack never submitted is deleted this long after its Application was last opened.
+UNOPENED_PACK_DAYS = 90
+# When Application `a`'s never-submitted Pack is deleted.
+UNOPENED_PACK_DELETES_ON = f"(a.opened_at + interval '{UNOPENED_PACK_DAYS} days')::date"
+# Pack versions other than the one sent, once an Application is Submitted.
+OTHER_VERSIONS_DAYS = 30
+OTHER_VERSIONS_DELETES_ON = f"(a.submitted_at + interval '{OTHER_VERSIONS_DAYS} days')::date"
+
+# Each version is written with every request so far, so the list stays short.
+MAX_CHANGE_REQUESTS = 5
+PACK_NOT_WAITING = "This Application Pack isn't waiting. Reload the page to see it as it is now."
+
+Failure = Literal["model_unavailable", "unusable_answer"]
+
+
+def _queue(conn: Any, user_id: UUID, pack_id: int) -> None:
+    """Queue writing a Pack. With no Confirmed Evidence, refuse: raising rolls back the caller."""
+    if not conn.execute(
+        "SELECT 1 FROM evidence WHERE user_id = %s AND confirmed LIMIT 1", (user_id,)
+    ).fetchone():
+        raise HTTPException(
+            409,
+            "Nothing was started: an Application Pack is written only from Confirmed Evidence. "
+            "Add Evidence on your Profile, or confirm what's there, then try again.",
+        )
+    jobs.queue(conn, user_id, "generate_pack", {"pack_id": pack_id})
+
+
+def start(
+    conn: Any,
+    user_id: UUID,
+    application_id: UUID,
+    change_requests: list[str] | None = None,
+    version: int | None = None,
+) -> None:
+    """Start a Pack version and queue its writing. A new Application's first is version 1,
+    where its count of versions written starts; any later one takes the next number."""
+    pack: Any = conn.execute(
+        """INSERT INTO application_packs (user_id, application_id, version, change_requests)
+           VALUES (%s, %s, %s, %s) RETURNING id""",
+        (
+            user_id,
+            application_id,
+            version or next_version(conn, user_id, application_id),
+            Jsonb(change_requests or []),
+        ),
+    ).fetchone()
+    _queue(conn, user_id, pack["id"])
+
+
+def request_changes(conn: Any, user_id: UUID, application_id: UUID, request: str) -> None:
+    """Start a version written with this Change Request and every earlier one."""
+    pack = changeable(conn, user_id, application_id)
+    asked = [*pack["change_requests"], without_signature(request, pack["name"], pack["contact"])]
+    if len(asked) > MAX_CHANGE_REQUESTS:
+        raise HTTPException(
+            409,
+            f"This Pack has had {MAX_CHANGE_REQUESTS} Change Requests, the most it takes. Go "
+            "back to an earlier version, or delete the Pack and write a new one.",
+        )
+    start(conn, user_id, application_id, asked)
+
+
+def write_again(conn: Any, user_id: UUID, application_id: UUID) -> None:
+    """Start a new Pack for an Application whose Pack was deleted."""
+    if latest_pack(conn, user_id, application_id)["id"] is not None:
+        raise HTTPException(409, "This Application already has an Application Pack.")
+    start(conn, user_id, application_id)
+
+
+def still_writing(conn: Any, user_id: UUID, pack_id: int) -> bool:
+    """Lock a version being written; False when Back to previous version deleted it meanwhile."""
+    return bool(
+        conn.execute(
+            """SELECT 1 FROM application_packs
+               WHERE id = %s AND user_id = %s AND status = 'generating' FOR UPDATE""",
+            (pack_id, user_id),
+        ).fetchone()
+    )
+
+
+def settle_written(
+    conn: Any,
+    user_id: UUID,
+    pack_id: int,
+    application_id: UUID,
+    version: int,
+    written: SavedPack,
+    model: str,
+) -> None:
+    """Save a written version as ready, keeping again what the version before kept."""
+    resume, letter = carry_kept_forward(conn, user_id, application_id, version, written)
+    conn.execute(
+        """UPDATE application_packs SET status = 'ready', resume = %s, cover_letter = %s,
+               removed_claims = %s, model = %s, draft = %s
+           WHERE id = %s AND user_id = %s""",
+        (
+            Jsonb(resume.model_dump()),
+            Jsonb(letter.model_dump()),
+            Jsonb([r.model_dump() for r in written.removed]),
+            model,
+            Jsonb(written.draft),
+            pack_id,
+            user_id,
+        ),
+    )
+
+
+def settle_waiting(user_id: UUID, pack_id: int, failure: Failure | None) -> None:
+    """A version no model could write waits, for Retry."""
+    with connect() as conn:
+        conn.execute(
+            """UPDATE application_packs SET status = 'waiting', failure = %s
+               WHERE id = %s AND user_id = %s AND status = 'generating'""",
+            (failure, pack_id, user_id),
+        )
+
+
+def retry(user_id: UUID, application_id: UUID) -> None:
+    """Write a waiting version again."""
+    with connect() as conn:
+        latest = latest_pack(conn, user_id, application_id)
+        if latest["status"] != "waiting":
+            raise HTTPException(409, PACK_NOT_WAITING)
+        conn.execute(
+            """UPDATE application_packs SET status = 'generating', failure = NULL
+               WHERE id = %s AND user_id = %s""",
+            (latest["id"], user_id),
+        )
+        _queue(conn, user_id, latest["id"])
+    # Retry starts paused steps again at once, rather than waiting out the pause.
+    gateway.resume_steps(user_id, jobs.STEPS_OF["generate_pack"])
+
+
+def go_back(conn: Any, user_id: UUID, application_id: UUID) -> None:
+    """Go back to the version before the latest, deleting the latest, even one still being
+    written. The version restored needs reviewing again."""
+    pack = latest_pack(conn, user_id, application_id)
+    if pack["id"] is None:
+        raise HTTPException(409, NO_PACK)
+    if pack["submitted_at"] is not None:
+        raise HTTPException(409, KEEPS_SENT_PACK)
+    earlier = version_before(conn, user_id, application_id, pack["version"])
+    if earlier is None:
+        raise HTTPException(409, "This is the Pack's first version, so there's none before it.")
+    conn.execute(
+        "DELETE FROM application_packs WHERE id = %s AND user_id = %s", (pack["id"], user_id)
+    )
+    jobs.drop_for(conn, user_id, "pack_id", [pack["id"]])
+    conn.execute(
+        "UPDATE application_packs SET reviewed_at = NULL WHERE id = %s AND user_id = %s",
+        (earlier["id"], user_id),
+    )
+
+
+def set_reviewed(conn: Any, user_id: UUID, application_id: UUID, reviewed: bool) -> None:
+    """The tick that unlocks downloads and "I submitted it"."""
+    pack = latest_pack(conn, user_id, application_id)
+    check_ready(pack)
+    if pack["submitted_at"] is not None:
+        raise HTTPException(409, "This Application is Submitted, so its review stays.")
+    conn.execute(
+        "UPDATE application_packs SET reviewed_at = %s WHERE id = %s AND user_id = %s",
+        (datetime.now(UTC) if reviewed else None, pack["id"], user_id),
+    )
+
+
+def rewrite(
+    conn: Any,
+    user_id: UUID,
+    pack_id: int,
+    documents: tuple[Resume, CoverLetter],
+    removed: list[RemovedClaim],
+    review_stays: bool = False,
+) -> None:
+    """Save a version's changed documents. They need reviewing again, unless the review stays,
+    as a Submitted Pack's does."""
+    resume, letter = documents
+    conn.execute(
+        """UPDATE application_packs SET resume = %s, cover_letter = %s, removed_claims = %s,
+               reviewed_at = CASE WHEN %s THEN reviewed_at END
+           WHERE id = %s AND user_id = %s""",
+        (
+            Jsonb(resume.model_dump()),
+            Jsonb(letter.model_dump()),
+            Jsonb([r.model_dump() for r in removed]),
+            review_stays,
+            pack_id,
+            user_id,
+        ),
+    )
+
+
+NOT_REVIEWED = "Tick “I've reviewed this Application Pack” first."
+
+
+def check_reviewed(pack: Any) -> None:
+    """Downloads and "I submitted it" stay locked until the verified Pack is reviewed."""
+    check_ready(pack)
+    if pack["reviewed_at"] is None:
+        raise HTTPException(409, NOT_REVIEWED)
+
+
+def to_send(conn: Any, user_id: UUID, application_id: UUID) -> int | None:
+    """The version sent when the person marks the Application Submitted. A ready Pack must be
+    reviewed first. With none ready, they applied with their own resume: any version still
+    being written, or waiting, is dropped, so none appears later."""
+    pack = latest_pack(conn, user_id, application_id)
+    if pack["status"] == "ready":
+        check_reviewed(pack)
+        sent: int = pack["id"]
+        return sent
+    if pack["submitted_at"] is None:
+        delete_versions(conn, user_id, [application_id])
+    return None
+
+
+def delete_versions(conn: Any, user_id: UUID, application_ids: list[Any]) -> None:
+    """Delete every Pack version of these Applications, and any work queued for them."""
+    packs = conn.execute(
+        """DELETE FROM application_packs WHERE user_id = %s AND application_id = ANY(%s)
+           RETURNING id""",
+        (user_id, application_ids),
+    ).fetchall()
+    jobs.drop_for(conn, user_id, "pack_id", [p["id"] for p in packs])
+
+
+def delete_pack(conn: Any, user_id: UUID, application_id: UUID) -> None:
+    """Delete every version of the Pack; the Application stays."""
+    pack = latest_pack(conn, user_id, application_id)
+    if pack["id"] is None:
+        raise HTTPException(409, NO_PACK)
+    if pack["submitted_at"] is not None:
+        raise HTTPException(
+            409,
+            "A Submitted Application keeps the Pack you sent. "
+            "Delete the Application to delete its Pack.",
+        )
+    delete_versions(conn, user_id, [application_id])
+
+
+def delete_due(conn: Any, user_id: UUID) -> None:
+    """Delete what's past its time: never-submitted Packs left unopened, and the versions of a
+    Submitted Application other than the one sent."""
+    unopened = conn.execute(
+        f"""SELECT a.id FROM applications a
+            WHERE a.user_id = %s AND a.submitted_at IS NULL
+              AND {UNOPENED_PACK_DELETES_ON} <= current_date""",
+        (user_id,),
+    ).fetchall()
+    delete_versions(conn, user_id, [a["id"] for a in unopened])
+    unsent_versions = conn.execute(
+        f"""DELETE FROM application_packs pack USING applications a
+            WHERE pack.application_id = a.id AND pack.user_id = a.user_id AND a.user_id = %s
+              AND {OTHER_VERSIONS_DELETES_ON} <= current_date
+              AND pack.id IS DISTINCT FROM a.submitted_pack_id
+            RETURNING pack.id""",
+        (user_id,),
+    ).fetchall()
+    jobs.drop_for(conn, user_id, "pack_id", [p["id"] for p in unsent_versions])

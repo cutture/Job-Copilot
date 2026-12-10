@@ -17,7 +17,10 @@ from fastapi import APIRouter, Response
 from job_copilot.applications import application_view
 from job_copilot.db import UserId, connect
 from job_copilot.documents import paragraph_text, summary_text
-from job_copilot.pack_writing import CoverLetter, Resume
+from job_copilot.pack_contents import (
+    CoverLetter,
+    Resume,
+)
 from job_copilot.profile import get_profile
 
 router = APIRouter()

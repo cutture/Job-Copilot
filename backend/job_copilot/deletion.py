@@ -11,8 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import evidence_changes, jobs, sources
-from job_copilot.applications import delete_packs
+from job_copilot import evidence_changes, jobs, pack_versions, sources
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
 from job_copilot.pack_versions import APPLICATION_GONE
@@ -72,7 +71,7 @@ class DeletionReport(BaseModel):
 
 def _delete_applications(conn: Any, user_id: UUID, application_ids: list[Any]) -> None:
     """Delete Applications and their Packs. Their spending ledger entries stay, unlinked."""
-    delete_packs(conn, user_id, application_ids)
+    pack_versions.delete_versions(conn, user_id, application_ids)
     conn.execute(
         "DELETE FROM applications WHERE user_id = %s AND id = ANY(%s)",
         (user_id, application_ids),

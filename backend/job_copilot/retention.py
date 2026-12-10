@@ -10,16 +10,13 @@ from uuid import UUID
 
 import httpx
 
-from job_copilot import gateway, jobs
-from job_copilot.applications import UNOPENED_PACK_DELETES_ON, delete_packs
+from job_copilot import gateway, jobs, pack_versions
 from job_copilot.db import connect
 
 log = logging.getLogger(__name__)
 
 FILTERED_DAYS = 30
 EXPIRED_POSTING_DAYS = 90
-# Pack versions other than the one sent, once an Application is Submitted.
-OTHER_VERSIONS_DAYS = 30
 EVAL_RUN_MONTHS = 12
 LEDGER_MONTHS = 13
 # Langfuse allows 50 trace deletions a day.
@@ -31,7 +28,6 @@ TRACE_TIMEOUT_SECONDS = 10
 FILTERED_DELETES_ON = f"""CASE WHEN p.external_id IS NOT NULL
                                THEN (p.created_at + interval '{FILTERED_DAYS} days')::date END"""
 EXPIRED_POSTING_DELETES_ON = f"(p.expired_at + interval '{EXPIRED_POSTING_DAYS} days')::date"
-OTHER_VERSIONS_DELETES_ON = f"(a.submitted_at + interval '{OTHER_VERSIONS_DAYS} days')::date"
 EVAL_RUN_DELETES_ON = f"(r.started_at + interval '{EVAL_RUN_MONTHS} months')::date"
 LEDGER_DELETES_ON = f"(created_at + interval '{LEDGER_MONTHS} months')::date"
 # A module constant, not a local, so the user_id test can read the queries it goes into.
@@ -70,22 +66,7 @@ def _delete_postings(conn: Any, user_id: UUID, deletes_on: str) -> None:
 def _clean_up_user(conn: Any, user_id: UUID) -> None:
     _delete_postings(conn, user_id, f"p.status = 'filtered' AND {FILTERED_DELETES_ON}")
     _delete_postings(conn, user_id, EXPIRED_POSTING_DELETES_ON)
-    unopened = conn.execute(
-        f"""SELECT a.id FROM applications a
-            WHERE a.user_id = %s AND a.submitted_at IS NULL
-              AND {UNOPENED_PACK_DELETES_ON} <= current_date""",
-        (user_id,),
-    ).fetchall()
-    delete_packs(conn, user_id, [a["id"] for a in unopened])
-    unsent_versions = conn.execute(
-        f"""DELETE FROM application_packs pack USING applications a
-            WHERE pack.application_id = a.id AND pack.user_id = a.user_id AND a.user_id = %s
-              AND {OTHER_VERSIONS_DELETES_ON} <= current_date
-              AND pack.id IS DISTINCT FROM a.submitted_pack_id
-            RETURNING pack.id""",
-        (user_id,),
-    ).fetchall()
-    jobs.drop_for(conn, user_id, "pack_id", [p["id"] for p in unsent_versions])
+    pack_versions.delete_due(conn, user_id)
     conn.execute(
         f"""DELETE FROM eval_results e USING eval_runs r
             WHERE e.run_id = r.id AND e.user_id = r.user_id AND r.user_id = %s

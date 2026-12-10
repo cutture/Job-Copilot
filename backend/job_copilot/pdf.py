@@ -15,7 +15,11 @@ from fpdf.enums import XPos, YPos
 from PIL import Image, ImageDraw
 
 from job_copilot.documents import ACCENTS, paragraph_text, split_dates, summary_text
-from job_copilot.pack_writing import Claim, CoverLetter, Resume
+from job_copilot.pack_contents import (
+    Claim,
+    CoverLetter,
+    Resume,
+)
 from job_copilot.profile import AccentColour
 
 FONTS = Path(__file__).parent / "fonts"

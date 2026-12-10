@@ -8,11 +8,11 @@ from typing import Any
 from uuid import UUID
 
 from job_copilot import (
-    applications,
     check_in_email,
     eval_runs,
     filter,
     jobs,
+    pack_writing,
     profile,
     rating,
     retention,
@@ -186,7 +186,7 @@ HANDLERS: dict[JobKind, tuple[Handler, Handler]] = {
     "rate_match": (rating.rate_match, rating.mark_not_rated),
     "rescore_match": (rating.rescore_match, rating.rescore_failed),
     "search": (search.run_search, search.finish_search),
-    "generate_pack": (applications.generate_pack, applications.pack_failed),
+    "generate_pack": (pack_writing.generate_pack, pack_writing.pack_failed),
     jobs.EVAL_CASE: (_run_eval_case, _eval_case_failed),
 }
 

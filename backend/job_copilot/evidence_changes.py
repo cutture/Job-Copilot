@@ -8,8 +8,8 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from job_copilot.pack_versions import placed_ids, unkeep_absent
-from job_copilot.pack_writing import (
+from job_copilot import pack_versions
+from job_copilot.pack_contents import (
     EMPTY_GROUP,
     WITH_HEADING,
     Claim,
@@ -22,6 +22,7 @@ from job_copilot.pack_writing import (
     listed,
     regroup,
 )
+from job_copilot.pack_versions import placed_ids, unkeep_absent
 
 # What a new rating sets: a Match rated against the current Evidence has nothing changed.
 CLEARED = "profile_changed = false, profile_change = NULL"
@@ -192,18 +193,7 @@ def deleted(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
         listing = [RemovedClaim(**r) for r in pack["removed_claims"]]
         # A kept line that left with its job heading isn't kept any more.
         unkeep_absent(listing, placed_ids(resume, letter))
-        conn.execute(
-            # Changed documents need reviewing again; a Submitted Pack's review stays.
-            """UPDATE application_packs SET resume = %s, cover_letter = %s,
-                   removed_claims = %s,
-                   reviewed_at = CASE WHEN %s THEN reviewed_at END
-               WHERE id = %s AND user_id = %s""",
-            (
-                Jsonb(resume.model_dump()),
-                Jsonb(letter.model_dump()),
-                Jsonb([r.model_dump() for r in listing + removed]),
-                pack["submitted"],
-                pack["id"],
-                user_id,
-            ),
+        # Changed documents need reviewing again; a Submitted Pack's review stays.
+        pack_versions.rewrite(
+            conn, user_id, pack["id"], (resume, letter), listing + removed, pack["submitted"]
         )

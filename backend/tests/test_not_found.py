@@ -39,7 +39,7 @@ def test_a_missing_item_says_where_to_go_next(client: TestClient, method: str, p
         pack_versions.NOT_READY,
         pack_versions.NO_PACK,
         pack_versions.NOT_KEPT,
-        applications.PACK_NOT_WAITING,
+        pack_versions.PACK_NOT_WAITING,
         applications.ONLY_RATED,
         api.NOT_WAITING_TO_RATE,
         challengers.NOT_RECOMMENDED,

@@ -21,14 +21,17 @@ from pydantic import BaseModel, Field, field_validator
 
 from job_copilot import gateway, pack_writing, profile, sources
 from job_copilot.db import UserId, connect
-from job_copilot.pack_versions import APPLICATION_GONE
-from job_copilot.pack_writing import (
-    CREDENTIALS_RULE,
-    UNTRUSTED,
+from job_copilot.pack_contents import (
+    UNCHECKED,
     Claim,
     DraftClaim,
     EvidenceRef,
     PackState,
+)
+from job_copilot.pack_versions import APPLICATION_GONE
+from job_copilot.pack_writing import (
+    CREDENTIALS_RULE,
+    UNTRUSTED,
 )
 from job_copilot.profile import strip_controls
 
@@ -228,7 +231,7 @@ def write_answers(
                 refs = [EvidenceRef.model_validate(evidence[n]) for n in supported[d["id"]]]
                 sentences.append(Claim(text=d["text"], evidence=refs, id=d["id"]))
             else:
-                removal = removals.get(d["id"], pack_writing.UNCHECKED)
+                removal = removals.get(d["id"], UNCHECKED)
                 removed.append(Removed(text=d["text"], kind=removal.kind, reason=removal.reason))
         written[key] = Written(sentences=sentences, removed=removed)
     return written
