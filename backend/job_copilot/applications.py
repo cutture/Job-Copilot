@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import gateway, jobs
+from job_copilot import evidence_changes, gateway, jobs
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import eval_status
@@ -33,28 +33,20 @@ from job_copilot.pack_versions import (
     latest_pack,
     listed_claims,
     next_version,
-    placed_ids,
     record_keep_anyway,
     settle_check_again,
-    unkeep_absent,
     version_before,
 )
 from job_copilot.pack_writing import (
-    EMPTY_GROUP,
-    WITH_HEADING,
     DraftClaim,
     DraftSection,
     ListedClaim,
     PackState,
-    Removal,
-    RemovedClaim,
-    listed,
     pack_evidence,
-    regroup,
     resume_sections,
     verify,
 )
-from job_copilot.profile import change_with, without_signature
+from job_copilot.profile import without_signature
 
 # isort: off
 # Re-exported for the tests that build documents, and patch the Pack writer, through here.
@@ -255,7 +247,9 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
         }
         for number, item in evidence.items():
             if item["id"] is not None and number not in still:
-                removed += take_out_evidence(resume, letter, item["id"], item["text"], False)[1]
+                removed += evidence_changes.take_out(
+                    resume, letter, item["id"], item["text"], False
+                )[1]
         resume, letter = carry_kept_forward(
             conn, user_id, row["id"], row["version"], SavedPack(resume, letter, removed, draft)
         )
@@ -690,10 +684,7 @@ def report_outcome(application_id: UUID, report: OutcomeReport, user_id: UserId)
     return application_view(user_id, application_id)
 
 
-# --- Deleting Packs and Evidence ---------------------------------------------------------
-
-
-EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
+# --- Deleting Packs ----------------------------------------------------------------------
 
 
 def delete_packs(conn: Any, user_id: UUID, application_ids: list[Any]) -> None:
@@ -736,114 +727,3 @@ def write_new_pack(application_id: UUID, user_id: UserId) -> ApplicationView:
         ).fetchone()
         queue_pack(conn, user_id, pack["id"])
     return application_view(user_id, application_id)
-
-
-def take_out_evidence(
-    resume: Resume, letter: CoverLetter, evidence_id: int, text: str, submitted: bool
-) -> tuple[bool, list[RemovedClaim]]:
-    """Take a deleted Evidence item out of a Pack's Claims, changing them in place.
-
-    A Submitted Pack keeps every Claim as it was sent, with that Evidence marked deleted.
-    Otherwise a Claim that loses its only Evidence becomes a Removed Claim. Returns whether
-    anything changed, and the Claims removed.
-    """
-    changed = False
-    removed: list[RemovedClaim] = []
-
-    def cites(ref: EvidenceRef) -> bool:
-        # Packs made before IDs were kept are matched by the Evidence text.
-        return ref.id == evidence_id if ref.id is not None else ref.text == text
-
-    def still_supported(claim: Claim) -> bool:
-        nonlocal changed
-        gone = [ref for ref in claim.evidence if cites(ref)]
-        if not gone:
-            return True
-        changed = True
-        if submitted:
-            for ref in gone:
-                ref.deleted = True
-            return True
-        claim.evidence = [ref for ref in claim.evidence if not cites(ref)]
-        if claim.evidence:
-            return True
-        removed.append(listed(claim.text, EVIDENCE_DELETED, claim.id))
-        return False
-
-    def kept(claims: list[Claim]) -> list[Claim]:
-        return [c for c in claims if still_supported(c)]
-
-    for section in resume.sections:
-        roles: list[Role] = []
-        for role in section.roles:
-            if still_supported(role.heading):
-                roles.append(Role(heading=role.heading, lines=kept(role.lines)))
-            else:
-                removed.extend(
-                    listed(line.text, WITH_HEADING, line.id) for line in role.lines if not line.kept
-                )
-        groups, loose = regroup(
-            [
-                (g.heading if still_supported(g.heading) else None, kept(g.claims))
-                for g in section.groups
-            ],
-            lambda heading: removed.append(listed(heading.text, EMPTY_GROUP, heading.id)),
-        )
-        section.claims, section.groups, section.roles = (
-            [*kept(section.claims), *loose],
-            groups,
-            roles,
-        )
-    resume.sections = [section for section in resume.sections if section.filled()]
-    letter.paragraphs = [p for p in map(kept, letter.paragraphs) if p]
-    return changed, removed
-
-
-def forget_evidence(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
-    """Change the Matches and Packs that relied on an Evidence item being deleted."""
-    conn.execute(
-        # Ratings made before Evidence IDs were kept are matched by the Evidence text.
-        f"""UPDATE matches m SET profile_changed = true,
-               profile_change = {change_with("deleted")}
-           WHERE m.user_id = %s
-             AND NOT EXISTS (SELECT 1 FROM applications a
-                             WHERE a.job_posting_id = m.job_posting_id AND a.user_id = m.user_id)
-             AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.requirements) r
-                         WHERE CASE WHEN jsonb_array_length(COALESCE(r -> 'evidence_ids', '[]'))
-                                         > 0
-                                    THEN r -> 'evidence_ids' @> %s
-                                    ELSE r -> 'evidence' ? %s END)""",
-        (user_id, Jsonb([evidence_id]), text),
-    )
-    packs = conn.execute(
-        """SELECT pack.id, pack.resume, pack.cover_letter, pack.removed_claims,
-                  a.submitted_at IS NOT NULL AS submitted
-           FROM application_packs pack
-           JOIN applications a ON a.id = pack.application_id AND a.user_id = pack.user_id
-           WHERE pack.user_id = %s AND pack.status = 'ready'
-           FOR UPDATE OF pack""",
-        (user_id,),
-    ).fetchall()
-    for pack in packs:
-        resume, letter = Resume(**pack["resume"]), CoverLetter(**pack["cover_letter"])
-        changed, removed = take_out_evidence(resume, letter, evidence_id, text, pack["submitted"])
-        if not changed:
-            continue
-        listing = [RemovedClaim(**r) for r in pack["removed_claims"]]
-        # A kept line that left with its job heading isn't kept any more.
-        unkeep_absent(listing, placed_ids(resume, letter))
-        conn.execute(
-            # Changed documents need reviewing again; a Submitted Pack's review stays.
-            """UPDATE application_packs SET resume = %s, cover_letter = %s,
-                   removed_claims = %s,
-                   reviewed_at = CASE WHEN %s THEN reviewed_at END
-               WHERE id = %s AND user_id = %s""",
-            (
-                Jsonb(resume.model_dump()),
-                Jsonb(letter.model_dump()),
-                Jsonb([r.model_dump() for r in listing + removed]),
-                pack["submitted"],
-                pack["id"],
-                user_id,
-            ),
-        )

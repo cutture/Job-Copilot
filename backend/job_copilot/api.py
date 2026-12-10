@@ -15,6 +15,7 @@ from job_copilot import (
     deletion,
     downloads,
     eval_runs,
+    evidence,
     export,
     form_answers,
     funnel,
@@ -36,6 +37,7 @@ MANUAL_SOURCE = "Manual Source"
 
 app = FastAPI(title="Job Copilot")
 app.include_router(profile.router)
+app.include_router(evidence.router)
 app.include_router(search.router)
 app.include_router(applications.router)
 app.include_router(form_answers.router)

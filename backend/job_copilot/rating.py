@@ -14,12 +14,12 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
-from job_copilot import bands, gateway, jobs
+from job_copilot import bands, evidence_changes, gateway, jobs
 from job_copilot.db import connect
+from job_copilot.evidence_changes import ProfileChange
 from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
-    ProfileChange,
     confirmed_evidence,
     ensure_profile,
     strip_controls,
@@ -462,8 +462,8 @@ def _save(
                profile_prompts = EXCLUDED.profile_prompts, requirements = EXCLUDED.requirements,
                rubric_version = EXCLUDED.rubric_version, seniority = EXCLUDED.seniority,
                previous_band = EXCLUDED.previous_band, rated_at = now(),
-               profile_changed = false, profile_change = NULL,
-               rescore_requested_at = NULL"""
+               rescore_requested_at = NULL, """
+        + evidence_changes.CLEARED
         + guard,
         (
             posting_id,

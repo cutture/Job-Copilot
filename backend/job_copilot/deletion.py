@@ -11,8 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import jobs, sources
-from job_copilot.applications import delete_packs, forget_evidence
+from job_copilot import evidence_changes, jobs, sources
+from job_copilot.applications import delete_packs
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
 from job_copilot.pack_versions import APPLICATION_GONE
@@ -211,7 +211,7 @@ def delete_evidence(evidence_id: int, user_id: UserId) -> None:
                    WHERE user_id = %s""",
                 (deleted["github_repo"], user_id),
             )
-        forget_evidence(conn, user_id, evidence_id, deleted["text"])
+        evidence_changes.deleted(conn, user_id, evidence_id, deleted["text"])
 
 
 @router.post("/api/delete-everything")

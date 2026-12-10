@@ -30,3 +30,32 @@ def test_only_its_owner_writes_an_owned_table() -> None:
         if path.stem != OWNERS[table]
     ]
     assert failures == []
+
+
+# Columns one module alone may set, in a table others write too: the column, and its module.
+COLUMN_OWNERS = {"profile_changed": "evidence_changes", "profile_change": "evidence_changes"}
+
+
+def sets(sql: str) -> set[str]:
+    """Columns a writing statement assigns. SET columns can't be qualified, so `m.x =` is a test."""
+    if not writes(sql):
+        return set()
+    return set(re.findall(r"(?<![.\w])(\w+)\s*=(?!=)", sql))
+
+
+def test_the_check_finds_assigned_columns_but_not_compared_ones() -> None:
+    sql = "UPDATE matches m SET profile_changed = true WHERE m.profile_change = 'added'"
+    assert {"profile_changed"} <= sets(sql)
+    assert "profile_change" not in sets(sql)
+    assert sets("SELECT 1 FROM matches m WHERE profile_changed = true") == set()
+
+
+def test_only_its_owner_sets_an_owned_column() -> None:
+    failures = [
+        f"{path.name}:{line} sets {column}"
+        for path in sorted(SOURCE.glob("*.py"))
+        for line, sql in sql_strings(path)
+        for column in sets(sql) & COLUMN_OWNERS.keys()
+        if path.stem != COLUMN_OWNERS[column]
+    ]
+    assert failures == []
