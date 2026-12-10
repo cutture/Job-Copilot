@@ -89,13 +89,12 @@ def _run(job: dict[str, Any]) -> None:
         if handlers is None:
             log.error("Dropped job with unknown kind: %s", job["kind"])
             return
-        work, on_failure, _ = handlers
         try:
-            work(job["user_id"], job["payload"])
+            handlers.work(job["user_id"], job["payload"])
         except Exception as error:
             log.warning("Job %s failed: %s", job["kind"], type(error).__name__)
             try:
-                on_failure(job["user_id"], job["payload"])
+                handlers.failed(job["user_id"], job["payload"])
             except Exception as error:
                 # Logged, so the job is still done and what follows it still runs below.
                 log.warning(

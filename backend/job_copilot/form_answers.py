@@ -303,7 +303,7 @@ def _source_questions(app: Any) -> tuple[list[Question], Origin, str]:
         return common, "common", UNREACHABLE
     if form is None:
         return common, "common", OFF_WATCHLIST
-    found = greenhouse_questions(form if isinstance(form, dict) else {})
+    found = greenhouse_questions(form)
     if not found:
         return common, "common", NO_QUESTIONS
     return found, "greenhouse", GREENHOUSE_FORM

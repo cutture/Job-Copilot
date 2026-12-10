@@ -1,8 +1,10 @@
 """The Job Posting lifecycle: queuing Filter, the Filter job that sets a posting's status, when
 its rating follows, rating retry, and the rating state the list shows.
 
-It alone writes a posting's status, so the rules for moving between them live here. Filter
-reads the facts and decides; this module records what it decided and what happens next.
+It alone writes a posting's status, so the rules for moving between them live here. A new
+posting takes the column's default status, so pasting one and saving a search's stay with
+their modules. Filter reads the facts and decides; this module records what it decided and
+what happens next.
 """
 
 from typing import Any

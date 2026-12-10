@@ -71,10 +71,14 @@ STATEMENT_COLUMN_OWNERS = {("job_postings", "status"): "postings"}
 
 
 def sets_column(sql: str, table: str, column: str) -> bool:
-    """Whether a statement writing the table assigns the column, or inserts a value for it."""
+    """Whether a statement writing the table assigns the column, or inserts a value for it.
+
+    Only a SET list is read for assignments, so a WHERE comparison isn't one. Each statement
+    is read on its own, so a fragment joined into one with + isn't seen."""
     if table not in writes(sql):
         return False
-    assigned = re.search(rf"(?<![.\w]){column}\s*=(?!=)", sql)
+    set_list = re.search(r"\bSET\b(.*?)(?:\bWHERE\b|\bRETURNING\b|$)", sql, re.S | re.I)
+    assigned = set_list and re.search(rf"(?<![.\w]){column}\s*=(?!=)", set_list.group(1))
     inserted = re.search(rf"INSERT\s+INTO\s+{table}\b[^(]*\([^)]*\b{column}\b", sql)
     return bool(assigned or inserted)
 
@@ -88,6 +92,11 @@ def test_the_check_finds_a_tables_column_set_or_inserted() -> None:
     )
     assert not sets_column("UPDATE application_packs SET status = 'x'", "job_postings", "status")
     assert not sets_column("UPDATE job_postings SET expired_at = now()", "job_postings", "status")
+    assert not sets_column(
+        "UPDATE job_postings SET expired_at = now() WHERE status = ANY(%s)",
+        "job_postings",
+        "status",
+    )
     assert not sets_column(
         "SELECT 1 FROM job_postings p WHERE p.status = 'x'", "job_postings", "status"
     )
