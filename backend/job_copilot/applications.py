@@ -188,6 +188,7 @@ def application_views(
 ) -> list[ApplicationView]:
     """The person's Applications as they're shown, oldest first; or just one. Read in one
     query, so Export doesn't read each Application on its own."""
+    only_one = "AND a.id = %s" if application_id else ""
     rows: Any = conn.execute(
         f"""SELECT a.id, a.job_posting_id, p.title, p.employer, a.source, a.band,
                        a.rubric_version, a.created_at, p.apply_url,
@@ -210,9 +211,9 @@ def application_views(
                 LEFT JOIN application_packs pack
                        ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
                 LEFT JOIN profiles pr ON pr.user_id = a.user_id
-                WHERE a.user_id = %s AND (%s::uuid IS NULL OR a.id = %s)
+                WHERE a.user_id = %s {only_one}
                 ORDER BY a.created_at""",
-        (user_id, application_id, application_id),
+        (user_id, application_id) if application_id else (user_id,),
     ).fetchall()
     if not rows:
         return []

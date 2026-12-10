@@ -97,14 +97,20 @@ def export(user_id: UserId) -> Response:
         photo = conn.execute(
             "SELECT photo FROM profiles WHERE user_id = %s AND photo IS NOT NULL", (user_id,)
         ).fetchone()
-        applications = conn.execute(
-            """SELECT a.id, p.text AS posting, a.requirements
-               FROM applications a
-               JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
-               WHERE a.user_id = %s ORDER BY a.created_at""",
-            (user_id,),
-        ).fetchall()
-        views = {view.id: view for view in application_views(conn, user_id)}
+        views = application_views(conn, user_id)
+        # What Export adds to each view: the posting's text and the requirements.
+        added = {
+            row["id"]: row
+            for row in conn.execute(
+                """SELECT a.id, p.text AS posting, a.requirements
+                   FROM applications a
+                   JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
+                   WHERE a.user_id = %s""",
+                (user_id,),
+            ).fetchall()
+        }
+        # One deleted while Export reads is left out, as it's gone.
+        applications = [(view, added[view.id]) for view in views if view.id in added]
         packs: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
         for pack in conn.execute(
             """SELECT application_id, version, status, failure, model, resume, cover_letter,
@@ -129,8 +135,7 @@ def export(user_id: UserId) -> Response:
         if photo:
             # Every kept photo is re-encoded as a JPEG.
             archive.writestr("photo.jpg", bytes(photo["photo"]))
-        for number, row in enumerate(applications, start=1):
-            view = views[row["id"]]
+        for number, (view, row) in enumerate(applications, start=1):
             folder = f"applications/{number:02d}-{_slug(view.title)}"
             _write_json(
                 archive,
