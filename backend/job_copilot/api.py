@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Any
 from uuid import UUID
@@ -36,7 +37,14 @@ from job_copilot.sources import MAX_POSTING_LENGTH, MAX_TITLE_LENGTH
 
 MANUAL_SOURCE = "Manual Source"
 
-app = FastAPI(title="Job Copilot")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    gateway.load_provider_library()
+    yield
+
+
+app = FastAPI(title="Job Copilot", lifespan=lifespan)
 app.include_router(profile.router)
 app.include_router(evidence.router)
 app.include_router(search.router)

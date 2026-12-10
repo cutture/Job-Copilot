@@ -353,6 +353,12 @@ def provider_options(model: str) -> dict[str, Any]:
     return {}
 
 
+def load_provider_library() -> None:
+    """Import litellm as a process starts. Its import takes seconds, and far longer on a busy
+    machine, so the first model call, such as a Form answer someone waits for, doesn't pay it."""
+    import litellm  # noqa: F401
+
+
 def call_provider(model: str, messages: list[dict[str, str]], max_tokens: int) -> ProviderAnswer:
     import litellm
 
@@ -531,9 +537,12 @@ def complete(
     trace_id = uuid4().hex if settings else None
     with connect() as conn:
         conn.execute(
+            # Linked to its Application only if that still exists: a slow call can end after
+            # it's deleted, and its spending must still count.
             """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens,
                                         cost_usd, trace_id, application_id)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s,
+                       (SELECT a.id FROM applications a WHERE a.id = %s AND a.user_id = %s))""",
             (
                 user_id,
                 model,
@@ -543,6 +552,7 @@ def complete(
                 cost,
                 trace_id,
                 application_id,
+                user_id,
             ),
         )
     if settings:

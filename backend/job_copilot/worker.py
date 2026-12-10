@@ -10,6 +10,7 @@ from uuid import UUID
 from job_copilot import (
     check_in_email,
     eval_runs,
+    gateway,
     jobs,
     pack_writing,
     postings,
@@ -163,6 +164,7 @@ def _clean_up_daily() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    gateway.load_provider_library()
     # Before any thread runs, so no job still running is taken for a stopped worker's.
     with connect() as conn:
         jobs.forget_taken(conn)

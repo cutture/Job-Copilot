@@ -75,6 +75,26 @@ def test_each_call_records_model_tokens_and_cost(provider: FakeProvider) -> None
     assert calls() == [(HAIKU, 1_000_000, 1_000_000, Decimal("0.600000"), None)]
 
 
+def test_a_call_still_counts_when_its_application_was_deleted_meanwhile(
+    provider: FakeProvider,
+) -> None:
+    # A slow call can end after its Application is deleted; its spending still counts.
+    provider.input_tokens, provider.output_tokens = 1_000_000, 1_000_000
+    gone = UUID("00000000-0000-0000-0000-0000000000aa")
+
+    gateway.complete(
+        user_id=USER,
+        model=HAIKU,
+        data_class=DataClass.PERSONAL,
+        step="test",
+        messages=[{"role": "user", "content": "hello"}],
+        max_output_tokens=100,
+        application_id=gone,
+    )
+
+    assert calls() == [(HAIKU, 1_000_000, 1_000_000, Decimal("0.600000"), None)]
+
+
 def test_free_model_calls_are_recorded_at_no_cost(provider: FakeProvider) -> None:
     ask(GROQ_POSTING_MODEL, DataClass.POSTING)
 
