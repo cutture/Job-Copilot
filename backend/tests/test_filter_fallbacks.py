@@ -1,7 +1,6 @@
 """The Filter's free Fallback List past Groq and Cloudflare: models whose terms allow training,
 so they get posting text only, with recruiter contact details stripped."""
 
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -168,11 +167,11 @@ def test_a_weekly_filter_challenger_runs_gemini_on_the_filter_cases_only(
         eval_runs, "CHALLENGERS", (gateway.Challenger("filter", gateway.GEMINI_POSTING),)
     )
 
-    eval_runs.queue_challenger_runs(SEEDED_USER_ID, datetime.now(UTC), cases)
+    eval_runs.start(SEEDED_USER_ID, eval_runs.CHALLENGERS[0], cases_file=cases)
     assert queued_filter_cases() == []
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    eval_runs.queue_challenger_runs(SEEDED_USER_ID, datetime.now(UTC), cases)
+    eval_runs.start(SEEDED_USER_ID, eval_runs.CHALLENGERS[0], cases_file=cases)
     assert queued_filter_cases() == ["f1"]
 
 

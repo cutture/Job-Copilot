@@ -6,11 +6,11 @@ nothing checked passed or failed, as when the budget is used up, changes nothing
 """
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -151,16 +151,14 @@ def record_result(
 # On free models only, a search day's run happens at most this often, to spare their limits.
 FREE_RUN_EVERY_DAYS = 7
 
-
-def queue_search_day_runs(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
-    """Queue the Eval Runs a search starts: nothing runs on a day the app isn't used.
-
-    The day's run on the person's models, unless one started today, or this week on free models
-    only; and each Challenger's run, at most once a week.
-    """
-    queue_search_day_run(owner, now, cases_file)
-    queue_challenger_runs(owner, now, cases_file)
-
+# Why a run on the person's models starts: a search day, a change to the prompts or
+# Verification, the owner asking, or now, as when a step's model changes. A Challenger is a
+# reason too: its weekly trial.
+SEARCH_DAY: Final = "search_day"
+AFTER_A_CHANGE: Final = "after_a_change"
+ASKED: Final = "asked"
+NOW: Final = "now"
+Reason = Literal["search_day", "after_a_change", "asked", "now"] | Challenger
 
 # Taken by anything that starts a run on the person's models, so two can't start together.
 RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('eval run on the person''s models'))"
@@ -169,19 +167,47 @@ RUNNING = """SELECT 1 FROM eval_runs WHERE user_id = %s AND challenger_model IS 
              AND finished_at IS NULL"""
 
 
-def _start_run(conn: Any, owner: UUID, cases_file: Path = CASES_FILE) -> None:
-    """Start an Eval Run on the person's models, every case as its own queued job."""
-    case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
-    _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+def start(
+    owner: UUID, reason: Reason, now: datetime | None = None, cases_file: Path = CASES_FILE
+) -> bool:
+    """Start an Eval Run for a reason, unless that reason's rules say none is due; each case
+    is its own queued job. Whether a run on the person's models started.
 
-
-def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
-    days = 1 if gateway.model_status(owner).paid else FREE_RUN_EVERY_DAYS
+    A search day also starts each Challenger's weekly run, so nothing runs on a day the app
+    isn't used.
+    """
+    now = now or datetime.now(UTC)
+    if not isinstance(reason, str):
+        _start_challenger(owner, reason, now, cases_file)
+        return False
+    days = 1 if reason != SEARCH_DAY or gateway.model_status(owner).paid else FREE_RUN_EVERY_DAYS
     with connect() as conn:
         conn.execute(RUN_LOCK)
-        # An earlier run still under way is today's too, so runs never pile up in the queue.
-        if conn.execute(RUNNING, (owner,)).fetchone():
-            return
+        started = reason == NOW or _due(conn, owner, reason, now, days)
+        if started:
+            case_ids = [case["id"] for case in load_cases(cases_file)["cases"]]
+            _queue_cases(conn, owner, start_run(conn, owner)["id"], case_ids)
+    if reason == SEARCH_DAY:
+        for challenger in CHALLENGERS:
+            _start_challenger(owner, challenger, now, cases_file)
+    return started
+
+
+def _due(conn: Any, owner: UUID, reason: str, now: datetime, days: int) -> bool:
+    """Whether a run is due on the person's models: never while one is under way.
+
+    One the owner asks for is due then. A search day's is due unless one started today, or
+    this week on free models only. A change's is due only for someone who has run evals
+    before, and only once per change: any run on it counts, even one that failed, so restarts
+    don't spend again. The banner asks more, a passing run, so it stays until a search-day or
+    requested run passes.
+    """
+    # An earlier run still under way counts as today's, so runs never pile up in the queue.
+    if conn.execute(RUNNING, (owner,)).fetchone():
+        return False
+    if reason == ASKED:
+        return True
+    if reason == SEARCH_DAY:
         recent = conn.execute(
             # The day starts at midnight UTC, whatever the database's time zone.
             """SELECT 1 FROM eval_runs WHERE user_id = %(owner)s
@@ -190,60 +216,37 @@ def queue_search_day_run(owner: UUID, now: datetime, cases_file: Path = CASES_FI
                                  AT TIME ZONE 'UTC' - (%(days)s - 1) * interval '1 day'""",
             {"owner": owner, "now": now, "days": days},
         ).fetchone()
-        if recent:
-            return
-        _start_run(conn, owner, cases_file)
+        return recent is None
+    own_runs: Any = conn.execute(
+        """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked, count(*) AS runs
+           FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",
+        (_fingerprint(), owner),
+    ).fetchone()
+    return bool(own_runs["runs"] and not own_runs["checked"])
 
 
-def queue_run_after_a_change(owner: UUID, cases_file: Path = CASES_FILE) -> None:
-    """Start a run when the prompts or Verification changed since the person's last run.
-
-    Only for someone who has run evals before, and only once per change: any run on it counts,
-    even one that failed, so restarts don't spend again. The banner asks more, a passing run,
-    so it stays until a search-day or requested run passes."""
-    with connect() as conn:
-        conn.execute(RUN_LOCK)
-        if conn.execute(RUNNING, (owner,)).fetchone():
-            return
-        own_runs: Any = conn.execute(
-            """SELECT bool_or(fingerprint IS NOT DISTINCT FROM %s) AS checked, count(*) AS runs
-               FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL""",
-            (_fingerprint(), owner),
-        ).fetchone()
-        if own_runs["runs"] and not own_runs["checked"]:
-            _start_run(conn, owner, cases_file)
-
-
-def queue_run_now(owner: UUID, cases_file: Path = CASES_FILE) -> None:
-    """Start an Eval Run on the person's models now, as when a step's model changes."""
-    with connect() as conn:
-        conn.execute(RUN_LOCK)
-        _start_run(conn, owner, cases_file)
-
-
-def queue_challenger_runs(owner: UUID, now: datetime, cases_file: Path = CASES_FILE) -> None:
-    """Start each Challenger's weekly run, on the cases that use its step, on a search day.
+def _start_challenger(owner: UUID, challenger: Challenger, now: datetime, cases_file: Path) -> None:
+    """A Challenger's weekly run, on the cases that use its step.
 
     A Challenger already approved for its step, or one that may not take the step's data yet,
     such as Groq before Zero Data Retention is confirmed, isn't run.
     """
-    cases = load_cases(cases_file)["cases"]
-    for challenger in CHALLENGERS:
-        step, model = challenger
-        if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
-            continue
-        with connect() as conn:
-            conn.execute("SELECT pg_advisory_xact_lock(hashtext('challenger run'))")
-            recent = conn.execute(
-                """SELECT 1 FROM eval_runs WHERE user_id = %s
-                   AND challenger_step = %s AND challenger_model = %s
-                   AND started_at > %s::timestamptz - %s * interval '1 day'""",
-                (owner, step, model, now, CHALLENGER_EVERY_DAYS),
-            ).fetchone()
-            if recent:
-                continue
-            run = start_run(conn, owner, challenger)
-            _queue_cases(conn, owner, run["id"], [c["id"] for c in cases if uses_step(c, step)])
+    step, model = challenger
+    if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
+        return
+    with connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('challenger run'))")
+        recent = conn.execute(
+            """SELECT 1 FROM eval_runs WHERE user_id = %s
+               AND challenger_step = %s AND challenger_model = %s
+               AND started_at > %s::timestamptz - %s * interval '1 day'""",
+            (owner, step, model, now, CHALLENGER_EVERY_DAYS),
+        ).fetchone()
+        if recent:
+            return
+        cases = load_cases(cases_file)["cases"]
+        run = start_run(conn, owner, challenger)
+        _queue_cases(conn, owner, run["id"], [c["id"] for c in cases if uses_step(c, step)])
 
 
 def case_not_recorded(owner: UUID, run_id: int, case_id: str) -> None:
@@ -473,13 +476,10 @@ def get_eval_plan(user_id: UserId) -> EvalPlan:
 @router.post("/api/eval-runs/now", status_code=202)
 def run_evals_now(user_id: UserId) -> EvalPlan:
     """Start an Eval Run on the person's models now, unless one is already under way."""
-    with connect() as conn:
-        conn.execute(RUN_LOCK)
-        if conn.execute(RUNNING, (user_id,)).fetchone():
-            raise HTTPException(
-                409, "An Eval Run is already running. Its results show here when it finishes."
-            )
-        _start_run(conn, user_id)
+    if not start(user_id, ASKED):
+        raise HTTPException(
+            409, "An Eval Run is already running. Its results show here when it finishes."
+        )
     return get_eval_plan(user_id)
 
 
@@ -530,3 +530,72 @@ def case_failed(user_id: UUID, payload: dict[str, Any]) -> None:
 
 def case_done(user_id: UUID, payload: dict[str, Any]) -> None:
     finish_runs(user_id, payload["run_id"])
+
+
+# An Eval Run is kept this long, then deleted with its results.
+RUN_MONTHS = 12
+DELETES_ON = f"(r.started_at + interval '{RUN_MONTHS} months')::date"
+
+
+def delete_due(conn: Any, owner: UUID) -> None:
+    """Delete the runs past their retention period, and their results."""
+    conn.execute(
+        f"""DELETE FROM eval_results e USING eval_runs r
+            WHERE e.run_id = r.id AND e.user_id = r.user_id AND r.user_id = %s
+              AND {DELETES_ON} <= current_date""",
+        (owner,),
+    )
+    conn.execute(
+        f"DELETE FROM eval_runs r WHERE user_id = %s AND {DELETES_ON} <= current_date",
+        (owner,),
+    )
+
+
+# What Challengers compare. Read here, so they needn't know the tables.
+
+
+def challengers_tried(conn: Any, owner: UUID) -> list[Challenger]:
+    """Each Challenger that has had a run, on a step that may have one."""
+    rows = conn.execute(
+        """SELECT DISTINCT challenger_step AS step, challenger_model AS model FROM eval_runs
+           WHERE user_id = %s AND challenger_step = ANY(%s)""",
+        (owner, list(CHALLENGER_STEPS)),
+    ).fetchall()
+    return [Challenger(r["step"], r["model"]) for r in rows]
+
+
+def challenger_runs(conn: Any, owner: UUID, challenger: Challenger) -> list[Any]:
+    """A Challenger's finished runs, newest first, each with its summary."""
+    rows: list[Any] = conn.execute(
+        f"""SELECT * FROM ({SUMMARY}) s
+            WHERE challenger_step = %(step)s AND challenger_model = %(model)s
+              AND finished_at IS NOT NULL
+            ORDER BY started_at DESC""",
+        {"user_id": owner, "run_id": None, "step": challenger.step, "model": challenger.model},
+    ).fetchall()
+    return rows
+
+
+def comparable_runs(conn: Any, owner: UUID, since: datetime) -> list[int]:
+    """Finished runs on the person's models started since then, newest first."""
+    rows = conn.execute(
+        """SELECT id FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL
+           AND finished_at IS NOT NULL AND started_at >= %s ORDER BY id DESC""",
+        (owner, since),
+    ).fetchall()
+    return [r["id"] for r in rows]
+
+
+def models_of(conn: Any, owner: UUID, run_id: int) -> dict[str, str] | None:
+    """The model each step used across a run, or None if some step used more than one."""
+    rows = conn.execute(
+        "SELECT models FROM eval_results WHERE run_id = %s AND user_id = %s AND models IS NOT NULL",
+        (run_id, owner),
+    ).fetchall()
+    seen: dict[str, set[str]] = {}
+    for row in rows:
+        for step, model in row["models"].items():
+            seen.setdefault(step, set()).add(model)
+    if any(len(models) > 1 for models in seen.values()):
+        return None
+    return {step: models.pop() for step, models in seen.items()}

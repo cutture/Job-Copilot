@@ -62,7 +62,7 @@ def daily_runs(client: TestClient) -> list[dict[str, Any]]:
 
 
 def queue_todays_run() -> None:
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
 
 
 def statuses(client: TestClient) -> list[tuple[str, str]]:
@@ -97,13 +97,13 @@ def age_runs(days: int) -> None:
 
 
 def test_a_search_day_queues_one_run_as_one_job_per_case(provider: FakeProvider) -> None:
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     # A second search the same day queues nothing more.
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     assert counts() == (1, 27)
 
     age_runs(1)
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     assert counts()[0] == 2
 
 
@@ -111,14 +111,14 @@ def test_on_free_models_a_search_day_run_happens_at_most_once_a_week(
     provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
 
     age_runs(3)
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     assert counts()[0] == 1
 
     age_runs(5)
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     assert counts()[0] == 2
 
 
@@ -359,12 +359,12 @@ def test_an_injection_case_labelled_with_a_filter_result_goes_through_filter(
 def test_a_search_day_run_waits_while_an_earlier_one_is_still_under_way(
     provider: FakeProvider,
 ) -> None:
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         # Yesterday's run, still queued.
         conn.execute("UPDATE eval_runs SET started_at = started_at - interval '1 day'")
 
-    eval_runs.queue_search_day_runs(SEEDED_USER_ID, datetime.now(UTC))
+    eval_runs.start(SEEDED_USER_ID, eval_runs.SEARCH_DAY, datetime.now(UTC))
 
     assert counts()[0] == 1
 
@@ -409,7 +409,7 @@ def test_a_change_queues_no_run_beside_one_under_way(
     provider: FakeProvider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     filter_run(provider, tmp_path, passes=True)
-    eval_runs.queue_run_now(OWNER)
+    eval_runs.start(OWNER, eval_runs.NOW)
     monkeypatch.setattr(pack_writing, "VERIFY_PROMPT", pack_writing.VERIFY_PROMPT + " Be strict.")
     before = counts()
 

@@ -10,14 +10,13 @@ from uuid import UUID
 
 import httpx
 
-from job_copilot import gateway, jobs, pack_versions
+from job_copilot import eval_runs, gateway, jobs, pack_versions
 from job_copilot.db import connect
 
 log = logging.getLogger(__name__)
 
 FILTERED_DAYS = 30
 EXPIRED_POSTING_DAYS = 90
-EVAL_RUN_MONTHS = 12
 LEDGER_MONTHS = 13
 # Langfuse allows 50 trace deletions a day.
 TRACE_DELETIONS_PER_DAY = 50
@@ -28,7 +27,6 @@ TRACE_TIMEOUT_SECONDS = 10
 FILTERED_DELETES_ON = f"""CASE WHEN p.external_id IS NOT NULL
                                THEN (p.created_at + interval '{FILTERED_DAYS} days')::date END"""
 EXPIRED_POSTING_DELETES_ON = f"(p.expired_at + interval '{EXPIRED_POSTING_DAYS} days')::date"
-EVAL_RUN_DELETES_ON = f"(r.started_at + interval '{EVAL_RUN_MONTHS} months')::date"
 LEDGER_DELETES_ON = f"(created_at + interval '{LEDGER_MONTHS} months')::date"
 # A module constant, not a local, so the user_id test can read the queries it goes into.
 LEDGER_DUE = f"user_id = %s AND {LEDGER_DELETES_ON} <= current_date"
@@ -67,16 +65,7 @@ def _clean_up_user(conn: Any, user_id: UUID) -> None:
     _delete_postings(conn, user_id, f"p.status = 'filtered' AND {FILTERED_DELETES_ON}")
     _delete_postings(conn, user_id, EXPIRED_POSTING_DELETES_ON)
     pack_versions.delete_due(conn, user_id)
-    conn.execute(
-        f"""DELETE FROM eval_results e USING eval_runs r
-            WHERE e.run_id = r.id AND e.user_id = r.user_id AND r.user_id = %s
-              AND {EVAL_RUN_DELETES_ON} <= current_date""",
-        (user_id,),
-    )
-    conn.execute(
-        f"DELETE FROM eval_runs r WHERE user_id = %s AND {EVAL_RUN_DELETES_ON} <= current_date",
-        (user_id,),
-    )
+    eval_runs.delete_due(conn, user_id)
     conn.execute(
         f"""INSERT INTO trace_deletions (trace_id)
             SELECT trace_id FROM model_calls WHERE {LEDGER_DUE} AND trace_id IS NOT NULL

@@ -5,7 +5,12 @@ import re
 from tests.test_every_query_filters_user_id import SOURCE, sql_strings
 
 # The table, and the module that alone may INSERT, UPDATE or DELETE its rows.
-OWNERS = {"jobs": "jobs", "application_packs": "pack_versions"}
+OWNERS = {
+    "jobs": "jobs",
+    "application_packs": "pack_versions",
+    "eval_runs": "eval_runs",
+    "eval_results": "eval_runs",
+}
 
 
 def writes(sql: str) -> set[str]:

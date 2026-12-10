@@ -62,21 +62,6 @@ class StepModel(BaseModel):
     approved: bool
 
 
-def _models_of(conn: Any, owner: UUID, run_id: int) -> dict[str, str] | None:
-    """The model each step used across a run, or None if some step used more than one."""
-    rows = conn.execute(
-        "SELECT models FROM eval_results WHERE run_id = %s AND user_id = %s AND models IS NOT NULL",
-        (run_id, owner),
-    ).fetchall()
-    seen: dict[str, set[str]] = {}
-    for row in rows:
-        for step, model in row["models"].items():
-            seen.setdefault(step, set()).add(model)
-    if any(len(models) > 1 for models in seen.values()):
-        return None
-    return {step: models.pop() for step, models in seen.items()}
-
-
 def _same_other_steps(a: dict[str, str], b: dict[str, str], step: str) -> bool:
     return all(a[s] == b[s] for s in a.keys() & b.keys() if s != step)
 
@@ -125,14 +110,7 @@ def _recommendation(
     step, model = challenger
     if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
         return None
-    tried = conn.execute(
-        f"""SELECT * FROM ({eval_runs.SUMMARY}) s
-            WHERE challenger_step = %(step)s AND challenger_model = %(model)s
-              AND finished_at IS NOT NULL
-            ORDER BY started_at DESC""",
-        {"user_id": owner, "run_id": None, "step": step, "model": model},
-    ).fetchall()
-    challenger_runs = _weekly(tried)
+    challenger_runs = _weekly(eval_runs.challenger_runs(conn, owner, challenger))
     if len(challenger_runs) < RUNS_NEEDED or any(r["hard_failures"] for r in challenger_runs):
         return None
     dismissed = conn.execute(
@@ -142,16 +120,12 @@ def _recommendation(
     ).fetchone()
     if dismissed:
         return None
-    challenger_models = [_models_of(conn, owner, r["id"]) for r in challenger_runs]
+    challenger_models = [eval_runs.models_of(conn, owner, r["id"]) for r in challenger_runs]
     if any(m is None for m in challenger_models):
         return None
     since = min(r["started_at"] for r in challenger_runs)
-    regular = conn.execute(
-        """SELECT id FROM eval_runs WHERE user_id = %s AND challenger_model IS NULL
-           AND finished_at IS NOT NULL AND started_at >= %s ORDER BY id DESC""",
-        (owner, since),
-    ).fetchall()
-    regular_models = [(r["id"], _models_of(conn, owner, r["id"])) for r in regular]
+    regular = eval_runs.comparable_runs(conn, owner, since)
+    regular_models = [(run_id, eval_runs.models_of(conn, owner, run_id)) for run_id in regular]
     current = next((m[step] for _, m in regular_models if m and step in m), None)
     if current is None or current == model:
         return None
@@ -197,13 +171,9 @@ def _recommendation(
 
 def recommendations(owner: UUID) -> list[ModelRecommendation]:
     with connect() as conn:
-        tried = conn.execute(
-            """SELECT DISTINCT challenger_step AS step, challenger_model AS model FROM eval_runs
-               WHERE user_id = %s AND challenger_step = ANY(%s)""",
-            (owner, list(eval_runs.CHALLENGER_STEPS)),
-        ).fetchall()
         found = [
-            _recommendation(conn, owner, gateway.Challenger(r["step"], r["model"])) for r in tried
+            _recommendation(conn, owner, challenger)
+            for challenger in eval_runs.challengers_tried(conn, owner)
         ]
     return [r for r in found if r]
 
@@ -228,7 +198,7 @@ def approve(choice: Choice, user_id: UserId) -> list[StepModel]:
                                                          approved_at = now()""",
             (user_id, choice.step, choice.model),
         )
-    eval_runs.queue_run_now(user_id)
+    eval_runs.start(user_id, eval_runs.NOW)
     return get_step_models(user_id)
 
 
@@ -269,5 +239,5 @@ def switch_back(step: str, user_id: UserId) -> list[StepModel]:
             "DELETE FROM step_models WHERE user_id = %s AND step = %s", (user_id, step)
         ).rowcount
     if removed:
-        eval_runs.queue_run_now(user_id)
+        eval_runs.start(user_id, eval_runs.NOW)
     return get_step_models(user_id)

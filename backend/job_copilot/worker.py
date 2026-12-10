@@ -67,7 +67,7 @@ def finish_interrupted_evals() -> None:
 
 def queue_eval_run_after_a_change() -> None:
     """Check a new version of the prompts or Verification once, as the app starts with it."""
-    eval_runs.queue_run_after_a_change(current_user_id())
+    eval_runs.start(current_user_id(), eval_runs.AFTER_A_CHANGE)
 
 
 HANDLERS: dict[JobKind, Handlers] = {

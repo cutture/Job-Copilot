@@ -459,7 +459,7 @@ def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
     def broken(*args: Any, **kwargs: Any) -> None:
         raise OSError("the cases file is missing")
 
-    monkeypatch.setattr(eval_runs, "queue_search_day_runs", broken)
+    monkeypatch.setattr(eval_runs, "start", broken)
     watch(client, boards, "northwindlabs", "Northwind Labs")
 
     response = client.post("/api/search")
