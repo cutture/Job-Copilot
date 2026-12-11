@@ -148,34 +148,19 @@ function ClaimLink({ selected, onClick, children }: { selected?: boolean; onClic
         event.preventDefault();
         onClick();
       }}
-      style={{
-        borderBottom: "1px dotted #1f5fbf",
-        background: selected ? "#e3edff" : undefined,
-        cursor: "pointer",
-      }}
+      className="claim-link"
     >
       {children}
     </span>
   );
 }
 
-const keptBadge: CSSProperties = {
-  fontFamily: "system-ui, sans-serif",
-  fontSize: 11,
-  background: "#fdecea",
-  color: "#8a1c12",
-  borderRadius: 4,
-  padding: "0 4px",
-  marginLeft: 4,
-  whiteSpace: "nowrap",
-};
-
 // A kept Claim, labelled on screen only.
 function Kept({ text }: { text: string }) {
   return (
     <>
       {text}
-      <span style={keptBadge}>Kept by you</span>
+      <span className="kept-badge">Kept by you</span>
     </>
   );
 }
@@ -665,6 +650,9 @@ export function letterText(letter: NonNullable<Pack["cover_letter"]>, name: stri
 }
 
 const LOCKED = "Tick “I've reviewed this Application Pack” to unlock";
+// The visible line saying why they're locked, which each locked button points screen readers to.
+const LOCKED_NOTE = "locked-note";
+const lockedBy = (reviewed: boolean) => (reviewed ? undefined : LOCKED_NOTE);
 
 // One document's downloads as one button split in two, PDF and DOCX, each named in full for screen readers.
 function Downloads({
@@ -691,6 +679,7 @@ function Downloads({
           key={format}
           className="split-half"
           aria-label={`${label} ${format.toUpperCase()}${suffix}`}
+          aria-describedby={lockedBy(reviewed)}
           disabled={!reviewed}
           onClick={() => onDownload(`${file}.${format}?pair=${pair}`)}
         >
@@ -737,7 +726,7 @@ function Finish({ application, onReview, onSubmitted, onOutcome, offer, deletes 
               Open employer's application page
             </a>
           ) : (
-            <button className="btn" disabled title={LOCKED}>
+            <button className="btn" disabled title={LOCKED} aria-describedby={LOCKED_NOTE}>
               Open employer's application page
             </button>
           ))}
@@ -920,7 +909,7 @@ export function Application({
           {application && (
             <>
               <p className="eyebrow">
-                Application Pack{pack?.model && ` · Written by ${pack.model}`} · {dollars(application.cost_usd)}
+                Application Pack{pack?.model && ` · Written by ${pack.model}`} · {dollars(application.cost_usd)} so far
               </p>
               <h1>
                 {application.title}
@@ -931,12 +920,7 @@ export function Application({
         </div>
         {ready && (
           <div className="page-actions">
-            <div
-              role="group"
-              aria-label="Which pair"
-              className="tabs"
-              title="Both read cleanly in an ATS. Use the plain pair for strict portals."
-            >
+            <div role="group" aria-label="Which pair" className="tabs">
               <button className="tab" aria-pressed={pair === "styled"} onClick={() => setPair("styled")}>
                 Styled pair
               </button>
@@ -944,7 +928,13 @@ export function Application({
                 Plain pair
               </button>
             </div>
-            <button className="btn" disabled={!reviewed} title={reviewed ? undefined : LOCKED} onClick={copyLetter}>
+            <button
+              className="btn"
+              disabled={!reviewed}
+              title={reviewed ? undefined : LOCKED}
+              aria-describedby={lockedBy(reviewed)}
+              onClick={copyLetter}
+            >
               Copy cover letter
             </button>
             <Downloads label="Resume" file="resume" pair={pair} reviewed={reviewed} onDownload={downloadFile} />
@@ -961,12 +951,12 @@ export function Application({
       {ready && (
         <div className="pack-notices">
           {!reviewed && (
-            <p className="small">
+            <p id={LOCKED_NOTE} className="small">
               Downloads, Copy cover letter and the application link unlock once you tick “I've reviewed this
               Application Pack” below.
             </p>
           )}
-          <p className="small muted">Both pairs read cleanly in an ATS. Use the plain pair for strict portals.</p>
+          <p className="small muted">Both read cleanly in an ATS. Use the plain pair for strict portals.</p>
           {copyStatus && <p role="status">{copyStatus}</p>}
           {downloadError && (
             <p role="alert" className="banner banner-alert">
@@ -1012,8 +1002,8 @@ export function Application({
       )}
       {application && pack?.status === "waiting" && (
         <section className="card state-card">
-          <div role="alert" className="banner banner-alert">
-            <p>{pack.warning}</p>
+          <div className="banner banner-alert">
+            <p role="alert">{pack.warning}</p>
             <div className="row">
               <button className="btn" onClick={retry}>
                 Retry
@@ -1070,7 +1060,7 @@ export function Application({
               <section className="card preview-card">
                 <div className="preview-head">
                   <span className="card-label">Cover letter preview</span>
-                  <span className="card-label ok">Click a Claim to inspect</span>
+                  <span className="card-label">Click a Claim to inspect</span>
                 </div>
                 <CoverLetter
                   letter={pack.cover_letter!}

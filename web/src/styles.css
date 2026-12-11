@@ -682,6 +682,36 @@ a.btn {
   font-style: italic;
 }
 
+/* An underlined Claim: on the white preview page it opens its Evidence, and shows which one is open. */
+.claim-link {
+  border-bottom: 1px dotted #1f5fbf;
+  cursor: pointer;
+}
+
+.claim-link[aria-pressed="true"] {
+  background: #e3edff;
+}
+
+.evidence-panel .claim-link {
+  border-bottom-color: var(--accent);
+}
+
+/* A Claim kept without Evidence, labelled on screen only. */
+.kept-badge {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #fdecea;
+  color: #8a1c12;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.evidence-list {
+  margin: 2px 0;
+}
+
 .used-in {
   margin: 2px 0;
   padding-left: 18px;

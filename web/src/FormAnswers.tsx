@@ -115,7 +115,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
                 <CopyButton text={answer.sentences.map((s) => s.text).join(" ")} />
                 <details className="muted small">
                   <summary>Evidence</summary>
-                  <ul style={{ margin: "2px 0" }}>
+                  <ul className="evidence-list">
                     {answer.sentences.map((s) => (
                       <li key={s.text}>
                         {s.text}{" "}

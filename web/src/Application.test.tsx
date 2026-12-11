@@ -423,7 +423,11 @@ describe("Application", () => {
     ]);
     const letter = screen.getByRole("group", { name: "Cover letter downloads" });
     expect(within(letter).getAllByRole("button").map((b) => b.textContent)).toEqual(["PDF", "DOCX"]);
-    expect(screen.getByText(/unlock once you tick/)).toBeTruthy();
+    // Each locked button points screen readers to the line saying why.
+    for (const name of ["Resume PDF", "Cover letter DOCX", "Copy cover letter", "Open employer's application page"]) {
+      const why = screen.getByRole("button", { name }).getAttribute("aria-describedby")!;
+      expect(document.getElementById(why)!.textContent).toMatch(/unlock once you tick/);
+    }
 
     fireEvent.click(screen.getByRole("button", { name: "Plain pair" }));
     expect(within(resume).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([

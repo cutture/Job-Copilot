@@ -5,7 +5,7 @@
 
 It writes nothing: the browser is shown an invented Profile name, so the avatar shows initials
 and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
-whose Pack is shown ready, being written, waiting and deleted. Run it against a branch's own Compose
+whose Pack is shown ready, being written, waiting and with no Pack. Run it against a branch's own Compose
 project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
@@ -24,8 +24,9 @@ INVENTED_NAME = "Alex Example"
 INITIALS = "AE"
 PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
 PACK_ID = PACK["application"]["id"]
+# An invented warning; the app's own wording comes from the API.
 WAITING = "Our AI models couldn't write this Pack just now. We'll try again on its own."
-# The Pack's states, as the Application read returns them.
+# The Pack's states, shaped as the Application read returns them.
 PACK_STATES = {
     "ready": PACK["pack"],
     "writing": PACK["pack"] | {"status": "generating", "resume": None, "cover_letter": None, "removed_claims": None},
@@ -46,11 +47,13 @@ def invent_name(route: Route):
 # Opens the invented Application from the Applications list in each of its Pack's states.
 def screenshot_pack(page, out: pathlib.Path, size: str):
     state = {"pack": None}
-    page.route("**/api/applications", lambda route: route.fulfill(json=[PACK["row"]]))
-    page.route(
-        f"**/api/applications/{PACK_ID}", lambda route: route.fulfill(json=PACK["application"] | state)
-    )
-    page.route(f"**/api/applications/{PACK_ID}/form-answers", lambda route: route.fulfill(json=PACK["form"]))
+    routes = {
+        "**/api/applications": lambda route: route.fulfill(json=[PACK["row"]]),
+        f"**/api/applications/{PACK_ID}": lambda route: route.fulfill(json=PACK["application"] | state),
+        f"**/api/applications/{PACK_ID}/form-answers": lambda route: route.fulfill(json=PACK["form"]),
+    }
+    for pattern, handler in routes.items():
+        page.route(pattern, handler)
     title = f"{PACK['row']['title']}, {PACK['row']['employer']}"
     for name, pack in PACK_STATES.items():
         state["pack"] = pack
@@ -59,7 +62,8 @@ def screenshot_pack(page, out: pathlib.Path, size: str):
         page.get_by_role("heading", level=1, name=title).wait_for()
         page.wait_for_load_state("networkidle")
         page.screenshot(path=str(out / f"{size}-pack-{name}.png"), full_page=True)
-    page.unroute("**/api/applications")
+    for pattern in routes:
+        page.unroute(pattern)
 
 
 def main():
