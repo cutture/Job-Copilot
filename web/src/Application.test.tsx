@@ -134,6 +134,7 @@ describe("Application", () => {
     // As the files download: name and contact line on top, the letter signed with the name.
     expect(resume.textContent!.startsWith("Sam Riverasam@example.com")).toBe(true);
     expect(screen.getByLabelText("Cover letter").textContent!.endsWith("Sam Rivera")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 Claim" }));
     expect(screen.getByText("Led a team of six engineers").tagName).toBe("S");
     expect(screen.getByText(/goes beyond what your Evidence says/)).toBeTruthy();
   });
@@ -211,7 +212,8 @@ describe("Application", () => {
     });
     render(<Application id="a" onBack={() => {}} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Keep anyway" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep anyway" }));
     const warning = screen.getByRole("alertdialog", { name: "Keep this Claim?" });
     expect(warning.textContent).toContain("We found no Evidence for it in your resume or Profile");
     expect(screen.queryByRole("button", { name: /keep all/i })).toBeNull();
@@ -241,7 +243,8 @@ describe("Application", () => {
     const added: string[] = [];
     render(<Application id="a" onBack={() => {}} onAddToProfile={(draft) => added.push(draft)} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Stop keeping" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop keeping" }));
     fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Evidence" }));
 
@@ -261,14 +264,16 @@ describe("Application", () => {
     serve({ "GET /api/applications/a": () => tooLong });
     render(<Application id="a" onBack={() => {}} />);
 
-    expect(await screen.findByText("It's too long to keep.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
+    expect(screen.getByText("It's too long to keep.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Keep anyway" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
     cleanup();
     serve({ "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }) });
     render(<Application id="a" onBack={() => {}} />);
-    await screen.findByText("Claims without Evidence");
+    fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
+    expect(screen.getByText("Led a team of six engineers")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Keep anyway" })).toBeNull();
   });
 
@@ -404,6 +409,54 @@ describe("Application", () => {
     expect(calls).toContain("PUT /api/applications/a/review");
   });
 
+  it("splits each document's download into PDF and DOCX, and says why they're locked", async () => {
+    serve({
+      "GET /api/applications/a": () => application("ready"),
+      "PUT /api/applications/a/review": () => application("ready", { reviewed: true }),
+    });
+    render(<Application id="a" onBack={() => {}} />);
+
+    const resume = await screen.findByRole("group", { name: "Resume downloads" });
+    expect(within(resume).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Resume PDF",
+      "Resume DOCX",
+    ]);
+    const letter = screen.getByRole("group", { name: "Cover letter downloads" });
+    expect(within(letter).getAllByRole("button").map((b) => b.textContent)).toEqual(["PDF", "DOCX"]);
+    expect(screen.getByText(/unlock once you tick/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Plain pair" }));
+    expect(within(resume).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Resume PDF (plain)",
+      "Resume DOCX (plain)",
+    ]);
+    expect(within(resume).getByRole("button", { name: "Resume PDF (plain)" }).hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByLabelText(/I've reviewed this Application Pack/));
+
+    await vi.waitFor(() => expect(screen.queryByText(/unlock once you tick/)).toBeNull());
+    expect(within(resume).getByRole("button", { name: "Resume PDF (plain)" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps the Removed Claims closed behind their banner until asked", async () => {
+    const two = application("ready");
+    two.pack!.removed_claims!.push({ ...two.pack!.removed_claims![0], id: "f2c3", text: "Ran a 40-person org", kept: true });
+    serve({ "GET /api/applications/a": () => two });
+    render(<Application id="a" onBack={() => {}} />);
+
+    const review = await screen.findByRole("button", { name: "Review 2 Claims" });
+    expect(screen.getByText("2 Claims without Evidence")).toBeTruthy();
+    expect(screen.getByText(/1 kept by you/)).toBeTruthy();
+    expect(review.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Keep anyway" })).toBeNull();
+
+    fireEvent.click(review);
+
+    expect(review.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Keep anyway" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop keeping" })).toBeTruthy();
+  });
+
   it("reports an Outcome with one click once Submitted", async () => {
     const submitted = { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" };
     const calls = serve({
@@ -453,13 +506,13 @@ describe("Application", () => {
     expect(screen.queryByRole("button", { name: "Delete this Pack" })).toBeNull();
   });
 
-  it("offers Back to Your Job Postings at the top and the bottom of the page", async () => {
+  it("offers Back to Job Postings at the top and the bottom of the page", async () => {
     serve({ "GET /api/applications/a": () => application("ready") });
     const onBack = vi.fn();
     render(<Application id="a" onBack={onBack} />);
 
     await screen.findByLabelText("Resume");
-    const buttons = screen.getAllByRole("button", { name: "← Back to Your Job Postings" });
+    const buttons = screen.getAllByRole("button", { name: "Back to Job Postings" });
     expect(buttons).toHaveLength(2);
     fireEvent.click(buttons[1]);
     expect(onBack).toHaveBeenCalled();

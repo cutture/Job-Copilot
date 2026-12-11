@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
 import { load, send } from "./api";
 import type { Method } from "./api";
 
@@ -21,9 +20,6 @@ type Answer = {
 };
 type Form = { note: string; answers: Answer[] };
 
-const card: CSSProperties = { border: "1px solid #ccc", borderRadius: 8, padding: 12, marginTop: 12 };
-const row: CSSProperties = { borderTop: "1px solid #e4e7eb", padding: "6px 0" };
-const muted: CSSProperties = { fontSize: 13, color: "#52606d" };
 const NOTES: Record<Exclude<Answer["kind"], "contact" | "write">, string> = {
   attach: "Attach your resume yourself: the form takes the file.",
   yourself: "Answer this yourself.",
@@ -34,6 +30,7 @@ function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
+      className="btn btn-small"
       onClick={() =>
         navigator.clipboard
           .writeText(text)
@@ -74,36 +71,41 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
   }
 
   // A failed first load says so quietly; the rest of the Application page still works.
-  if (error && !form) return <p style={muted}>{error}</p>;
+  if (error && !form) return <p className="muted small">{error}</p>;
   if (!form) return null;
   const unwritten = form.answers.some((a) => a.kind === "write" && a.sentences === null);
   return (
-    <section aria-label="Form answers" style={card}>
-      <h3 style={{ marginTop: 0 }}>Form answers</h3>
-      <p style={muted}>
+    <section aria-label="Form answers" className="card">
+      <h2>Form answers</h2>
+      <p className="muted small">
         {form.note} Answers are written only from your Evidence and checked like your Application Pack. Check each answer
         before you paste it. Job Copilot never fills in or submits a form.
       </p>
       {unwritten && (
         <button
+          className="btn btn-primary"
           disabled={busy}
           onClick={() => updateForm("/prepare", "POST", "We couldn't write the answers. Try again later.")}
         >
           {busy ? "Writing answers…" : "Prepare answers"}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="banner banner-alert">
+          {error}
+        </p>
+      )}
       {form.answers.map((answer) => (
-        <div key={answer.id} style={row}>
+        <div key={answer.id} className="answer">
           <b>{answer.question}</b>
-          {answer.required && <span style={muted}> (required)</span>}
+          {answer.required && <span className="muted small"> (required)</span>}
           {answer.kind === "contact" &&
             (answer.value ? (
               <div>
                 {answer.value} <CopyButton text={answer.value} />
               </div>
             ) : (
-              <div style={muted}>Add it to your Profile's contact line, or type it yourself.</div>
+              <div className="muted small">Add it to your Profile's contact line, or type it yourself.</div>
             ))}
           {answer.kind === "write" &&
             answer.sentences !== null &&
@@ -111,7 +113,7 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
               <div>
                 {answer.sentences.map((s) => s.text).join(" ")}{" "}
                 <CopyButton text={answer.sentences.map((s) => s.text).join(" ")} />
-                <details style={muted}>
+                <details className="muted small">
                   <summary>Evidence</summary>
                   <ul style={{ margin: "2px 0" }}>
                     {answer.sentences.map((s) => (
@@ -126,27 +128,29 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
                 </details>
               </div>
             ) : (
-              <div style={muted}>Nothing in your Evidence answers this. Write it yourself.</div>
+              <div className="muted small">Nothing in your Evidence answers this. Write it yourself.</div>
             ))}
           {answer.kind === "write" && answer.sentences !== null && (
             <button
+              className="btn btn-small"
               disabled={busy}
               onClick={() => updateForm(`/${answer.id}/write`, "POST", "We couldn't write this answer. Try again later.")}
             >
               Write again
             </button>
           )}
-          {answer.kind !== "contact" && answer.kind !== "write" && <div style={muted}>{NOTES[answer.kind]}</div>}
+          {answer.kind !== "contact" && answer.kind !== "write" && <div className="muted small">{NOTES[answer.kind]}</div>}
           {answer.options.length > 0 && answer.kind !== "demographic" && (
-            <div style={muted}>Options: {answer.options.join(", ")}</div>
+            <div className="muted small">Options: {answer.options.join(", ")}</div>
           )}
           {answer.removed.map((removed) => (
-            <div key={removed.text} style={muted}>
+            <div key={removed.text} className="muted small">
               <s>{removed.text}</s> Taken out: {removed.reason}
             </div>
           ))}
           {answer.origin === "pasted" && (
             <button
+              className="btn btn-small"
               disabled={busy}
               onClick={() => updateForm(`/${answer.id}`, "DELETE", "We couldn't remove this question. Try again.")}
             >
@@ -162,20 +166,20 @@ export function FormAnswers({ applicationId }: { applicationId: string }) {
             question: pasted.trim(),
           }).then((added) => added && setPasted(""));
         }}
-        style={{ marginTop: 8 }}
+        className="pasted-question"
       >
-        <label htmlFor="pasted-question" style={{ display: "block", fontWeight: 600 }}>
+        <label htmlFor="pasted-question" className="field-label">
           Paste a question from the form
         </label>
         <textarea
           id="pasted-question"
           rows={2}
           maxLength={500}
-          style={{ width: "100%", boxSizing: "border-box" }}
+          className="input"
           value={pasted}
           onChange={(event) => setPasted(event.target.value)}
         />
-        <button type="submit" disabled={busy || !pasted.trim()}>
+        <button type="submit" className="btn btn-primary" disabled={busy || !pasted.trim()}>
           Answer it
         </button>
       </form>

@@ -193,10 +193,15 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
 
   if (!show) return null;
   return (
-    <section aria-label="Check-in email offer" style={{ ...card, background: "#e3edff" }}>
+    <section aria-label="Check-in email offer" className="banner banner-info">
       Want a Check-in email after 14 days? It goes only to you, through your own email account, and names no
-      employers or Job Postings. <button onClick={() => answer(true)}>Set up email</button>{" "}
-      <button onClick={() => answer(false)}>No thanks</button>
+      employers or Job Postings.{" "}
+      <button className="btn btn-small" onClick={() => answer(true)}>
+        Set up email
+      </button>{" "}
+      <button className="btn btn-small" onClick={() => answer(false)}>
+        No thanks
+      </button>
     </section>
   );
 }

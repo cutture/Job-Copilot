@@ -51,6 +51,8 @@ a {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   min-height: 100vh;
+  /* The bar's colour runs the page's full height; the bar itself stays in view. */
+  background: linear-gradient(to right, var(--surface-1) 71px, var(--border) 71px 72px, transparent 72px);
 }
 
 .rail {
@@ -473,6 +475,286 @@ a {
   font-size: 12px;
 }
 
+/* Small shared helpers. */
+.small {
+  font-size: 12px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.btn-small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.btn-ghost {
+  border-color: var(--border);
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+/* A delete's "are you sure?" and the Keep anyway warning. */
+.confirm-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  border-radius: var(--radius-sm);
+  background: var(--red-soft);
+}
+
+.danger-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.banner p {
+  margin: 0 0 8px;
+}
+
+.banner-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.banner-text {
+  flex: 1;
+}
+
+.banner-icon {
+  font-size: 18px;
+}
+
+/* The Application Pack. */
+.pack-header .btn-ghost {
+  margin-bottom: 10px;
+}
+
+.split {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.split-label {
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 14px;
+  font-weight: 600;
+}
+
+.split-half {
+  padding: 8px 12px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.split-half:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.split-half:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.split-half:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pack-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -8px 0 14px;
+}
+
+.pack-notices p {
+  margin: 0;
+}
+
+.removed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.removed-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.removed-item .row {
+  margin-top: 6px;
+}
+
+.pack-row {
+  display: grid;
+  grid-template-columns: 300px repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+  margin-bottom: var(--gap);
+}
+
+.evidence-panel {
+  position: sticky;
+  top: 12px;
+}
+
+.evidence-panel .tabs {
+  margin-bottom: 10px;
+}
+
+.evidence-panel .tab {
+  padding: 6px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.selected-claim {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.evidence-item {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.quote {
+  font-style: italic;
+}
+
+.used-in {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+.preview-card {
+  padding: 14px;
+}
+
+.preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-label.ok {
+  color: var(--green);
+}
+
+/* A preview page, white as the files print. Its accent colours come from the Profile. */
+.doc-page {
+  min-height: 400px;
+  padding: 30px 32px;
+  border-radius: 10px;
+  background: #fff;
+  color: #1a1a1a;
+  color-scheme: light;
+  font-family: Georgia, serif;
+  font-size: 13px;
+}
+
+.doc-page.doc-styled {
+  font-family: Calibri, sans-serif;
+}
+
+.pack-bottom {
+  align-items: start;
+}
+
+.state-card {
+  margin-bottom: var(--gap);
+}
+
+.state-card > p {
+  margin-top: 0;
+}
+
+.outcome {
+  margin-top: 12px;
+}
+
+.answer {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.answer .btn {
+  margin-top: 4px;
+}
+
+.pasted-question {
+  margin-top: 10px;
+}
+
+.pasted-question .btn {
+  margin-top: 8px;
+}
+
+.pack-footer {
+  margin-top: 20px;
+}
+
 /* Narrow windows: panels stack and the icon bar moves to the top. */
 @media (max-width: 1023px) {
   /* Hash links scroll their section clear of the top bar. */
@@ -482,6 +764,7 @@ a {
 
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    background: none;
   }
 
   .rail {
@@ -509,8 +792,13 @@ a {
   }
 
   .grid-2,
-  .grid-3 {
+  .grid-3,
+  .pack-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .evidence-panel {
+    position: static;
   }
 
   .content {

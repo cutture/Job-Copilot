@@ -1,0 +1,190 @@
+{
+  "row": {
+    "id": "screenshot-pack",
+    "title": "Applied AI Engineer",
+    "employer": "Northwind Labs",
+    "source": "Manual Source",
+    "status": "ready",
+    "submitted_at": null,
+    "own_resume": false,
+    "outcome": null,
+    "cost_usd": "0.0122",
+    "deletes_on": null
+  },
+  "application": {
+    "id": "screenshot-pack",
+    "title": "Applied AI Engineer",
+    "employer": "Northwind Labs",
+    "source": "Manual Source",
+    "apply_url": "https://example.com/careers/applied-ai-engineer",
+    "reviewed": false,
+    "submitted_at": null,
+    "outcome": null,
+    "cost_usd": "0.0122",
+    "name": "Alex Example",
+    "contact": "alex@example.com · Example City",
+    "accent_colour": "teal",
+    "has_photo": false
+  },
+  "pack": {
+    "version": 2,
+    "status": "ready",
+    "warning": null,
+    "model": "Example Model",
+    "resume": {
+      "sections": [
+        {
+          "kind": "summary",
+          "heading": "Summary",
+          "claims": [
+            {
+              "text": "Engineer who builds retrieval and evaluation tooling in Python.",
+              "evidence": [{ "text": "Built retrieval and evaluation tooling in Python", "origin": "resume", "id": 1 }]
+            }
+          ],
+          "groups": [],
+          "roles": []
+        },
+        {
+          "kind": "skills",
+          "heading": "Skills",
+          "claims": [
+            { "text": "Python and FastAPI", "evidence": [{ "text": "Python, FastAPI", "origin": "resume", "id": 2 }] },
+            { "text": "PostgreSQL", "evidence": [{ "text": "PostgreSQL", "origin": "resume", "id": 3 }] },
+            {
+              "text": "LLM evaluation",
+              "evidence": [{ "text": "I run weekly LLM evaluations", "origin": "self_reported", "id": 4 }]
+            },
+            { "text": "Docker", "evidence": [{ "text": "Docker", "origin": "github", "id": 5 }] }
+          ],
+          "groups": [],
+          "roles": []
+        },
+        {
+          "kind": "experience",
+          "heading": "Experience",
+          "claims": [],
+          "groups": [],
+          "roles": [
+            {
+              "heading": {
+                "text": "Software Engineer, Example Co, Jan 2021 to present",
+                "evidence": [{ "text": "Software Engineer, Example Co, 2021 to present", "origin": "resume", "id": 6 }]
+              },
+              "lines": [
+                {
+                  "text": "Built a retrieval service answering 2,000 questions a day.",
+                  "evidence": [{ "text": "Built a retrieval service, 2,000 questions a day", "origin": "resume", "id": 7 }]
+                },
+                {
+                  "text": "Added evaluation checks to every model release.",
+                  "evidence": [{ "text": "Added evaluation checks to model releases", "origin": "resume", "id": 8 }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "cover_letter": {
+      "paragraphs": [
+        [{ "text": "Dear Northwind Labs hiring team,", "evidence": [] }],
+        [
+          {
+            "text": "I build retrieval and evaluation tooling in Python.",
+            "evidence": [{ "text": "Built retrieval and evaluation tooling in Python", "origin": "resume", "id": 1 }]
+          },
+          {
+            "text": "My retrieval service answers 2,000 questions a day.",
+            "evidence": [{ "text": "Built a retrieval service, 2,000 questions a day", "origin": "resume", "id": 7 }]
+          }
+        ]
+      ]
+    },
+    "removed_claims": [
+      {
+        "text": "Led a team of twelve engineers",
+        "kind": "stretched",
+        "reason": "It goes beyond what your Evidence says: “Member of a team”",
+        "next_step": "If it's true, add Evidence for it to your Profile, then Check again.",
+        "id": "r1",
+        "kept": false,
+        "cant_keep": null,
+        "can_check": true
+      },
+      {
+        "text": "Kubernetes in production",
+        "kind": "invented",
+        "reason": "Nothing in your resume or Profile mentions it.",
+        "next_step": "If it's true, add Evidence for it to your Profile, then Check again.",
+        "id": "r2",
+        "kept": false,
+        "cant_keep": null,
+        "can_check": true
+      }
+    ],
+    "coverage": {
+      "score": 75,
+      "counted": [
+        { "requirement": "Python", "kind": "must_have", "result": "met", "in_resume": true },
+        { "requirement": "LLM evaluation", "kind": "must_have", "result": "met", "in_resume": true },
+        { "requirement": "PostgreSQL", "kind": "nice_to_have", "result": "met", "in_resume": true },
+        { "requirement": "Kubernetes", "kind": "nice_to_have", "result": "missing", "in_resume": null }
+      ]
+    },
+    "requirements": [
+      { "requirement": "Python", "kind": "must_have", "result": "met", "evidence_ids": [1, 2] },
+      { "requirement": "LLM evaluation", "kind": "must_have", "result": "met", "evidence_ids": [4, 8] },
+      { "requirement": "PostgreSQL", "kind": "nice_to_have", "result": "met", "evidence_ids": [3] },
+      { "requirement": "Kubernetes", "kind": "nice_to_have", "result": "missing", "evidence_ids": [] }
+    ],
+    "extra_care": false,
+    "change_requests": ["Lead with evaluation work."],
+    "has_previous": true,
+    "estimate_usd": "0.0061",
+    "change_request_limit": 500
+  },
+  "form": {
+    "note": "These are the questions on the employer's form.",
+    "answers": [
+      {
+        "id": 1,
+        "question": "Email",
+        "kind": "contact",
+        "origin": "common",
+        "required": true,
+        "options": [],
+        "value": "alex@example.com",
+        "sentences": null,
+        "removed": []
+      },
+      {
+        "id": 2,
+        "question": "Why do you want to work here?",
+        "kind": "write",
+        "origin": "common",
+        "required": false,
+        "options": [],
+        "value": null,
+        "sentences": [
+          {
+            "text": "I build retrieval and evaluation tooling in Python.",
+            "evidence": [{ "text": "Built retrieval and evaluation tooling in Python" }]
+          }
+        ],
+        "removed": []
+      },
+      {
+        "id": 3,
+        "question": "Resume",
+        "kind": "attach",
+        "origin": "common",
+        "required": true,
+        "options": [],
+        "value": null,
+        "sentences": null,
+        "removed": []
+      }
+    ]
+  }
+}

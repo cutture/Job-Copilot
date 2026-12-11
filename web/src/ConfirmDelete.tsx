@@ -11,11 +11,17 @@ export function ConfirmDelete({
   onConfirm: () => void | Promise<unknown>;
 }) {
   const [asking, setAsking] = useState(false);
-  if (!asking) return <button onClick={() => setAsking(true)}>{label}</button>;
+  if (!asking)
+    return (
+      <button className="btn btn-danger btn-small" onClick={() => setAsking(true)}>
+        {label}
+      </button>
+    );
   return (
-    <span role="group" aria-label={question}>
+    <span role="group" aria-label={question} className="confirm-box">
       {question} This can't be undone.{" "}
       <button
+        className="btn btn-danger btn-small"
         onClick={async () => {
           await onConfirm();
           setAsking(false);
@@ -23,7 +29,9 @@ export function ConfirmDelete({
       >
         Yes, delete
       </button>{" "}
-      <button onClick={() => setAsking(false)}>Keep it</button>
+      <button className="btn btn-small" onClick={() => setAsking(false)}>
+        Keep it
+      </button>
     </span>
   );
 }

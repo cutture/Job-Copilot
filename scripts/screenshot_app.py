@@ -4,11 +4,13 @@
     python scripts/screenshot_app.py <screenshot-dir>     # the app at WEB_PORT, else 8766
 
 It writes nothing: the browser is shown an invented Profile name, so the avatar shows initials
-and no real name appears in the screenshots. Run it against a branch's own Compose project. Screens
-are opened through the icon bar at a wide and a narrow window. It doesn't compare pixels:
-look at the screenshots. Needs: pip install playwright && playwright install chromium
+and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
+whose Pack is shown ready, being written, waiting and deleted. Run it against a branch's own Compose
+project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
+pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
 
+import json
 import os
 import pathlib
 import sys
@@ -20,6 +22,16 @@ PAGES = ["Job Postings", "Applications", "Funnel", "Profile", "Eval Runs", "Sett
 WIDTHS = {"wide": 1280, "narrow": 900}
 INVENTED_NAME = "Alex Example"
 INITIALS = "AE"
+PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
+PACK_ID = PACK["application"]["id"]
+WAITING = "Our AI models couldn't write this Pack just now. We'll try again on its own."
+# The Pack's states, as the Application read returns them.
+PACK_STATES = {
+    "ready": PACK["pack"],
+    "writing": PACK["pack"] | {"status": "generating", "resume": None, "cover_letter": None, "removed_claims": None},
+    "waiting": PACK["pack"] | {"status": "waiting", "warning": WAITING, "resume": None, "cover_letter": None},
+    "no-pack": None,
+}
 
 
 # Reads of the Profile come back with the invented name; anything else goes to the app untouched.
@@ -29,6 +41,25 @@ def invent_name(route: Route):
         return
     response = route.fetch()
     route.fulfill(response=response, json=response.json() | {"name": INVENTED_NAME})
+
+
+# Opens the invented Application from the Applications list in each of its Pack's states.
+def screenshot_pack(page, out: pathlib.Path, size: str):
+    state = {"pack": None}
+    page.route("**/api/applications", lambda route: route.fulfill(json=[PACK["row"]]))
+    page.route(
+        f"**/api/applications/{PACK_ID}", lambda route: route.fulfill(json=PACK["application"] | state)
+    )
+    page.route(f"**/api/applications/{PACK_ID}/form-answers", lambda route: route.fulfill(json=PACK["form"]))
+    title = f"{PACK['row']['title']}, {PACK['row']['employer']}"
+    for name, pack in PACK_STATES.items():
+        state["pack"] = pack
+        page.get_by_role("navigation", name="Pages").get_by_role("button", name="Applications", exact=True).click()
+        page.get_by_role("button", name=title).click()
+        page.get_by_role("heading", level=1, name=title).wait_for()
+        page.wait_for_load_state("networkidle")
+        page.screenshot(path=str(out / f"{size}-pack-{name}.png"), full_page=True)
+    page.unroute("**/api/applications")
 
 
 def main():
@@ -52,13 +83,15 @@ def main():
                 page.wait_for_load_state("networkidle")
                 slug = name.lower().replace(" ", "-")
                 page.screenshot(path=str(out / f"{size}-{slug}.png"), full_page=True)
+            screenshot_pack(page, out, size)
             if page.get_by_role("button", name="Your Profile").inner_text().strip() != INITIALS:
                 errors.append(f"{size}: the avatar doesn't show the Profile name's initials")
             page.close()
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    print(f"{'FAILED' if errors else 'passed'}: {len(PAGES)} screens at {len(WIDTHS)} widths, saved to {out}")
+    shown = f"{len(PAGES)} screens and {len(PACK_STATES)} Pack states at {len(WIDTHS)} widths"
+    print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 
 

@@ -107,19 +107,9 @@ type Signature = Pick<ApplicationData, "name" | "contact" | "has_photo">;
 export type Pair = "styled" | "plain";
 type Props<T> = { signature: Signature; pair: Pair; accent: AccentColour } & T;
 
-// The styled pair's page uses the files' sans-serif font; the plain pair keeps the page's own.
-function pageFor(pair: Pair): CSSProperties {
-  return pair === "styled" ? { ...page, fontFamily: "Calibri, sans-serif" } : page;
-}
+// A white page, as the files print: the styled pair in the files' sans-serif font, the plain pair in serif.
+const pageClass = (pair: Pair) => `doc-page doc-${pair}`;
 
-const card: CSSProperties = { border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 10 };
-const page: CSSProperties = {
-  background: "#fff",
-  boxShadow: "0 1px 5px rgba(0,0,0,.25)",
-  padding: "34px 40px",
-  fontFamily: "Georgia, serif",
-  minHeight: 400,
-};
 const sectionHeading: CSSProperties = { margin: "12px 0 2px", borderBottom: "1px solid #52606d", fontSize: 14 };
 // How the panel labels each Evidence item, and where it came from.
 const ORIGINS = {
@@ -280,7 +270,7 @@ function Skills({ skills, styled }: { skills: Claim[]; styled: boolean }) {
 function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable<Pack["resume"]> }>) {
   const styled = pair === "styled";
   return (
-    <div style={pageFor(pair)} aria-label="Resume">
+    <div className={pageClass(pair)} aria-label="Resume">
       <Header signature={signature} pair={pair} accent={accent} photo={signature.has_photo} />
       {resume.sections.map((section, position) => (
         <div key={`${section.kind}-${position}`}>
@@ -337,10 +327,7 @@ function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable
 
 function CoverLetter({ letter, signature, pair, accent }: Props<{ letter: NonNullable<Pack["cover_letter"]> }>) {
   return (
-    <div
-      style={pageFor(pair)}
-      aria-label="Cover letter"
-    >
+    <div className={pageClass(pair)} aria-label="Cover letter">
       <Header signature={signature} pair={pair} accent={accent} />
       {letter.paragraphs.map((paragraph) => (
         <p key={paragraph.map((sentence) => sentence.text).join(" ")}>
@@ -367,11 +354,6 @@ function answers(requirement: Requirement, item: EvidenceRef): boolean {
   return item.id != null && requirement.evidence_ids.includes(item.id);
 }
 
-const tab = (selected: boolean): CSSProperties => ({
-  background: selected ? "#1f2933" : undefined,
-  color: selected ? "#fff" : undefined,
-});
-
 const TABS = { evidence: "Evidence", coverage: "Requirement coverage" } as const;
 type View = keyof typeof TABS;
 
@@ -386,17 +368,17 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
   const linked = claims.some((claim) => claim.evidence.some((item) => item.id != null));
   const inResume = new Map((pack.coverage?.counted ?? []).map((r) => [r.requirement, r.in_resume]));
   return (
-    <section style={{ ...card, position: "sticky", top: 8 }} aria-label="Evidence panel">
-      <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+    <section className="card evidence-panel" aria-label="Evidence panel">
+      <div role="tablist" className="tabs">
         {(Object.keys(TABS) as View[]).map((key) => (
           <button
             key={key}
             id={`tab-${key}`}
             role="tab"
+            className="tab"
             aria-selected={view === key}
             aria-controls={`panel-${key}`}
             tabIndex={view === key ? 0 : -1}
-            style={tab(view === key)}
             onClick={() => setView(key)}
           >
             {TABS[key]}
@@ -405,19 +387,23 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
       </div>
       {view === "evidence" ? (
         <div role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence">
-          <p style={{ fontSize: 13, marginTop: 0 }}>Click any underlined Claim in the resume or cover letter.</p>
+          <p className="muted small">
+            Click any underlined Claim in the resume or cover letter to see its Evidence. Underlining appears only
+            here, never in your files.
+          </p>
           {selected && (
             <>
-              <b>{selected.text}</b>
+              <p className="card-label">Selected Claim</p>
+              <b className="selected-claim">{selected.text}</b>
               {selected.evidence.map((item, position) => {
                 const answered = requirements.filter((r) => answers(r, item));
                 return (
-                  <div key={position} style={{ fontSize: 13, borderTop: "1px solid #e4e7eb", marginTop: 6, paddingTop: 6 }}>
-                    <span style={{ fontWeight: 600 }}>{ORIGINS[item.origin].badge}</span>
+                  <div key={position} className="evidence-item">
+                    <span className="pill pill-green">{ORIGINS[item.origin].badge}</span>
                     {item.deleted && <strong> (Evidence deleted)</strong>}
-                    <div>From: {ORIGINS[item.origin].from}</div>
-                    <div>Quote: “{item.text}”</div>
-                    <div>
+                    <div className="muted">From: {ORIGINS[item.origin].from}</div>
+                    <div className="quote">Quote: “{item.text}”</div>
+                    <div className="muted">
                       Answers:{" "}
                       {answered.length
                         ? answered.map((r) => `${r.requirement} (${RESULTS[r.result]})`).join("; ")
@@ -432,15 +418,15 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
           )}
         </div>
       ) : (
-        <div role="tabpanel" id="panel-coverage" aria-labelledby="tab-coverage" style={{ fontSize: 13 }}>
+        <div role="tabpanel" id="panel-coverage" aria-labelledby="tab-coverage" className="small">
           {pack.coverage && (
-            <p style={{ marginTop: 0 }}>
+            <p>
               <b>Keyword coverage: {pack.coverage.score}%</b> of the posting's Requirements, from your Requirement
               Results. It's for your information only: the Pack never adds a keyword your Evidence doesn't support.
             </p>
           )}
           {!linked && (
-            <p role="note">
+            <p role="note" className="banner banner-info">
               This Pack was written before Claims were linked to Requirements. Write a new Pack to see where each one
               is used.
             </p>
@@ -449,8 +435,8 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
             const using = claims.filter((claim) => claim.evidence.some((item) => answers(r, item)));
             const counted = inResume.get(r.requirement);
             return (
-              <div key={position} style={{ borderTop: "1px solid #e4e7eb", padding: "6px 0" }}>
-                <b>{r.requirement}</b> <span>{REQUIREMENT_KINDS[r.kind]}</span>, {RESULTS[r.result]}
+              <div key={position} className="evidence-item">
+                <b>{r.requirement}</b> <span className="muted">{REQUIREMENT_KINDS[r.kind]}</span>, {RESULTS[r.result]}
                 {counted != null && (counted ? ", in your resume" : ", not in this resume")}
                 <div>
                   {r.profile_field ? (
@@ -458,7 +444,7 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
                   ) : !linked ? null : using.length > 0 ? (
                     <>
                       Used in:
-                      <ul style={{ margin: "2px 0", paddingLeft: 18 }}>
+                      <ul className="used-in">
                         {using.map((claim, at) => (
                           <li key={at}>
                             <ClaimLink
@@ -476,7 +462,11 @@ function EvidencePanel({ pack, onAddToProfile }: { pack: Pack; onAddToProfile?: 
                   ) : r.result === "missing" || r.result === "unknown" ? (
                     <>
                       Not in this Pack: no Evidence answers it yet.{" "}
-                      {onAddToProfile && <button onClick={() => onAddToProfile(r.requirement)}>Add to Profile</button>}
+                      {onAddToProfile && (
+                        <button className="btn btn-small" onClick={() => onAddToProfile(r.requirement)}>
+                          Add to Profile
+                        </button>
+                      )}
                     </>
                   ) : (
                     "Not used in this Pack."
@@ -500,78 +490,115 @@ type RemovedClaimsProps = {
   onAddToProfile?: (draft: string) => void;
 };
 
-// Claims Verification took out, and what the person can do about each: add Evidence and check
-// again, or keep it anyway after a warning, one Claim at a time.
+// Claims Verification took out, behind a banner that opens them: add Evidence and check again, or
+// keep one anyway after a warning, one Claim at a time.
 function RemovedClaims({ removed, submitted, onKeep, onUnkeep, onCheck, onAddToProfile }: RemovedClaimsProps) {
+  const [open, setOpen] = useState(false);
   // Draft IDs, so a list that changes meanwhile never confirms or checks a different Claim.
   const [confirming, setConfirming] = useState<string | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  const count = `${removed.length} ${removed.length === 1 ? "Claim" : "Claims"}`;
+  const kept = removed.filter((claim) => claim.kept).length;
   return (
-    <div style={card}>
-      <h3 style={{ marginTop: 0 }}>Claims without Evidence</h3>
-      {removed.map((claim, index) => (
-        <div key={claim.id ?? index} style={{ borderTop: "1px solid #e4e7eb", padding: "6px 0" }}>
-          {claim.kept ? (
-            <Kept text={claim.text} />
-          ) : (
-            <>
-              <s>{claim.text}</s> <span style={{ fontSize: 12 }}>({KINDS[claim.kind]})</span>
-            </>
-          )}
-          <div style={{ fontSize: 13 }}>{claim.reason}</div>
-          {!claim.kept && <div style={{ fontSize: 13 }}>{claim.next_step}</div>}
-          {!submitted && (
-            <div style={{ marginTop: 4 }}>
+    <section className="banner banner-warning removed-claims" aria-label="Claims without Evidence">
+      <div className="banner-row">
+        <span className="banner-icon" aria-hidden="true">
+          ⚠
+        </span>
+        <div className="banner-text">
+          <b>{count} without Evidence</b>
+          <div className="small">
+            {kept > 0 && `${kept} kept by you. `}Verification held these back from your files. Add Evidence and check
+            again, or keep one you know is true.
+          </div>
+        </div>
+        <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide" : "Review"} {count}
+        </button>
+      </div>
+      {open && (
+        <div className="removed-list">
+          {removed.map((claim, index) => (
+            <div key={claim.id ?? index} className="removed-item">
               {claim.kept ? (
-                <button onClick={() => onUnkeep(claim.id!)}>Stop keeping</button>
-              ) : confirming !== null && confirming === claim.id ? (
-                <div role="alertdialog" aria-label="Keep this Claim?" style={{ background: "#fdecea", padding: "4px 8px" }}>
-                  <b>Keep this?</b> We found no Evidence for it in your resume or Profile. Keep it only if it's true:
-                  it goes in your files without any Evidence behind it.
-                  <div>
-                    <button
-                      onClick={() => {
-                        setConfirming(null);
-                        void onKeep(claim.id!);
-                      }}
-                    >
-                      Keep it, it's true
-                    </button>{" "}
-                    <button onClick={() => setConfirming(null)}>Cancel</button>
-                  </div>
-                </div>
+                <Kept text={claim.text} />
               ) : (
                 <>
-                  {onAddToProfile && <button onClick={() => onAddToProfile(claim.text)}>Add Evidence</button>}{" "}
-                  {claim.can_check && (
-                    <button
-                      disabled={checking !== null}
-                      onClick={() => {
-                        setChecking(claim.id);
-                        onCheck(claim.id!).finally(() => setChecking(null));
-                      }}
-                    >
-                      {checking !== null && checking === claim.id ? "Checking…" : "Check again"}
-                    </button>
-                  )}{" "}
-                  {claim.cant_keep === null ? (
-                    <button onClick={() => setConfirming(claim.id)}>Keep anyway</button>
-                  ) : (
-                    <span style={{ fontSize: 13 }}>{claim.cant_keep}</span>
-                  )}
+                  <s>{claim.text}</s> <span className="pill pill-amber">{KINDS[claim.kind]}</span>
                 </>
               )}
+              <div className="small muted">{claim.reason}</div>
+              {!claim.kept && <div className="small muted">{claim.next_step}</div>}
+              {!submitted && (
+                <div className="row">
+                  {claim.kept ? (
+                    <button className="btn btn-small" onClick={() => onUnkeep(claim.id!)}>
+                      Stop keeping
+                    </button>
+                  ) : confirming !== null && confirming === claim.id ? (
+                    <div role="alertdialog" aria-label="Keep this Claim?" className="confirm-box">
+                      <b>Keep this?</b> We found no Evidence for it in your resume or Profile. Keep it only if it's
+                      true: it goes in your files without any Evidence behind it.
+                      <div className="row">
+                        <button
+                          className="btn btn-danger btn-small"
+                          onClick={() => {
+                            setConfirming(null);
+                            void onKeep(claim.id!);
+                          }}
+                        >
+                          Keep it, it's true
+                        </button>
+                        <button className="btn btn-small" onClick={() => setConfirming(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {onAddToProfile && (
+                        <button className="btn btn-small" onClick={() => onAddToProfile(claim.text)}>
+                          Add Evidence
+                        </button>
+                      )}
+                      {claim.can_check && (
+                        <button
+                          className="btn btn-small"
+                          disabled={checking !== null}
+                          onClick={() => {
+                            setChecking(claim.id);
+                            onCheck(claim.id!).finally(() => setChecking(null));
+                          }}
+                        >
+                          {checking !== null && checking === claim.id ? "Checking…" : "Check again"}
+                        </button>
+                      )}
+                      {claim.cant_keep === null ? (
+                        <button className="btn btn-small" onClick={() => setConfirming(claim.id)}>
+                          Keep anyway
+                        </button>
+                      ) : (
+                        <span className="small">{claim.cant_keep}</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
-          )}
+          ))}
         </div>
-      ))}
-    </div>
+      )}
+    </section>
   );
 }
 
 // Shown wherever a version can be undone: ready, still being written, or waiting.
 function BackButton({ pack, onPrevious }: { pack: Pack; onPrevious: () => void }) {
-  return pack.has_previous ? <button onClick={onPrevious}>Back to previous version</button> : null;
+  return pack.has_previous ? (
+    <button className="btn" onClick={onPrevious}>
+      Back to previous version
+    </button>
+  ) : null;
 }
 
 // Below the documents, so it never covers them: ask for a new version, or go back one.
@@ -588,57 +615,48 @@ function ChangeRequestBox({
   const [sending, setSending] = useState(false);
   const estimate = pack.estimate_usd ? ` (about ${dollars(pack.estimate_usd)})` : "";
   return (
-    <div style={{ ...card, maxWidth: 760, margin: "12px auto" }}>
-      <label htmlFor="change-request" style={{ display: "block", fontWeight: 600 }}>
+    <section className="card">
+      <h2>Request changes</h2>
+      <label htmlFor="change-request" className="field-label">
         What should change?
       </label>
       <textarea
         id="change-request"
+        className="input"
         rows={2}
         maxLength={pack.change_request_limit}
-        style={{ width: "100%", boxSizing: "border-box" }}
         placeholder="Lead with my evaluation work and shorten the cover letter."
         value={request}
         onChange={(event) => setRequest(event.target.value)}
       />
-      <button
-        disabled={sending || !request.trim()}
-        onClick={() => {
-          setSending(true);
-          // The box keeps the request until the new version has started.
-          onRequest(request.trim())
-            .then((started) => started && setRequest(""))
-            .finally(() => setSending(false));
-        }}
-      >
-        {sending ? "Regenerating…" : `Regenerate${estimate}`}
-      </button>{" "}
-      <BackButton pack={pack} onPrevious={onPrevious} />
-      <div style={{ fontSize: 13 }}>
+      <div className="row">
+        <button
+          className="btn btn-primary"
+          disabled={sending || !request.trim()}
+          onClick={() => {
+            setSending(true);
+            // The box keeps the request until the new version has started.
+            onRequest(request.trim())
+              .then((started) => started && setRequest(""))
+              .finally(() => setSending(false));
+          }}
+        >
+          {sending ? "Regenerating…" : `Regenerate${estimate}`}
+        </button>
+        <BackButton pack={pack} onPrevious={onPrevious} />
+      </div>
+      <p className="muted small">
         Version {pack.version}. Tone, order, emphasis and length change directly. New facts go through Verification
         and never count as Evidence.
-      </div>
+      </p>
       {pack.change_requests.map((asked, position) => (
-        <div key={position} style={{ fontSize: 13 }}>
+        <div key={position} className="muted small">
           Asked: {asked}
         </div>
       ))}
-    </div>
+    </section>
   );
 }
-
-type FinishProps = {
-  application: ApplicationData;
-  pair: Pair;
-  onReview: (reviewed: boolean) => void;
-  onSubmitted: () => void;
-  onOutcome: (outcome: Outcome) => void;
-  onDownload: (path: string) => void;
-  // Why the last download was refused, shown beside the buttons.
-  downloadError: string;
-  // The Check-in email offer, under the Submitted line once it's just been marked.
-  offer?: ReactNode;
-};
 
 // The cover letter as plain text for pasting into a form: its paragraphs, signed with the name.
 export function letterText(letter: NonNullable<Pack["cover_letter"]>, name: string | null): string {
@@ -646,95 +664,108 @@ export function letterText(letter: NonNullable<Pack["cover_letter"]>, name: stri
   return [...paragraphs, ...(name ? [name] : [])].join("\n\n");
 }
 
-function Finish({ application, pair, onReview, onSubmitted, onOutcome, onDownload, downloadError, offer }: FinishProps) {
-  const { reviewed, submitted_at } = application;
-  // What was copied, so "copied" shows only while that's still the letter shown and reviewed.
-  const [copied, setCopied] = useState<{ text: string; failed: boolean } | null>(null);
-  const letter = application.pack?.cover_letter;
-  const current = letter ? letterText(letter, application.name) : "";
-  const copyStatus =
-    copied && reviewed && copied.text === current
-      ? copied.failed
-        ? "We couldn't copy it. Select the letter's text in the preview and copy it instead."
-        : "Cover letter copied."
-      : "";
-  // Copying is another way of sending the letter out, so it waits for the review like downloads.
-  async function copyLetter() {
-    if (!current) return;
-    try {
-      await navigator.clipboard.writeText(current);
-      setCopied({ text: current, failed: false });
-    } catch {
-      setCopied({ text: current, failed: true });
-    }
-  }
-  const download = (path: string, label: string) => (
-    <button disabled={!reviewed} onClick={() => onDownload(`${path}?pair=${pair}`)}>
-      {label}
-    </button>
-  );
+const LOCKED = "Tick “I've reviewed this Application Pack” to unlock";
+
+// One document's downloads as one button split in two, PDF and DOCX, each named in full for screen readers.
+function Downloads({
+  label,
+  file,
+  pair,
+  reviewed,
+  onDownload,
+}: {
+  label: "Resume" | "Cover letter";
+  file: "resume" | "cover-letter";
+  pair: Pair;
+  reviewed: boolean;
+  onDownload: (path: string) => void;
+}) {
   const suffix = pair === "styled" ? "" : " (plain)";
   return (
-    <div style={{ ...card, marginTop: 12 }}>
+    <div role="group" aria-label={`${label} downloads`} className="split" title={reviewed ? undefined : LOCKED}>
+      <span className="split-label" aria-hidden="true">
+        ↓ {label}
+      </span>
+      {(["pdf", "docx"] as const).map((format) => (
+        <button
+          key={format}
+          className="split-half"
+          aria-label={`${label} ${format.toUpperCase()}${suffix}`}
+          disabled={!reviewed}
+          onClick={() => onDownload(`${file}.${format}?pair=${pair}`)}
+        >
+          {format.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type FinishProps = {
+  application: ApplicationData;
+  onReview: (reviewed: boolean) => void;
+  onSubmitted: () => void;
+  onOutcome: (outcome: Outcome) => void;
+  // The Check-in email offer, under the Submitted line once it's just been marked.
+  offer?: ReactNode;
+  deletes: ReactNode;
+};
+
+// The review card: the review tick, applying on the employer's site, the Outcome, and the deletes.
+function Finish({ application, onReview, onSubmitted, onOutcome, offer, deletes }: FinishProps) {
+  const { reviewed, submitted_at } = application;
+  return (
+    <section className="card" aria-label="Review and submit">
       {!application.name && (
-        <p style={{ fontSize: 13, background: "#fff8e1", padding: "4px 8px" }}>
+        <p className="banner banner-warning small">
           Add your name to your Profile so it appears in your files and their names.
         </p>
       )}
-      <label>
+      <label className="check">
         <input
           type="checkbox"
           checked={reviewed}
           disabled={!!submitted_at}
           onChange={(event) => onReview(event.target.checked)}
-        />{" "}
-        I've reviewed
-        this Application Pack
+        />
+        I've reviewed this Application Pack
       </label>
-      <div style={{ margin: "6px 0" }}>
-        {download("resume.docx", `Resume DOCX${suffix}`)}{" "}
-        {download("cover-letter.docx", `Cover letter DOCX${suffix}`)}{" "}
-        {download("resume.pdf", `Resume PDF${suffix}`)}{" "}
-        {download("cover-letter.pdf", `Cover letter PDF${suffix}`)}{" "}
-        <button disabled={!reviewed} onClick={copyLetter}>
-          Copy cover letter
-        </button>
-      </div>
-      {copyStatus && <p role="status">{copyStatus}</p>}
-      {downloadError && <p role="alert">{downloadError}</p>}
-      <div>
+      <div className="row">
         {application.apply_url &&
           (reviewed ? (
-            <a href={application.apply_url} target="_blank" rel="noreferrer noopener" style={{ marginRight: 8 }}>
+            <a className="btn" href={application.apply_url} target="_blank" rel="noreferrer noopener">
               Open employer's application page
             </a>
           ) : (
-            <button disabled>Open employer's application page</button>
+            <button className="btn" disabled title={LOCKED}>
+              Open employer's application page
+            </button>
           ))}
-        <button disabled={!reviewed || !!submitted_at} onClick={onSubmitted}>
+        <button className="btn" disabled={!reviewed || !!submitted_at} onClick={onSubmitted}>
           {submitted_at ? `✓ Submitted ${new Date(submitted_at).toLocaleString()}` : "I submitted it on their site"}
         </button>
       </div>
       {offer}
-      {submitted_at && (
-        <OutcomeButtons outcome={application.outcome} onOutcome={onOutcome} />
-      )}
-      <p style={{ fontSize: 13, marginBottom: 0 }}>
+      {submitted_at && <OutcomeButtons outcome={application.outcome} onOutcome={onOutcome} />}
+      <p className="muted small">
         Job Copilot never submits for you. This Application has cost {dollars(application.cost_usd)} so far.
       </p>
-    </div>
+      {deletes}
+    </section>
   );
 }
 
 function OutcomeButtons({ outcome, onOutcome }: { outcome: Outcome | null; onOutcome: (outcome: Outcome) => void }) {
   return (
-    <div role="group" aria-label="Outcome" style={{ marginTop: 6 }}>
-      Outcome:{" "}
-      {(Object.keys(OUTCOMES) as Outcome[]).map((choice) => (
-        <button key={choice} aria-pressed={outcome === choice} onClick={() => onOutcome(choice)}>
-          {OUTCOMES[choice]}
-        </button>
-      ))}
+    <div className="outcome">
+      <p className="card-label">Report Outcome</p>
+      <div role="group" aria-label="Outcome" className="tabs">
+        {(Object.keys(OUTCOMES) as Outcome[]).map((choice) => (
+          <button key={choice} className="tab" aria-pressed={outcome === choice} onClick={() => onOutcome(choice)}>
+            {OUTCOMES[choice]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -744,11 +775,13 @@ function OwnResume({ applyUrl, onSubmitted }: { applyUrl: string | null; onSubmi
   return (
     <>
       {applyUrl && (
-        <a href={applyUrl} target="_blank" rel="noreferrer noopener" style={{ marginRight: 8 }}>
+        <a className="btn" href={applyUrl} target="_blank" rel="noreferrer noopener">
           Open employer's application page
         </a>
       )}
-      <button onClick={onSubmitted}>I submitted it on their site</button>
+      <button className="btn" onClick={onSubmitted}>
+        I submitted it on their site
+      </button>
     </>
   );
 }
@@ -769,6 +802,8 @@ export function Application({
   const [error, setError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [pair, setPair] = useState<Pair>("styled");
+  // What was copied, so "copied" shows only while that's still the letter shown and reviewed.
+  const [copied, setCopied] = useState<{ text: string; failed: boolean } | null>(null);
 
   useEffect(() => {
     loadApplication(id).then((result) => (result.ok ? setApplication(result.data) : setError(result.message)));
@@ -832,72 +867,173 @@ export function Application({
   }
 
   const pack = application?.pack;
+  const ready = pack?.status === "ready";
+  const reviewed = !!application?.reviewed;
   // The first Claim with Evidence is open until the person picks another one still in the Pack.
-  const claims = pack?.status === "ready" ? allClaims(pack) : [];
+  const claims = ready ? allClaims(pack) : [];
   const selected = picked && claims.includes(picked) ? picked : (claims[0] ?? null);
+
+  const letter = ready ? letterText(pack.cover_letter!, application!.name) : "";
+  // Copying is another way of sending the letter out, so it waits for the review like downloads.
+  async function copyLetter() {
+    if (!letter) return;
+    try {
+      await navigator.clipboard.writeText(letter);
+      setCopied({ text: letter, failed: false });
+    } catch {
+      setCopied({ text: letter, failed: true });
+    }
+  }
+  const copyStatus =
+    copied && reviewed && copied.text === letter
+      ? copied.failed
+        ? "We couldn't copy it. Select the letter's text in the preview and copy it instead."
+        : "Cover letter copied."
+      : "";
+
   const back = (
-    <p>
-      <button onClick={onBack}>← Back to Your Job Postings</button>{" "}
-      <span style={{ fontSize: 13 }}>Your Application Pack stays saved.</span>
-    </p>
+    <button className="btn btn-ghost" onClick={onBack}>
+      <span aria-hidden="true">←</span> Back to Job Postings
+    </button>
+  );
+  const deletes = application && (
+    <div className="danger-row">
+      {pack && pack.status !== "generating" && !application.submitted_at && (
+        <ConfirmDelete
+          label="Delete this Pack"
+          question="Delete this Application Pack? The Application stays."
+          onConfirm={deletePack}
+        />
+      )}
+      <ConfirmDelete
+        label="Delete this Application"
+        question="Delete this Application and its Pack? The Job Posting stays."
+        onConfirm={deleteApplication}
+      />
+    </div>
   );
   return (
     <section>
-      {back}
-      {application && (
-        <h2>
-          Application Pack: {application.title}
-          {application.employer && `, ${application.employer}`}
-        </h2>
+      <header className="page-header pack-header">
+        <div>
+          {back}
+          {application && (
+            <>
+              <p className="eyebrow">
+                Application Pack{pack?.model && ` · Written by ${pack.model}`} · {dollars(application.cost_usd)}
+              </p>
+              <h1>
+                {application.title}
+                {application.employer && `, ${application.employer}`}
+              </h1>
+            </>
+          )}
+        </div>
+        {ready && (
+          <div className="page-actions">
+            <div
+              role="group"
+              aria-label="Which pair"
+              className="tabs"
+              title="Both read cleanly in an ATS. Use the plain pair for strict portals."
+            >
+              <button className="tab" aria-pressed={pair === "styled"} onClick={() => setPair("styled")}>
+                Styled pair
+              </button>
+              <button className="tab" aria-pressed={pair === "plain"} onClick={() => setPair("plain")}>
+                Plain pair
+              </button>
+            </div>
+            <button className="btn" disabled={!reviewed} title={reviewed ? undefined : LOCKED} onClick={copyLetter}>
+              Copy cover letter
+            </button>
+            <Downloads label="Resume" file="resume" pair={pair} reviewed={reviewed} onDownload={downloadFile} />
+            <Downloads
+              label="Cover letter"
+              file="cover-letter"
+              pair={pair}
+              reviewed={reviewed}
+              onDownload={downloadFile}
+            />
+          </div>
+        )}
+      </header>
+      {ready && (
+        <div className="pack-notices">
+          {!reviewed && (
+            <p className="small">
+              Downloads, Copy cover letter and the application link unlock once you tick “I've reviewed this
+              Application Pack” below.
+            </p>
+          )}
+          <p className="small muted">Both pairs read cleanly in an ATS. Use the plain pair for strict portals.</p>
+          {copyStatus && <p role="status">{copyStatus}</p>}
+          {downloadError && (
+            <p role="alert" className="banner banner-alert">
+              {downloadError}
+            </p>
+          )}
+        </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="banner banner-alert">
+          {error}
+        </p>
+      )}
       {application && !pack && application.submitted_at && (
-        <div style={card}>
-          <p style={{ marginTop: 0 }}>
+        <section className="card state-card">
+          <p>
             Submitted with your own resume on {new Date(application.submitted_at).toLocaleString()}, with no
             Application Pack.
           </p>
           {offer}
           <OutcomeButtons outcome={application.outcome} onOutcome={report} />
-        </div>
+          {deletes}
+        </section>
       )}
       {application && !pack && !application.submitted_at && (
-        <div style={card}>
-          <p style={{ marginTop: 0 }}>This Application has no Application Pack.</p>
-          <button onClick={writePack}>Write a new Application Pack</button>{" "}
-          <OwnResume applyUrl={application.apply_url} onSubmitted={submitted} />
-        </div>
+        <section className="card state-card">
+          <p>This Application has no Application Pack.</p>
+          <div className="row">
+            <button className="btn btn-primary" onClick={writePack}>
+              Write a new Application Pack
+            </button>
+            <OwnResume applyUrl={application.apply_url} onSubmitted={submitted} />
+          </div>
+          {deletes}
+        </section>
       )}
       {pack?.status === "generating" && (
-        <p>
-          Writing and checking your Application Pack…{" "}
+        <section className="card state-card">
+          <p>Writing and checking your Application Pack…</p>
           <BackButton pack={pack} onPrevious={previous} />
-        </p>
+          {deletes}
+        </section>
       )}
       {application && pack?.status === "waiting" && (
-        <div role="alert" style={{ ...card, background: "#fdecea" }}>
-          <p style={{ marginTop: 0 }}>{pack.warning}</p>
-          <button onClick={retry}>Retry</button> <button onClick={onOpenSettings}>Check model settings</button>{" "}
-          <BackButton pack={pack} onPrevious={previous} />{" "}
-          <OwnResume applyUrl={application.apply_url} onSubmitted={submitted} />
-        </div>
+        <section className="card state-card">
+          <div role="alert" className="banner banner-alert">
+            <p>{pack.warning}</p>
+            <div className="row">
+              <button className="btn" onClick={retry}>
+                Retry
+              </button>
+              <button className="btn" onClick={onOpenSettings}>
+                Check model settings
+              </button>
+              <BackButton pack={pack} onPrevious={previous} />
+              <OwnResume applyUrl={application.apply_url} onSubmitted={submitted} />
+            </div>
+          </div>
+          {deletes}
+        </section>
       )}
-      {pack?.status === "ready" && (
+      {application && ready && (
         <>
-          <p style={{ ...card, background: "#e3edff" }}>
-            Preview of your resume and cover letter. Every Claim was checked against your Evidence. Click an underlined
-            Claim to see its Evidence. Underlining appears only here, never in your files.
-            {pack.model && ` Written by ${pack.model}.`}
-          </p>
-          {pack.extra_care && (
-            <p role="note" style={{ ...card, background: "#fdecea", color: "#8a1c12" }}>
-              Extra care: evals are failing. Check this Application Pack closely before you send it.
-            </p>
-          )}
           {pack.removed_claims!.length > 0 && (
             <RemovedClaims
               removed={pack.removed_claims!}
-              submitted={!!application?.submitted_at}
+              submitted={!!application.submitted_at}
               onKeep={(claimId) =>
                 update(`removed/${claimId}/keep`, "POST", "We couldn't keep this Claim. Try again.", {
                   confirmed: true,
@@ -916,66 +1052,61 @@ export function Application({
               onAddToProfile={onAddToProfile}
             />
           )}
-          <div role="group" aria-label="Which pair" style={{ marginBottom: 8 }}>
-            Preview and download:{" "}
-            <button aria-pressed={pair === "styled"} onClick={() => setPair("styled")}>
-              Styled pair
-            </button>{" "}
-            <button aria-pressed={pair === "plain"} onClick={() => setPair("plain")}>
-              Plain pair
-            </button>{" "}
-            <span style={{ fontSize: 13 }}>Both read cleanly in an ATS. Use the plain pair for strict portals.</span>
-          </div>
+          {pack.extra_care && (
+            <p role="note" className="banner banner-warning">
+              Extra care: evals are failing. Check this Application Pack closely before you send it.
+            </p>
+          )}
           <ClaimPicker.Provider value={{ selected, select: setPicked }}>
-            <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 14, alignItems: "start" }}>
+            <div className="pack-row">
               <EvidencePanel pack={pack} onAddToProfile={onAddToProfile} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
-                <Resume resume={pack.resume!} signature={application!} pair={pair} accent={application!.accent_colour} />
+              <section className="card preview-card">
+                <div className="preview-head">
+                  <span className="card-label">Tailored resume preview</span>
+                  <span className="card-label ok">ATS-checked on every download</span>
+                </div>
+                <Resume resume={pack.resume!} signature={application} pair={pair} accent={application.accent_colour} />
+              </section>
+              <section className="card preview-card">
+                <div className="preview-head">
+                  <span className="card-label">Cover letter preview</span>
+                  <span className="card-label ok">Click a Claim to inspect</span>
+                </div>
                 <CoverLetter
                   letter={pack.cover_letter!}
-                  signature={application!}
+                  signature={application}
                   pair={pair}
-                  accent={application!.accent_colour}
+                  accent={application.accent_colour}
                 />
-              </div>
+              </section>
             </div>
           </ClaimPicker.Provider>
-          {application && !application.submitted_at && (
-            <ChangeRequestBox pack={pack} onRequest={requestChanges} onPrevious={previous} />
-          )}
-          {application && (
-            <Finish
-              application={application}
-              pair={pair}
-              onReview={review}
-              onSubmitted={submitted}
-              onOutcome={report}
-              onDownload={downloadFile}
-              downloadError={downloadError}
-              offer={offer}
-            />
-          )}
         </>
       )}
-      {application && <FormAnswers applicationId={application.id} />}
       {application && (
-        <p>
-          {pack && pack.status !== "generating" && !application.submitted_at && (
-            <ConfirmDelete
-              label="Delete this Pack"
-              question="Delete this Application Pack? The Application stays."
-              onConfirm={deletePack}
-            />
-          )}{" "}
-          <ConfirmDelete
-            label="Delete this Application"
-            question="Delete this Application and its Pack? The Job Posting stays."
-            onConfirm={deleteApplication}
-          />
-        </p>
+        <div className="grid-2 pack-bottom">
+          {ready && (
+            <div className="stack">
+              {!application.submitted_at && (
+                <ChangeRequestBox pack={pack} onRequest={requestChanges} onPrevious={previous} />
+              )}
+              <Finish
+                application={application}
+                onReview={review}
+                onSubmitted={submitted}
+                onOutcome={report}
+                offer={offer}
+                deletes={deletes}
+              />
+            </div>
+          )}
+          <FormAnswers applicationId={application.id} />
+        </div>
       )}
       {/* A long Pack page ends where it started, so there's no scrolling back up. */}
-      {back}
+      <p className="muted small pack-footer">
+        {back} Your Application Pack stays saved.
+      </p>
     </section>
   );
 }

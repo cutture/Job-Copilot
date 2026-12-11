@@ -248,21 +248,19 @@ export function App() {
   if (applicationId) {
     return (
       <Frame view={view} name={profileName} onNavigate={navigate} header={false}>
-        <div className="legacy">
-          <Application
-            id={applicationId}
-            onBack={backToListings}
-            onOpenSettings={() => {
-              setApplicationId(null);
-              setView("spending");
-            }}
-            onAddToProfile={(draft) => {
-              setApplicationId(null);
-              setEvidenceDraft(draft);
-              setView("profile");
-            }}
-          />
-        </div>
+        <Application
+          id={applicationId}
+          onBack={backToListings}
+          onOpenSettings={() => {
+            setApplicationId(null);
+            setView("spending");
+          }}
+          onAddToProfile={(draft) => {
+            setApplicationId(null);
+            setEvidenceDraft(draft);
+            setView("profile");
+          }}
+        />
       </Frame>
     );
   }
