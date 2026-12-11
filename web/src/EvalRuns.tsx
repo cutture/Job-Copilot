@@ -60,12 +60,12 @@ export function EvalBanner() {
   return (
     <>
       {status.failing && (
-        <p role="alert" style={{ background: "#fdecea", color: "#8a1c12", border: "1px solid #f0b8b2", padding: "8px 12px" }}>
+        <p role="alert" className="banner banner-alert">
           Evals are failing. New Application Packs need extra care until a run passes. See Eval Runs for what failed.
         </p>
       )}
       {status.unchecked_change && (
-        <p role="status" style={{ background: "#fff8e1", color: "#6d4c00", border: "1px solid #f0d78c", padding: "8px 12px" }}>
+        <p role="status" className="banner banner-warning">
           Prompts or Verification rules changed. Until an Eval Run passes on them, check your Application Packs closely.
         </p>
       )}

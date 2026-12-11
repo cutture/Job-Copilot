@@ -16,6 +16,8 @@ import { ModelSettings } from "./ModelSettings";
 import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
 import { Spending, SpendingBanner } from "./Spending";
+import { Frame } from "./Frame";
+import type { View } from "./Frame";
 
 type JobPosting = PostingOrigin & {
   id: string;
@@ -115,9 +117,8 @@ export function App() {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState<"postings" | "applications" | "funnel" | "profile" | "evals" | "spending">(
-    "postings",
-  );
+  const [view, setView] = useState<View>("postings");
+  const [profileName, setProfileName] = useState<string | null>(null);
   const [showFiltered, setShowFiltered] = useState(false);
   const [evidenceDraft, setEvidenceDraft] = useState("");
   const [applicationId, setApplicationId] = useState<string | null>(null);
@@ -125,6 +126,26 @@ export function App() {
   useEffect(() => {
     loadPostings().then((result) => (result.ok ? setPostings(result.data) : setError(result.message)));
   }, []);
+
+  // The avatar's initials; read again on each page change, so a name saved on the Profile shows.
+  useEffect(() => {
+    load<{ name?: unknown }>("/api/profile", "We couldn't load your Profile.").then((result) => {
+      if (result.ok) setProfileName(typeof result.data?.name === "string" ? result.data.name : null);
+    });
+  }, [view, applicationId]);
+
+  function navigate(next: View) {
+    setApplicationId(null);
+    if (next === "profile") setEvidenceDraft("");
+    setView(next);
+  }
+
+  const banners = (
+    <>
+      <EvalBanner />
+      <SpendingBanner />
+    </>
+  );
 
   // A search adds postings as it runs; a failed refresh just waits for the next one.
   const refreshPostings = useCallback(
@@ -233,57 +254,29 @@ export function App() {
 
   if (applicationId) {
     return (
-      <main style={{ maxWidth: 1320, margin: "0 auto", padding: 20, fontFamily: "system-ui, sans-serif" }}>
-        <EvalBanner />
-        <SpendingBanner />
-        <Application
-          id={applicationId}
-          onBack={backToListings}
-          onOpenSettings={() => {
-            setApplicationId(null);
-            setView("spending");
-          }}
-          onAddToProfile={(draft) => {
-            setApplicationId(null);
-            setEvidenceDraft(draft);
-            setView("profile");
-          }}
-        />
-      </main>
+      <Frame view={view} name={profileName} onNavigate={navigate} banners={banners} header={false}>
+        <div className="legacy">
+          <Application
+            id={applicationId}
+            onBack={backToListings}
+            onOpenSettings={() => {
+              setApplicationId(null);
+              setView("spending");
+            }}
+            onAddToProfile={(draft) => {
+              setApplicationId(null);
+              setEvidenceDraft(draft);
+              setView("profile");
+            }}
+          />
+        </div>
+      </Frame>
     );
   }
 
   return (
-    <main style={{ maxWidth: 1100, margin: "0 auto", padding: 20, fontFamily: "system-ui, sans-serif" }}>
-      <h1>Job Copilot</h1>
-      <EvalBanner />
-      <SpendingBanner />
-      <nav aria-label="Pages" style={{ marginBottom: 16 }}>
-        <button aria-pressed={view === "postings"} onClick={() => setView("postings")}>
-          Job Postings
-        </button>{" "}
-        <button aria-pressed={view === "applications"} onClick={() => setView("applications")}>
-          Applications
-        </button>{" "}
-        <button aria-pressed={view === "funnel"} onClick={() => setView("funnel")}>
-          Funnel
-        </button>{" "}
-        <button
-          aria-pressed={view === "profile"}
-          onClick={() => {
-            setEvidenceDraft("");
-            setView("profile");
-          }}
-        >
-          Profile
-        </button>{" "}
-        <button aria-pressed={view === "evals"} onClick={() => setView("evals")}>
-          Eval Runs
-        </button>{" "}
-        <button aria-pressed={view === "spending"} onClick={() => setView("spending")}>
-          Settings
-        </button>
-      </nav>
+    <Frame view={view} name={profileName} onNavigate={navigate} banners={banners}>
+      <div className="legacy">
       {view === "applications" && <Applications onOpen={setApplicationId} />}
       {view === "funnel" && <Funnel />}
       {view === "evals" && <EvalRuns />}
@@ -375,6 +368,7 @@ export function App() {
         </>
       )}
       </>}
-    </main>
+      </div>
+    </Frame>
   );
 }

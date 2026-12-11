@@ -32,15 +32,7 @@ export function SpendingBanner() {
   if (!spending?.warning) return null;
   const reached = spending.level === "reached";
   return (
-    <p
-      role={reached ? "alert" : "status"}
-      style={{
-        background: reached ? "#fdecea" : "#fff8e1",
-        color: reached ? "#8a1c12" : "#6b4e00",
-        border: `1px solid ${reached ? "#f0b8b2" : "#f3d98b"}`,
-        padding: "8px 12px",
-      }}
-    >
+    <p role={reached ? "alert" : "status"} className={`banner ${reached ? "banner-alert" : "banner-warning"}`}>
       {spending.warning}
     </p>
   );

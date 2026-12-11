@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { POLL_MS } from "./usePolling";
@@ -16,6 +16,12 @@ const posting = {
 
 let paused: unknown[] = [];
 let searching = false;
+let profileName: string | null = null;
+const profile = {
+  resume_filename: null, resume_text: null, extraction_status: null, work_authorization: null, lives_in: null, education: null, search_window_days: 15,
+  languages: ["English"], seniority: null, roles: [], work_type: "employment", min_pay: [],
+  location_arrangements: ["remote"], location_places: [], custom_sections: [], show_photo: false, has_photo: false, photo_from_resume: false, evidence: [],
+};
 
 function respondWith(listed: unknown[][]) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -25,6 +31,7 @@ function respondWith(listed: unknown[][]) {
     if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
     if (url === "/api/paused-steps") return new Response(JSON.stringify(paused));
     if (url === "/api/check-ins") return new Response("[]");
+    if (url === "/api/profile") return new Response(JSON.stringify({ ...profile, name: profileName }));
     if (url.startsWith("/api/job-postings/from/")) return new Response(JSON.stringify({ copies: 0 }));
     return init?.method === "POST"
       ? new Response("{}", { status: 201 })
@@ -39,6 +46,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   searching = false;
+  profileName = null;
 });
 
 describe("pasting a Job Posting", () => {
@@ -260,11 +268,6 @@ describe("pasting a Job Posting", () => {
       band: "Medium", nice_met: 0, reasons: [], gaps: [], profile_prompts: [],
       requirements: [{ requirement: "Kubernetes", kind: "must_have", quote: "Kubernetes", result: "missing", evidence: [], gap: null }],
     };
-    const profile = {
-      resume_filename: null, resume_text: null, extraction_status: null, work_authorization: null, lives_in: null, education: null, search_window_days: 15,
-      languages: ["English"], seniority: null, roles: [], work_type: "employment", min_pay: [],
-      location_arrangements: ["remote"], location_places: [], custom_sections: [], show_photo: false, has_photo: false, photo_from_resume: false, evidence: [],
-    };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -296,5 +299,59 @@ describe("pasting a Job Posting", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("couldn't save");
     expect(field.value).toBe("Keep me");
+  });
+});
+
+describe("the icon bar", () => {
+  const pages = ["Job Postings", "Applications", "Funnel", "Profile", "Eval Runs", "Settings"];
+
+  it("names every page and marks the one that's open", async () => {
+    respondWith([[]]);
+    render(<App />);
+    await screen.findByText("No Job Postings yet");
+    const bar = screen.getByRole("navigation", { name: "Pages" });
+
+    for (const page of pages) expect(within(bar).getByRole("button", { name: page })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: "Job Postings" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(within(bar).getByRole("button", { name: "Funnel" }));
+
+    expect(within(bar).getByRole("button", { name: "Funnel" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(bar).getByRole("button", { name: "Job Postings" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("heading", { level: 1, name: "Funnel" })).toBeTruthy();
+  });
+
+  it("shows the Profile name's initials, which open the Profile", async () => {
+    profileName = "Alex van Example";
+    respondWith([[]]);
+    render(<App />);
+
+    const avatar = await screen.findByRole("button", { name: "Your Profile" });
+    await waitFor(() => expect(avatar.textContent).toBe("AE"));
+
+    fireEvent.click(avatar);
+
+    expect(screen.getByRole("button", { name: "Profile" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows a person icon when the Profile has no name", async () => {
+    respondWith([[]]);
+    render(<App />);
+    await screen.findByText("No Job Postings yet");
+
+    const avatar = screen.getByRole("button", { name: "Your Profile" });
+    expect(avatar.textContent).toBe("");
+    expect(avatar.querySelector("svg")).toBeTruthy();
+  });
+
+  it("reads the name again when the page changes, so a saved name shows", async () => {
+    respondWith([[]]);
+    render(<App />);
+    await screen.findByText("No Job Postings yet");
+
+    profileName = "Sam Sample";
+    fireEvent.click(screen.getByRole("button", { name: "Applications" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Your Profile" }).textContent).toBe("SS"));
   });
 });
