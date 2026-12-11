@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { EvalBanner } from "./EvalRuns";
+import { SpendingBanner } from "./Spending";
 
 export type View = "postings" | "applications" | "funnel" | "profile" | "evals" | "spending";
 
@@ -131,20 +133,21 @@ function Rail({ view, name, onNavigate }: { view: View; name: string | null; onN
   );
 }
 
-// Every screen's frame: the icon bar, the warnings strip, and the page header unless the screen has its own.
+// Every screen's frame: the icon bar, the warnings strip, and the page header with the page's own
+// actions, unless the screen has a header of its own.
 export function Frame({
   view,
   name,
   onNavigate,
-  banners,
   header = true,
+  actions,
   children,
 }: {
   view: View;
   name: string | null;
   onNavigate: (view: View) => void;
-  banners: ReactNode;
   header?: boolean;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const page = PAGES.find((candidate) => candidate.view === view)!;
@@ -152,13 +155,15 @@ export function Frame({
     <div className="shell">
       <Rail view={view} name={name} onNavigate={onNavigate} />
       <main className="content">
-        {banners}
+        <EvalBanner />
+        <SpendingBanner />
         {header && (
           <header className="page-header">
             <div>
               <p className="eyebrow">{page.eyebrow}</p>
               <h1>{page.label}</h1>
             </div>
+            {actions && <div className="page-actions">{actions}</div>}
           </header>
         )}
         {children}

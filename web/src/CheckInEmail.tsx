@@ -221,7 +221,7 @@ export function Unsubscribe({ token }: { token: string }) {
     );
   }, [token]);
   return (
-    <main style={{ maxWidth: 640, margin: "40px auto", fontFamily: "system-ui, sans-serif" }}>
+    <main className="legacy" style={{ maxWidth: 640, margin: "40px auto" }}>
       <h1>Job Copilot</h1>
       <p role="status">{message}</p>
       <a href="/">Open Job Copilot</a>

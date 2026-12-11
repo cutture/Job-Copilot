@@ -4,7 +4,7 @@ import { load, send } from "./api";
 import { usePolling } from "./usePolling";
 import { Application } from "./Application";
 import { Applications } from "./Applications";
-import { EvalBanner, EvalRuns } from "./EvalRuns";
+import { EvalRuns } from "./EvalRuns";
 import { CheckIns, Funnel } from "./Funnel";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { deletionNotice } from "./labels";
@@ -15,7 +15,7 @@ import { Search } from "./Search";
 import { ModelSettings } from "./ModelSettings";
 import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
-import { Spending, SpendingBanner } from "./Spending";
+import { Spending } from "./Spending";
 import { Frame } from "./Frame";
 import type { View } from "./Frame";
 
@@ -140,13 +140,6 @@ export function App() {
     setView(next);
   }
 
-  const banners = (
-    <>
-      <EvalBanner />
-      <SpendingBanner />
-    </>
-  );
-
   // A search adds postings as it runs; a failed refresh just waits for the next one.
   const refreshPostings = useCallback(
     () =>
@@ -254,7 +247,7 @@ export function App() {
 
   if (applicationId) {
     return (
-      <Frame view={view} name={profileName} onNavigate={navigate} banners={banners} header={false}>
+      <Frame view={view} name={profileName} onNavigate={navigate} header={false}>
         <div className="legacy">
           <Application
             id={applicationId}
@@ -275,7 +268,7 @@ export function App() {
   }
 
   return (
-    <Frame view={view} name={profileName} onNavigate={navigate} banners={banners}>
+    <Frame view={view} name={profileName} onNavigate={navigate}>
       <div className="legacy">
       {view === "applications" && <Applications onOpen={setApplicationId} />}
       {view === "funnel" && <Funnel />}
