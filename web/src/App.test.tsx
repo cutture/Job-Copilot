@@ -143,7 +143,8 @@ describe("pasting a Job Posting", () => {
 
     // Each Source's postings are saved as the search goes, so they show while it runs.
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(listFetches(fetchMock) - before).toBe(1);
+    // A tick's read lands a moment after the tick.
+    await waitFor(() => expect(listFetches(fetchMock) - before).toBe(1));
 
     searching = false;
     await vi.advanceTimersByTimeAsync(POLL_MS);

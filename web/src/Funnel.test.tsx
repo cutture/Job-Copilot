@@ -109,6 +109,14 @@ describe("CheckIns", () => {
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
+    // Escape closes the rest and returns to the toggle; a click outside closes them too.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more);
+    fireEvent.click(more);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("group", { name: "Data Engineer at Example Labs" })).toBeNull();
+    fireEvent.click(more);
     fireEvent.click(within(screen.getByRole("group", { name: "Data Engineer at Example Labs" })).getByRole("button", { name: "Offer" }));
     await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Data Engineer at Example Labs" })).toBeNull());
 

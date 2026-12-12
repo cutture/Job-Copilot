@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { load, send } from "./api";
 import { usePolling } from "./usePolling";
@@ -37,11 +37,15 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
   // How many of the licensed Source's postings still hold its text.
   const [copies, setCopies] = useState(0);
 
+  // Whether Job Postings is open; a reply arriving after leaving it is dropped.
+  const open = useRef(active);
+
   async function refresh() {
     const [nextStatus, entries] = await Promise.all([
       getJson<SearchStatus>("/api/search"),
       getJson<WatchlistEntry[]>("/api/watchlist"),
     ]);
+    if (!open.current) return nextStatus;
     setStatus(nextStatus);
     setWatchlist(entries);
     getJson<{ copies: number }>(`/api/job-postings/from/${encodeURIComponent(LICENSED)}`)
@@ -51,15 +55,21 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
   }
 
   useEffect(() => {
+    open.current = active;
     if (!active) return;
     refresh().catch(() => setMessage("We couldn't load your Watchlist. Try refreshing the page."));
     // Off this screen, no search keeps the list polling.
     return () => {
+      open.current = false;
       onSearching(false);
       setStatus(null);
+      setWatchlist([]);
+      setCopies(0);
       setMessage("");
       setAdding(false);
+      setUrl("");
       setRemoving(null);
+      setAlsoDelete(false);
     };
   }, [active]);
 
@@ -160,16 +170,17 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
 type Search = ReturnType<typeof useSearch>;
 const canSearch = (search: Search) => !search.searching && search.status?.runs_left !== 0;
 
-// The header's button, with today's runs left; its name stays "Search now".
+// The header's button, with today's runs left, which describe it rather than join its name.
 export function SearchNow({ search }: { search: Search }) {
   const { status, searching } = search;
+  const runsLeft = useId();
   return (
     <>
     <button
       className="btn btn-primary"
       onClick={search.searchNow}
       disabled={!canSearch(search)}
-      aria-describedby={status ? "runs-left" : undefined}
+      aria-describedby={status ? runsLeft : undefined}
     >
       {searching ? "Searching…" : "Search now"}
       {status && (
@@ -179,7 +190,7 @@ export function SearchNow({ search }: { search: Search }) {
       )}
     </button>
     {status && (
-      <span id="runs-left" hidden>
+      <span id={runsLeft} hidden>
         {status.runs_left} of {status.daily_limit} runs left today
       </span>
     )}
@@ -219,7 +230,7 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
           </div>
         </div>
       )}
-      <section aria-label="Watchlist" className="card watchlist">
+      <section aria-label="Watchlist" className="card">
         <div className="card-head">
           <h2>Watchlist</h2>
           {searching && <span className="pill pill-cyan">Searching…</span>}
@@ -231,7 +242,6 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
               <button
                 className="chip-remove"
                 aria-label={`Remove ${entry.name}`}
-                title={`Remove ${entry.name}`}
                 onClick={() => {
                   if (entry.source === LICENSED) {
                     search.setAlsoDelete(false);
@@ -249,7 +259,6 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
                 key={feed.slug}
                 className="chip chip-add"
                 aria-label={`Add ${feed.source}`}
-                title={`${feed.source}: ${feed.about}`}
                 onClick={() => search.addFeed(feed)}
               >
                 + {feed.source}
@@ -259,6 +268,13 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
             + Careers page
           </button>
         </div>
+        {status && unwatchedFeeds.length > 0 && (
+          <p className="small muted feeds">
+            {unwatchedFeeds.map((feed) => (
+              <span key={feed.slug}>{`${feed.source}: ${feed.about}`}</span>
+            ))}
+          </p>
+        )}
         {adding && (
           <form onSubmit={search.addEmployer} className="row careers-form">
             <label htmlFor="careers-url" className="field-label">

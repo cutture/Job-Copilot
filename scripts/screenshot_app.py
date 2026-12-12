@@ -26,6 +26,8 @@ INITIALS = "AE"
 PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
 PACK_ID = PACK["application"]["id"]
 POSTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_postings.json").read_text(encoding="utf-8"))
+# Job Postings with an invented posting, then on first run.
+POSTINGS_STATES = {"postings-watchlist": POSTINGS["postings"], "postings-first-run": []}
 # An invented warning; the app's own wording comes from the API.
 WAITING = "Our AI models couldn't write this Pack just now. We'll try again on its own."
 # The Pack's states, shaped as the Application read returns them.
@@ -80,7 +82,7 @@ def screenshot_postings(page, out: pathlib.Path, size: str):
     }
     for pattern, handler in routes.items():
         page.route(pattern, handler)
-    for name, postings in (("postings-watchlist", POSTINGS["postings"]), ("postings-first-run", [])):
+    for name, postings in POSTINGS_STATES.items():
         listed["postings"] = postings
         page.reload()  # The app opens on Job Postings.
         page.get_by_role("region", name="Watchlist").wait_for()
@@ -124,7 +126,7 @@ def main():
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states and 2 Job Postings states at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states and {len(POSTINGS_STATES)} Job Postings states at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 

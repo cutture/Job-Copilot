@@ -786,7 +786,6 @@ a.btn {
   margin-top: 20px;
 }
 
-/* Narrow windows: panels stack and the icon bar moves to the top. */
 /* Read by screen readers only. */
 .sr-only {
   position: absolute;
@@ -798,6 +797,13 @@ a.btn {
 }
 
 /* Job Postings */
+.feeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+}
+
 .postings > .banner {
   margin: 0;
 }
@@ -904,6 +910,7 @@ a.btn {
   background: var(--surface-2);
 }
 
+/* Narrow windows: panels stack and the icon bar moves to the top. */
 @media (max-width: 1023px) {
   /* Hash links scroll their section clear of the top bar. */
   html {

@@ -176,6 +176,9 @@ export function App() {
   const onPostings = view === "postings" && !applicationId;
   const search = useSearch(refreshPostings, setSearching, onPostings);
   const [pasting, setPasting] = useState(false);
+  useEffect(() => {
+    if (!onPostings) setPasting(false);
+  }, [onPostings]);
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();

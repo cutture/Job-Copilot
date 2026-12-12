@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { load, send } from "./api";
 import { OUTCOMES } from "./labels";
@@ -131,6 +131,29 @@ export function CheckIns() {
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const pill = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // The rest close with Escape, which returns to "+N more", or a click outside; and once none are left.
+  useEffect(() => {
+    if (!showAll) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setShowAll(false);
+      toggle.current?.focus();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!pill.current?.contains(event.target as Node)) setShowAll(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onClick);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onClick);
+    };
+  }, [showAll]);
+  useEffect(() => {
+    if (checkIns.length < 2) setShowAll(false);
+  }, [checkIns.length]);
 
   function loadCheckIns() {
     setLoadFailed(false);
@@ -198,12 +221,23 @@ export function CheckIns() {
     </div>
   );
   return (
-    <section id="check-in" aria-label="Check-in" className="check-in">
+    <section
+      ref={pill}
+      id="check-in"
+      aria-label="Check-in"
+      className="check-in"
+      title="These were Submitted more than 14 days ago with no Outcome yet."
+    >
       <span className="check-in-title">Did you hear back?</span>
       <span className="sr-only"> These were Submitted more than 14 days ago with no Outcome yet.</span>
       {ask(oldest)}
       {rest.length > 0 && (
-        <button className="btn btn-small btn-ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        <button
+          ref={toggle}
+          className="btn btn-small btn-ghost"
+          aria-expanded={showAll}
+          onClick={() => setShowAll(!showAll)}
+        >
           +{rest.length} more
         </button>
       )}

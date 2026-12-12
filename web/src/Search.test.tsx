@@ -29,7 +29,8 @@ function Search({ onProgress, onSearching }: { onProgress: () => void; onSearchi
   );
 }
 
-const about = (feed: string) => screen.queryByRole("button", { name: `Add ${feed}` })?.title ?? null;
+// A Job feed's description, shown while it isn't on the Watchlist.
+const about = (feed: string) => screen.queryByText(new RegExp(`^${feed}: `))?.textContent ?? null;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const status = (runs_left: number, searching = false) => json({ runs_left, daily_limit: 5, searching });
@@ -143,7 +144,7 @@ describe("Search", () => {
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     const add = await screen.findByRole("button", { name: "Add Jobicy" });
     expect(add.textContent).toBe("+ Jobicy");
-    expect(add.title).toBe("Jobicy: remote jobs from many employers");
+    expect(about("Jobicy")).toBe("Jobicy: remote jobs from many employers");
 
     fireEvent.click(add);
 
