@@ -11,7 +11,7 @@ import { deletionNotice } from "./labels";
 import { Matches, Origin, deleteQuestion } from "./Matches";
 import type { Match, PostingOrigin, RatedPosting, RatingState } from "./Matches";
 import { Profile } from "./Profile";
-import { Search } from "./Search";
+import { SearchNow, Watchlist, useSearch } from "./Search";
 import { ModelSettings } from "./ModelSettings";
 import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
@@ -52,7 +52,7 @@ function PausedSteps({ refreshOn }: { refreshOn: unknown }) {
   return (
     <>
       {paused.map((step) => (
-        <p key={step.label} role="status" style={{ ...stateCard, background: "#fdecea" }}>
+        <p key={step.label} role="status" className="banner banner-alert">
           <b>{step.label} is paused because its models kept failing.</b> Its work waits, so nothing is spent on
           calls that would fail. It tries again at {new Date(step.until).toLocaleTimeString()}
           {step.can_retry ? ", or use Retry to try now" : ""}. Everything else still works.
@@ -172,6 +172,10 @@ export function App() {
     wasSearching.current = searching;
   }, [searching, refreshPostings]);
   usePolling(processing || searching, refreshPostings);
+  // Job Postings' search, shared by the header's Search now and the Watchlist card.
+  const onPostings = view === "postings" && !applicationId;
+  const search = useSearch(refreshPostings, setSearching, onPostings);
+  const [pasting, setPasting] = useState(false);
 
   async function addPosting(event: FormEvent) {
     event.preventDefault();
@@ -265,6 +269,111 @@ export function App() {
     );
   }
 
+  if (view === "postings")
+    return (
+      <Frame
+        view={view}
+        name={profileName}
+        onNavigate={navigate}
+        actions={
+          <>
+            <CheckIns />
+            <button className="btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
+              Paste a Job Posting
+            </button>
+            <SearchNow search={search} />
+          </>
+        }
+      >
+        <div className="stack postings">
+          {pasting && (
+            <form onSubmit={addPosting} className="card paste-card">
+              <label htmlFor="posting" className="field-label">
+                Paste a Job Posting
+              </label>
+              <p id="posting-notice" className="small muted">
+                Paste only from an employer's own career page, not sites like LinkedIn, Indeed or Upwork.
+                The text goes to an LLM provider.
+              </p>
+              <textarea
+                id="posting"
+                aria-describedby="posting-notice"
+                rows={8}
+                className="input"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                required
+              />
+              <button type="submit" className="btn btn-primary" disabled={saving || !text.trim()}>
+                Add posting
+              </button>
+            </form>
+          )}
+          {error && (
+            <p role="alert" className="banner banner-alert">
+              {error}
+            </p>
+          )}
+          <PausedSteps refreshOn={postings} />
+          <Watchlist search={search} firstRun={postings?.length === 0} />
+          {!!postings?.length && (
+            <div className="legacy">
+              <h2>Your Job Postings</h2>
+              {!!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0 && (
+                <div style={stateCard}>
+                  <h3 style={{ marginTop: 0 }}>No Matches this time</h3>
+                  {filtered.length} {filtered.length === 1 ? "posting was" : "postings were"} filtered out. Widen your Location
+                  Preference or add employers to your Watchlist.{" "}
+                  <button onClick={() => setShowFiltered(true)}>View filtered postings</button>
+                </div>
+              )}
+              {profileChanged > 0 && (
+                <p role="status" style={{ ...stateCard, background: "#fff8e1" }}>
+                  <b>Your Profile changed.</b> {profileChanged} open {profileChanged === 1 ? "Match shows" : "Matches show"}{" "}
+                  Profile changed. Nothing rescores automatically: tick the ones to Rescore, and you'll see the cost first.
+                </p>
+              )}
+              <Matches
+                postings={rated}
+                onAddToProfile={(draft) => {
+                  setEvidenceDraft(draft);
+                  setView("profile");
+                }}
+                onApply={applyTo}
+                onDelete={deletePosting}
+                onRescored={refreshPostings}
+              />
+              {waiting > 0 && (
+                <p>
+                  {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
+                </p>
+              )}
+              <ul>
+                {shown.map((posting) => (
+                  <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} onRetry={retryRating} />
+                ))}
+              </ul>
+              {filtered.length > 0 && (
+                <>
+                  <button aria-expanded={showFiltered} onClick={() => setShowFiltered(!showFiltered)}>
+                    {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered{" "}
+                    {filtered.length === 1 ? "Posting" : "Postings"}
+                  </button>
+                  {showFiltered && (
+                    <ul>
+                      {filtered.map((posting) => (
+                        <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} />
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </Frame>
+    );
+
   return (
     <Frame view={view} name={profileName} onNavigate={navigate}>
       <div className="legacy">
@@ -282,83 +391,6 @@ export function App() {
       {view === "profile" && (
         <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
       )}
-      {view === "postings" && <>
-      <CheckIns />
-      <Search onProgress={refreshPostings} onSearching={setSearching} firstRun={postings?.length === 0} />
-      <form onSubmit={addPosting}>
-        <label htmlFor="posting" style={{ display: "block", fontWeight: 600 }}>
-          Paste a Job Posting
-        </label>
-        <p id="posting-notice" style={{ margin: "4px 0" }}>
-          Paste only from an employer's own career page, not sites like LinkedIn, Indeed or Upwork.
-          The text goes to an LLM provider.
-        </p>
-        <textarea
-          id="posting"
-          aria-describedby="posting-notice"
-          rows={8}
-          style={{ width: "100%", boxSizing: "border-box" }}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          required
-        />
-        <button type="submit" disabled={saving || !text.trim()}>
-          Add posting
-        </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      <h2>Your Job Postings</h2>
-      <PausedSteps refreshOn={postings} />
-      {!!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0 && (
-        <div style={stateCard}>
-          <h3 style={{ marginTop: 0 }}>No Matches this time</h3>
-          {filtered.length} {filtered.length === 1 ? "posting was" : "postings were"} filtered out. Widen your Location
-          Preference or add employers to your Watchlist.{" "}
-          <button onClick={() => setShowFiltered(true)}>View filtered postings</button>
-        </div>
-      )}
-      {profileChanged > 0 && (
-        <p role="status" style={{ ...stateCard, background: "#fff8e1" }}>
-          <b>Your Profile changed.</b> {profileChanged} open {profileChanged === 1 ? "Match shows" : "Matches show"}{" "}
-          Profile changed. Nothing rescores automatically: tick the ones to Rescore, and you'll see the cost first.
-        </p>
-      )}
-      <Matches
-        postings={rated}
-        onAddToProfile={(draft) => {
-          setEvidenceDraft(draft);
-          setView("profile");
-        }}
-        onApply={applyTo}
-        onDelete={deletePosting}
-        onRescored={refreshPostings}
-      />
-      {waiting > 0 && (
-        <p>
-          {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
-        </p>
-      )}
-      <ul>
-        {shown.map((posting) => (
-          <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} onRetry={retryRating} />
-        ))}
-      </ul>
-      {filtered.length > 0 && (
-        <>
-          <button aria-expanded={showFiltered} onClick={() => setShowFiltered(!showFiltered)}>
-            {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered{" "}
-            {filtered.length === 1 ? "Posting" : "Postings"}
-          </button>
-          {showFiltered && (
-            <ul>
-              {filtered.map((posting) => (
-                <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-      </>}
       </div>
     </Frame>
   );

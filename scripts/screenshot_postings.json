@@ -1,0 +1,36 @@
+{
+  "search": { "runs_left": 3, "daily_limit": 5, "searching": false },
+  "watchlist": [
+    { "id": "w1", "name": "Northwind Labs", "source": "Greenhouse", "failure": null },
+    {
+      "id": "w2",
+      "name": "Contoso",
+      "source": "Lever",
+      "failure": "We couldn't reach Contoso on Lever. We'll try again on the next search."
+    },
+    { "id": "w3", "name": "Jobicy", "source": "Jobicy", "failure": null }
+  ],
+  "check_ins": [
+    {
+      "application_id": "c1",
+      "title": "Applied AI Engineer",
+      "employer": "Northwind Labs",
+      "submitted_at": "2026-10-20T10:00:00Z"
+    },
+    { "application_id": "c2", "title": "ML Engineer", "employer": "Contoso", "submitted_at": "2026-10-24T10:00:00Z" },
+    { "application_id": "c3", "title": "Data Engineer", "employer": null, "submitted_at": "2026-10-27T10:00:00Z" }
+  ],
+  "postings": [
+    {
+      "id": "p1",
+      "title": "Platform Engineer",
+      "source": "Greenhouse",
+      "status": "received",
+      "rating_state": "waiting",
+      "posting_type": null,
+      "filter_reason": null,
+      "salary_note": null,
+      "created_at": "2026-11-02T00:00:00Z"
+    }
+  ]
+}

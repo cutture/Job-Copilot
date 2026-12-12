@@ -5,7 +5,8 @@
 
 It writes nothing: the browser is shown an invented Profile name, so the avatar shows initials
 and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
-whose Pack is shown ready, being written, waiting and with no Pack. Run it against a branch's own Compose
+whose Pack is shown ready, being written, waiting and with no Pack. Job Postings is also shown with
+an invented Watchlist, Check-ins and runs left, from screenshot_postings.json, and on first run. Run it against a branch's own Compose
 project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
@@ -24,6 +25,7 @@ INVENTED_NAME = "Alex Example"
 INITIALS = "AE"
 PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
 PACK_ID = PACK["application"]["id"]
+POSTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_postings.json").read_text(encoding="utf-8"))
 # An invented warning; the app's own wording comes from the API.
 WAITING = "Our AI models couldn't write this Pack just now. We'll try again on its own."
 # The Pack's states, shaped as the Application read returns them.
@@ -66,6 +68,33 @@ def screenshot_pack(page, out: pathlib.Path, size: str):
         page.unroute(pattern)
 
 
+# Job Postings with an invented Watchlist, Check-ins and runs left, its paste box and Check-ins
+# open; then on first run, with no Job Postings at all.
+def screenshot_postings(page, out: pathlib.Path, size: str):
+    listed = {"postings": POSTINGS["postings"]}
+    routes = {
+        "**/api/search": lambda route: route.fulfill(json=POSTINGS["search"]),
+        "**/api/watchlist": lambda route: route.fulfill(json=POSTINGS["watchlist"]),
+        "**/api/check-ins": lambda route: route.fulfill(json=POSTINGS["check_ins"]),
+        "**/api/job-postings": lambda route: route.fulfill(json=listed["postings"]),
+    }
+    for pattern, handler in routes.items():
+        page.route(pattern, handler)
+    for name, postings in (("postings-watchlist", POSTINGS["postings"]), ("postings-first-run", [])):
+        listed["postings"] = postings
+        page.reload()  # The app opens on Job Postings.
+        page.get_by_role("region", name="Watchlist").wait_for()
+        page.wait_for_load_state("networkidle")
+        if postings:
+            page.get_by_role("button", name="Paste a Job Posting").click()
+            page.get_by_role("button", name=f"+{len(POSTINGS['check_ins']) - 1} more").click()
+        page.screenshot(path=str(out / f"{size}-{name}.png"), full_page=True)
+    for pattern in routes:
+        page.unroute(pattern)
+    page.reload()
+    page.wait_for_load_state("networkidle")
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -88,13 +117,14 @@ def main():
                 slug = name.lower().replace(" ", "-")
                 page.screenshot(path=str(out / f"{size}-{slug}.png"), full_page=True)
             screenshot_pack(page, out, size)
+            screenshot_postings(page, out, size)
             if page.get_by_role("button", name="Your Profile").inner_text().strip() != INITIALS:
                 errors.append(f"{size}: the avatar doesn't show the Profile name's initials")
             page.close()
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens and {len(PACK_STATES)} Pack states at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states and 2 Job Postings states at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 

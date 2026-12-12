@@ -23,17 +23,10 @@ async function getJson<T>(path: ApiPath): Promise<T> {
   return result.data;
 }
 
-// firstRun: the person has no Job Postings at all yet. onSearching: whether a search is running,
-// so the dashboard polls the Job Postings list while it does.
-export function Search({
-  onProgress,
-  onSearching,
-  firstRun = false,
-}: {
-  onProgress: () => void;
-  onSearching: (searching: boolean) => void;
-  firstRun?: boolean;
-}) {
+// The search's state and actions, shared by the header's Search now and the Watchlist card.
+// onSearching: whether a search is running, so the dashboard polls the Job Postings list while it does.
+// active: whether Job Postings is open; off it, nothing is read or polled, and it starts afresh on return.
+export function useSearch(onProgress: () => void, onSearching: (searching: boolean) => void, active = true) {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const [adding, setAdding] = useState(false);
@@ -58,15 +51,24 @@ export function Search({
   }
 
   useEffect(() => {
+    if (!active) return;
     refresh().catch(() => setMessage("We couldn't load your Watchlist. Try refreshing the page."));
-  }, []);
+    // Off this screen, no search keeps the list polling.
+    return () => {
+      onSearching(false);
+      setStatus(null);
+      setMessage("");
+      setAdding(false);
+      setRemoving(null);
+    };
+  }, [active]);
 
   const searching = status?.searching ?? false;
   // Search's own status and Watchlist; the dashboard polls the Job Postings list, once a tick.
-  usePolling(searching, refresh);
-  useEffect(() => onSearching(searching), [searching, onSearching]);
-  // Off this screen, no search keeps the list polling.
-  useEffect(() => () => onSearching(false), [onSearching]);
+  usePolling(active && searching, refresh);
+  useEffect(() => {
+    if (active) onSearching(searching);
+  }, [active, searching, onSearching]);
 
   async function searchNow() {
     setMessage("");
@@ -133,103 +135,186 @@ export function Search({
     await refresh().catch(() => {});
   }
 
+  return {
+    status,
+    watchlist,
+    searching,
+    adding,
+    setAdding,
+    url,
+    setUrl,
+    message,
+    removing,
+    setRemoving,
+    alsoDelete,
+    setAlsoDelete,
+    copies,
+    searchNow,
+    addEmployer,
+    addFeed,
+    deleteCopies,
+    removeEntry,
+  };
+}
+
+type Search = ReturnType<typeof useSearch>;
+const canSearch = (search: Search) => !search.searching && search.status?.runs_left !== 0;
+
+// The header's button, with today's runs left; its name stays "Search now".
+export function SearchNow({ search }: { search: Search }) {
+  const { status, searching } = search;
+  return (
+    <>
+    <button
+      className="btn btn-primary"
+      onClick={search.searchNow}
+      disabled={!canSearch(search)}
+      aria-describedby={status ? "runs-left" : undefined}
+    >
+      {searching ? "Searching…" : "Search now"}
+      {status && (
+        <span className="mono" aria-hidden="true">
+          {" "}· {status.runs_left}/{status.daily_limit}
+        </span>
+      )}
+    </button>
+    {status && (
+      <span id="runs-left" hidden>
+        {status.runs_left} of {status.daily_limit} runs left today
+      </span>
+    )}
+    </>
+  );
+}
+
+// The search's notices, the first-run card and the Watchlist card. firstRun: the person has no
+// Job Postings at all yet.
+export function Watchlist({ search, firstRun = false }: { search: Search; firstRun?: boolean }) {
+  const { status, watchlist, searching, adding, setAdding, url, setUrl, message, removing, copies } = search;
   const failures = watchlist.filter((entry) => entry.failure);
   const unwatchedFeeds = FEEDS.filter((feed) => !watchlist.some((entry) => entry.source === feed.source));
   return (
-    <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-      <button onClick={searchNow} disabled={searching || status?.runs_left === 0}>
-        {searching ? "Searching…" : "Search now"}
-      </button>{" "}
-      {status && (
-        <span style={{ fontSize: 13 }}>
-          {status.runs_left} of {status.daily_limit} runs left today
-        </span>
-      )}{" "}
-      <button aria-expanded={adding} onClick={() => setAdding(!adding)}>
-        Add a job source
-      </button>
-      {searching && <p style={{ margin: "6px 0 0" }}>Searching your Watchlist. New Matches appear as they're rated.</p>}
+    <>
+      {searching && (
+        <p role="status" className="banner banner-info">
+          Searching your Watchlist. New Matches appear as they're rated.
+        </p>
+      )}
       {status && !searching && status.runs_left === 0 && (
-        <p style={{ margin: "6px 0 0", background: "#fff8e1", padding: "4px 8px" }}>
+        <p className="banner banner-warning">
           Today's {status.daily_limit} searches are used. Search is available again tomorrow.
         </p>
       )}
-      {adding && (
-        <form onSubmit={addEmployer} style={{ marginTop: 8 }}>
-          <label htmlFor="careers-url">Add employer by careers page URL</label>{" "}
-          <input id="careers-url" size={40} value={url} onChange={(event) => setUrl(event.target.value)} required />{" "}
-          <button type="submit" disabled={!url.trim()}>
-            Add to Watchlist
-          </button>
-        </form>
-      )}
-      {status && unwatchedFeeds.length > 0 && (
-        <p style={{ margin: "8px 0 0", fontSize: 13 }}>
-          Job feeds:{" "}
-          {unwatchedFeeds.map((feed) => (
-            <span key={feed.slug} style={{ marginRight: 8 }}>
-              {feed.source}: {feed.about} <button onClick={() => addFeed(feed)}>Add {feed.source}</button>
-            </span>
-          ))}
-        </p>
-      )}
-      {message && <p role="alert">{message}</p>}
       {firstRun && !adding && (
-        <div style={{ border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", marginTop: 8 }}>
-          <h3 style={{ marginTop: 0 }}>No Job Postings yet</h3>
-          <p>Add employers you like, then search. We'll rate every Match against your Evidence.</p>
-          <button onClick={searchNow} disabled={searching || status?.runs_left === 0}>
-            Search now
-          </button>{" "}
-          <button onClick={() => setAdding(true)}>Add a job source</button>
+        <div className="card first-run">
+          <h2>No Job Postings yet</h2>
+          <p className="muted">Add employers you like, then search. We'll rate every Match against your Evidence.</p>
+          <div className="row">
+            <button className="btn btn-primary" onClick={search.searchNow} disabled={!canSearch(search)}>
+              Search now
+            </button>
+            <button className="btn" onClick={() => setAdding(true)}>
+              Add a job source
+            </button>
+          </div>
         </div>
       )}
-      {failures.map((entry) => (
-        <p key={entry.id} style={{ background: "#fff8e1", padding: "4px 8px" }}>
-          {entry.failure}
-        </p>
-      ))}
-      {watchlist.length > 0 && (
-        <div style={{ fontSize: 13, marginTop: 8 }}>
-          Watchlist:{" "}
+      <section aria-label="Watchlist" className="card watchlist">
+        <div className="card-head">
+          <h2>Watchlist</h2>
+          {searching && <span className="pill pill-cyan">Searching…</span>}
+        </div>
+        <div className="chips">
           {watchlist.map((entry) => (
-            <span key={entry.id} style={{ marginRight: 8 }}>
-              {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}{" "}
+            <span key={entry.id} className="chip">
+              {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}
               <button
+                className="chip-remove"
                 aria-label={`Remove ${entry.name}`}
+                title={`Remove ${entry.name}`}
                 onClick={() => {
                   if (entry.source === LICENSED) {
-                    setAlsoDelete(false);
-                    setRemoving(entry);
-                  } else void removeEntry(entry);
+                    search.setAlsoDelete(false);
+                    search.setRemoving(entry);
+                  } else void search.removeEntry(entry);
                 }}
               >
                 ×
               </button>
             </span>
           ))}
+          {status &&
+            unwatchedFeeds.map((feed) => (
+              <button
+                key={feed.slug}
+                className="chip chip-add"
+                aria-label={`Add ${feed.source}`}
+                title={`${feed.source}: ${feed.about}`}
+                onClick={() => search.addFeed(feed)}
+              >
+                + {feed.source}
+              </button>
+            ))}
+          <button className="chip chip-add" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            + Careers page
+          </button>
         </div>
-      )}
-      {removing && (
-        <div role="group" aria-label={`Remove ${removing.name}?`} style={{ fontSize: 13, marginTop: 4 }}>
-          Remove {removing.name} from your Watchlist?{" "}
-          <label>
-            <input type="checkbox" checked={alsoDelete} onChange={(event) => setAlsoDelete(event.target.checked)} />
-            Also delete its Job Postings (do this if {removing.name} withdraws its licence)
-          </label>{" "}
-          <button onClick={() => removeEntry(removing, alsoDelete)}>Remove</button>{" "}
-          <button onClick={() => setRemoving(null)}>Cancel</button>
-        </div>
-      )}
-      {copies > 0 && !watchlist.some((entry) => entry.source === LICENSED) && (
-        <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-          <ConfirmDelete
-            label={`Delete ${LICENSED} copies`}
-            question={`Delete every ${LICENSED} Job Posting and its Match? Ones with an Application keep only their title, employer and link.`}
-            onConfirm={() => deleteCopies(LICENSED)}
-          />
-        </p>
-      )}
-    </section>
+        {adding && (
+          <form onSubmit={search.addEmployer} className="row careers-form">
+            <label htmlFor="careers-url" className="field-label">
+              Add employer by careers page URL
+            </label>
+            <input
+              id="careers-url"
+              className="input"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              required
+            />
+            <button type="submit" className="btn btn-primary" disabled={!url.trim()}>
+              Add to Watchlist
+            </button>
+          </form>
+        )}
+        {removing && (
+          <div role="group" aria-label={`Remove ${removing.name}?`} className="confirm-box">
+            Remove {removing.name} from your Watchlist?
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={search.alsoDelete}
+                onChange={(event) => search.setAlsoDelete(event.target.checked)}
+              />
+              Also delete its Job Postings (do this if {removing.name} withdraws its licence)
+            </label>
+            <button className="btn btn-danger btn-small" onClick={() => search.removeEntry(removing, search.alsoDelete)}>
+              Remove
+            </button>
+            <button className="btn btn-small" onClick={() => search.setRemoving(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {failures.map((entry) => (
+          <p key={entry.id} className="source-failure">
+            {entry.failure}
+          </p>
+        ))}
+        {message && (
+          <p role="alert" className="small">
+            {message}
+          </p>
+        )}
+        {copies > 0 && !watchlist.some((entry) => entry.source === LICENSED) && (
+          <div className="danger-row">
+            <ConfirmDelete
+              label={`Delete ${LICENSED} copies`}
+              question={`Delete every ${LICENSED} Job Posting and its Match? Ones with an Application keep only their title, employer and link.`}
+              onConfirm={() => search.deleteCopies(LICENSED)}
+            />
+          </div>
+        )}
+      </section>
+    </>
   );
 }

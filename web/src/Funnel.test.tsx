@@ -75,6 +75,51 @@ describe("CheckIns", () => {
     expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"no_response"}');
   });
 
+  it("shows the oldest in the pill with every Outcome, and the rest behind +N more", async () => {
+    const waiting = (id: string, title: string, day: string) => ({
+      application_id: id,
+      title,
+      employer: "Example Labs",
+      submitted_at: `2026-11-${day}T10:00:00Z`,
+    });
+    const calls = serve({
+      "/api/check-ins": () =>
+        new Response(
+          JSON.stringify([
+            waiting("a", "Applied AI Engineer", "01"),
+            waiting("b", "ML Engineer", "02"),
+            waiting("c", "Data Engineer", "03"),
+          ]),
+        ),
+      "/api/applications/a/outcome": () => new Response("{}"),
+      "/api/applications/c/outcome": () => new Response("{}"),
+    });
+    render(<CheckIns />);
+
+    const oldest = await screen.findByRole("group", { name: "Applied AI Engineer at Example Labs" });
+    expect(within(oldest).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "Interview",
+      "Offer",
+      "Rejected",
+      "No response",
+    ]);
+    expect(screen.queryByRole("group", { name: "ML Engineer at Example Labs" })).toBeNull();
+
+    const more = screen.getByRole("button", { name: "+2 more" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(within(screen.getByRole("group", { name: "Data Engineer at Example Labs" })).getByRole("button", { name: "Offer" }));
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Data Engineer at Example Labs" })).toBeNull());
+
+    // Reporting the oldest brings the next one into the pill; one left needs no "+N more".
+    fireEvent.click(within(oldest).getByRole("button", { name: "Interview" }));
+    expect(await screen.findByRole("group", { name: "ML Engineer at Example Labs" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+    expect(calls).toContain('PUT /api/applications/c/outcome {"outcome":"offer"}');
+    expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"interview"}');
+  });
+
   it("says when the Check-in couldn't load, and retries", async () => {
     let fail = true;
     serve({ "/api/check-ins": () => (fail ? new Response("{}", { status: 500 }) : new Response("[]")) });

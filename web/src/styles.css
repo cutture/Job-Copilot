@@ -189,6 +189,7 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
 }
 
@@ -786,6 +787,123 @@ a.btn {
 }
 
 /* Narrow windows: panels stack and the icon bar moves to the top. */
+/* Read by screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Job Postings */
+.postings > .banner {
+  margin: 0;
+}
+
+.paste-card textarea {
+  width: 100%;
+  margin: 8px 0;
+  resize: vertical;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-remove {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip-remove:hover,
+.chip-add:hover {
+  color: var(--accent);
+}
+
+.chip-add {
+  border-style: dashed;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.careers-form {
+  margin-top: 12px;
+}
+
+.careers-form .input {
+  flex: 1 1 320px;
+}
+
+.source-failure {
+  margin: 10px 0 0;
+  color: var(--amber);
+  font-size: 13px;
+}
+
+.first-run {
+  padding: 28px;
+  text-align: center;
+}
+
+.first-run .row {
+  justify-content: center;
+}
+
+.check-in {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  background: var(--amber-soft);
+  font-size: 13px;
+}
+
+.check-in-title {
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.check-in-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-in-more {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  width: max-content;
+  max-width: min(640px, 90vw);
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
 @media (max-width: 1023px) {
   /* Hash links scroll their section clear of the top bar. */
   html {

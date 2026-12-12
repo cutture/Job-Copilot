@@ -53,6 +53,11 @@ describe("pasting a Job Posting", () => {
   it("shows the required notice directly above the field", async () => {
     respondWith([[]]);
     render(<App />);
+    const paste = await screen.findByRole("button", { name: "Paste a Job Posting" });
+    expect(paste.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/own career page/)).toBeNull();
+    fireEvent.click(paste);
+    expect(paste.getAttribute("aria-expanded")).toBe("true");
     const notice = screen.getByText(/own career page/);
     const field = screen.getByLabelText("Paste a Job Posting");
 
@@ -68,6 +73,7 @@ describe("pasting a Job Posting", () => {
     const fetchMock = respondWith([[], [posting]]);
     render(<App />);
     await screen.findByText("No Job Postings yet");
+    fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
 
     fireEvent.change(screen.getByLabelText("Paste a Job Posting"), {
       target: { value: "Senior GenAI Engineer" },
@@ -87,6 +93,7 @@ describe("pasting a Job Posting", () => {
     const fetchMock = respondWith([[], [posting], [processed]]);
     render(<App />);
     await screen.findByText("No Job Postings yet");
+    fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
 
     fireEvent.change(screen.getByLabelText("Paste a Job Posting"), {
       target: { value: "Senior GenAI Engineer" },
@@ -141,8 +148,9 @@ describe("pasting a Job Posting", () => {
     searching = false;
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await waitFor(() => expect(screen.queryByText(/Searching your Watchlist/)).toBeNull());
+    // The read as it ends follows the notice going, a render later.
+    await waitFor(() => expect(listFetches(fetchMock) - before).toBe(3));
     const ended = listFetches(fetchMock);
-    expect(ended - before).toBe(3);
     await vi.advanceTimersByTimeAsync(2 * POLL_MS);
     expect(listFetches(fetchMock)).toBe(ended);
   });
@@ -160,6 +168,7 @@ describe("pasting a Job Posting", () => {
     );
     render(<App />);
     await screen.findByText("No Job Postings yet");
+    fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
     const field = screen.getByLabelText<HTMLTextAreaElement>("Paste a Job Posting");
 
     fireEvent.change(field, { target: { value: "Saved once" } });
@@ -185,7 +194,7 @@ describe("pasting a Job Posting", () => {
 
     expect(await screen.findByText("No Job Postings yet")).toBeTruthy();
     expect(screen.getByText(/Add employers you like, then search/)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Add a job source" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a job source" }));
     expect(await screen.findByLabelText("Add employer by careers page URL")).toBeTruthy();
   });
 
@@ -292,6 +301,7 @@ describe("pasting a Job Posting", () => {
     );
     render(<App />);
     await screen.findByText("No Job Postings yet");
+    fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
     const field = screen.getByLabelText<HTMLTextAreaElement>("Paste a Job Posting");
 
     fireEvent.change(field, { target: { value: "Keep me" } });

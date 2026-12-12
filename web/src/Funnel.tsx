@@ -130,6 +130,7 @@ export function CheckIns() {
   const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   function loadCheckIns() {
     setLoadFailed(false);
@@ -163,39 +164,55 @@ export function CheckIns() {
 
   if (loadFailed)
     return (
-      <p role="alert">
-        We couldn't check for Applications waiting on an Outcome. <button onClick={loadCheckIns}>Retry</button>
+      <p role="alert" className="pill pill-amber">
+        We couldn't check for Applications waiting on an Outcome.{" "}
+        <button className="btn btn-small" onClick={loadCheckIns}>
+          Retry
+        </button>
       </p>
     );
   if (!checkIns.length) return null;
-  return (
-    <section
-      id="check-in"
-      aria-label="Check-in"
-      style={{ border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0", background: "#e3edff" }}
+  const [oldest, ...rest] = checkIns;
+  // One waiting Application: its name, when it was Submitted, and the four Outcomes.
+  const ask = (checkIn: CheckIn) => (
+    <div
+      key={checkIn.application_id}
+      role="group"
+      aria-label={checkIn.employer ? `${checkIn.title} at ${checkIn.employer}` : checkIn.title}
+      className="check-in-row"
     >
-      <b>Did you hear back?</b> These were Submitted more than 14 days ago with no Outcome yet.
-      {checkIns.map((checkIn) => (
-        <div
-          key={checkIn.application_id}
-          role="group"
-          aria-label={checkIn.employer ? `${checkIn.title} at ${checkIn.employer}` : checkIn.title}
-          style={{ marginTop: 6 }}
-        >
+      <span>
+        <b>
           {checkIn.title}
-          {checkIn.employer && ` at ${checkIn.employer}`}{" "}
-          <small>(Submitted {new Date(checkIn.submitted_at).toLocaleDateString()})</small>{" "}
-          <span role="group" aria-label="Report Outcome">
-            Report Outcome:{" "}
-            {(Object.keys(OUTCOMES) as Outcome[]).map((outcome) => (
-              <button key={outcome} onClick={() => report(checkIn, outcome)}>
-                {OUTCOMES[outcome]}
-              </button>
-            ))}
-          </span>
-        </div>
-      ))}
-      {error && <p role="alert">{error}</p>}
+          {checkIn.employer && ` at ${checkIn.employer}`}
+        </b>{" "}
+        <span className="muted">· Submitted {new Date(checkIn.submitted_at).toLocaleDateString()}</span>
+      </span>
+      <span role="group" aria-label="Report Outcome" className="row">
+        {(Object.keys(OUTCOMES) as Outcome[]).map((outcome) => (
+          <button key={outcome} className="btn btn-small" onClick={() => report(checkIn, outcome)}>
+            {OUTCOMES[outcome]}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+  return (
+    <section id="check-in" aria-label="Check-in" className="check-in">
+      <span className="check-in-title">Did you hear back?</span>
+      <span className="sr-only"> These were Submitted more than 14 days ago with no Outcome yet.</span>
+      {ask(oldest)}
+      {rest.length > 0 && (
+        <button className="btn btn-small btn-ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          +{rest.length} more
+        </button>
+      )}
+      {showAll && rest.length > 0 && <div className="check-in-more">{rest.map(ask)}</div>}
+      {error && (
+        <p role="alert" className="small">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Search } from "./Search";
+import { SearchNow, Watchlist, useSearch } from "./Search";
 import { POLL_MS } from "./usePolling";
 
 type Call = { url: string; method: string; body: string };
@@ -17,6 +17,19 @@ function serve(routes: Record<string, () => Response>) {
   );
   return calls;
 }
+
+// The header's Search now and the Watchlist card, sharing one search, as the Job Postings screen has them.
+function Search({ onProgress, onSearching }: { onProgress: () => void; onSearching: (searching: boolean) => void }) {
+  const search = useSearch(onProgress, onSearching);
+  return (
+    <>
+      <SearchNow search={search} />
+      <Watchlist search={search} />
+    </>
+  );
+}
+
+const about = (feed: string) => screen.queryByRole("button", { name: `Add ${feed}` })?.title ?? null;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const status = (runs_left: number, searching = false) => json({ runs_left, daily_limit: 5, searching });
@@ -40,6 +53,11 @@ describe("Search", () => {
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
     expect(await screen.findByText("3 of 5 runs left today")).toBeTruthy();
+    // The header button keeps its name and is described by the runs left.
+    const button = screen.getByRole("button", { name: "Search now" });
+    expect(button.textContent).toBe("Search now · 3/5");
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe("3 of 5 runs left today");
+    expect(screen.queryByText("Searching…")).toBeNull();
     expect(screen.getByText("We couldn't reach Northwind Labs on Greenhouse.")).toBeTruthy();
     expect(screen.getByText(/Contoso \(Greenhouse\)/)).toBeTruthy();
   });
@@ -51,6 +69,7 @@ describe("Search", () => {
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Searching your Watchlist\. New Matches appear as they're rated\./)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Watchlist" }).textContent).toContain("Searching…");
 
     cleanup();
     serve({ "GET /api/search": () => status(0), "GET /api/watchlist": () => json([]) });
@@ -94,7 +113,9 @@ describe("Search", () => {
       },
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add a job source" }));
+    const careers = await screen.findByRole("button", { name: "+ Careers page" });
+    expect(careers.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(careers);
 
     fireEvent.change(screen.getByLabelText("Add employer by careers page URL"), {
       target: { value: "https://jobs.smartrecruiters.com/northwindlabs" },
@@ -120,9 +141,11 @@ describe("Search", () => {
       },
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
-    expect(await screen.findByText(/Jobicy: remote jobs from many employers/)).toBeTruthy();
+    const add = await screen.findByRole("button", { name: "Add Jobicy" });
+    expect(add.textContent).toBe("+ Jobicy");
+    expect(add.title).toBe("Jobicy: remote jobs from many employers");
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Jobicy" }));
+    fireEvent.click(add);
 
     expect(await screen.findByRole("button", { name: "Remove Jobicy" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add Jobicy" })).toBeNull();
@@ -142,9 +165,8 @@ describe("Search", () => {
       "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 3, kept_for_applications: 1 }),
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
-    expect(screen.queryByText(/4dayweek.io: jobs with a 4-day week/)).toBeNull();
-
     fireEvent.click(await screen.findByRole("button", { name: "Remove 4dayweek.io" }));
+    expect(about("4dayweek.io")).toBeNull();
     fireEvent.click(
       screen.getByLabelText("Also delete its Job Postings (do this if 4dayweek.io withdraws its licence)"),
     );
@@ -158,7 +180,7 @@ describe("Search", () => {
       "/api/job-postings/from/4dayweek.io",
       "/api/watchlist/f",
     ]);
-    expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week or shorter hours/)).toBeTruthy();
+    await waitFor(() => expect(about("4dayweek.io")).toBe("4dayweek.io: jobs with a 4-day week or shorter hours"));
   });
 
   it("offers to delete 4dayweek.io copies only while some are held", async () => {
@@ -169,7 +191,7 @@ describe("Search", () => {
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
-    expect(await screen.findByText(/4dayweek.io: jobs with a 4-day week/)).toBeTruthy();
+    await waitFor(() => expect(about("4dayweek.io")).toMatch(/jobs with a 4-day week/));
     expect(screen.queryByRole("button", { name: "Delete 4dayweek.io copies" })).toBeNull();
   });
 
