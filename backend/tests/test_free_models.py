@@ -282,3 +282,91 @@ def test_a_model_still_rate_limited_after_waiting_falls_to_the_next(
 )
 def test_packs_name_the_model_that_wrote_them_readably(model: str, name: str) -> None:
     assert gateway.model_name(model) == name
+
+
+def failure(*models: str) -> ModelUnavailable:
+    """The error when every model named fails, posting data so Groq needs no confirming."""
+    with pytest.raises(ModelUnavailable) as raised:
+        gateway.complete_first(
+            user_id=SEEDED_USER_ID,
+            models=models,
+            data_class=DataClass.POSTING,
+            step="test",
+            messages=[{"role": "user", "content": "hello"}],
+            max_output_tokens=100,
+        )
+    return raised.value
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "worth_retrying"),
+    [
+        (TimeoutError(), "timed_out", True),
+        (RateLimitError(), "rate_limited", True),
+        (AuthenticationError(), "out_of_credit", False),
+        (CreditBalanceTooLow(), "out_of_credit", False),
+        (ValueError(), "failed", False),
+    ],
+)
+def test_a_failed_model_call_says_why_and_whether_its_worth_retrying(
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    reason: str,
+    worth_retrying: bool,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    provider.error = error
+
+    found = failure(GROQ_POSTING)
+
+    assert (found.reason, found.worth_retrying) == (reason, worth_retrying)
+
+
+def test_an_empty_answer_is_its_own_reason(provider: FakeProvider) -> None:
+    provider.text = "  "
+
+    found = failure(GROQ_POSTING)
+
+    assert (found.reason, found.worth_retrying) == ("empty_answer", False)
+
+
+def test_a_fallback_list_with_a_timeout_among_its_failures_is_worth_retrying(
+    provider: FakeProvider,
+) -> None:
+    provider.errors = {HAIKU: ValueError(), GROQ_POSTING: TimeoutError()}
+
+    found = failure(HAIKU, GROQ_POSTING)
+
+    assert (found.reason, found.worth_retrying) == ("timed_out", True)
+
+
+def test_a_fallback_list_whose_models_fail_alike_keeps_that_reason(
+    provider: FakeProvider,
+) -> None:
+    provider.error = AuthenticationError()
+
+    found = failure(HAIKU, GROQ_POSTING)
+
+    assert (found.reason, found.worth_retrying) == ("out_of_credit", False)
+
+
+def test_a_paused_step_says_so(provider: FakeProvider) -> None:
+    provider.error = TimeoutError()
+
+    def call() -> None:
+        gateway.complete_first(
+            user_id=SEEDED_USER_ID,
+            step="filter",
+            messages=[{"role": "user", "content": "hello"}],
+            max_output_tokens=100,
+        )
+
+    # A step pauses after the third failure in a row.
+    for _ in range(3):
+        with pytest.raises(ModelUnavailable):
+            call()
+    with pytest.raises(gateway.StepPaused) as raised:
+        call()
+
+    assert (raised.value.reason, raised.value.worth_retrying) == ("paused", False)

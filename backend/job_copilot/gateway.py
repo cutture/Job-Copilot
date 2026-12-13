@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import UUID, uuid4
 
 import httpx
@@ -253,18 +253,60 @@ class CapReached(GatewayError):
     pass
 
 
+# Why no model could answer. Rate limits and timeouts pass, so they're worth trying again soon.
+Reason = Literal[
+    "rate_limited", "timed_out", "out_of_credit", "empty_answer", "paused", "cap", "failed"
+]
+PASSING: tuple[Reason, ...] = ("rate_limited", "timed_out")
+
+
 class ModelUnavailable(GatewayError):
-    def __init__(
-        self, message: str, out_of_credit: bool = False, rate_limited: bool = False
-    ) -> None:
+    def __init__(self, message: str, reason: Reason = "failed") -> None:
         super().__init__(message)
+        self.reason: Reason = reason
+
+    @property
+    def worth_retrying(self) -> bool:
+        return self.reason in PASSING
+
+    @property
+    def rate_limited(self) -> bool:
+        return self.reason == "rate_limited"
+
+    @property
+    def out_of_credit(self) -> bool:
         # The provider refused the key or the account has no credit, so retrying won't help today.
-        self.out_of_credit = out_of_credit
-        self.rate_limited = rate_limited
+        return self.reason == "out_of_credit"
 
 
 class StepPaused(ModelUnavailable):
     """The model step failed too often in a row, so it waits a while before trying again."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, "paused")
+
+
+def _reason_of(failure: str, error: Exception) -> Reason:
+    """Why a provider call failed, read from its error's type; its text is read only for the
+    credit message and never kept, as provider errors can quote the request."""
+    if failure == "RateLimitError":
+        return "rate_limited"
+    if "Timeout" in failure:
+        return "timed_out"
+    if failure in ("AuthenticationError", "PermissionDeniedError"):
+        return "out_of_credit"
+    if "credit balance" in str(error).lower():
+        return "out_of_credit"
+    return "failed"
+
+
+def _reason_of_all(reasons: list[Reason]) -> Reason:
+    """Why a whole Fallback List failed: worth retrying if any model's failure was, otherwise
+    the reason every model shared, otherwise failed."""
+    for passing in PASSING:
+        if passing in reasons:
+            return passing
+    return reasons[0] if reasons and len(set(reasons)) == 1 else "failed"
 
 
 @dataclass(frozen=True)
@@ -517,23 +559,17 @@ def complete(
 
     started = time.monotonic()
     failure = ""
-    out_of_credit = False
+    reason: Reason = "failed"
     try:
         answer = call_provider(model, messages, max_output_tokens)
     except Exception as error:
         failure = type(error).__name__
-        # Read here and never kept: provider errors can quote the request.
-        out_of_credit = (
-            failure in ("AuthenticationError", "PermissionDeniedError")
-            or "credit balance" in str(error).lower()
-        )
+        reason = _reason_of(failure, error)
     if failure:
         # Provider errors can quote the request, so only the error's type goes any further.
         # Raising out here keeps the original error off this exception's context too.
         log.warning("Model call failed: step=%s model=%s %s", step, model, failure)
-        raise ModelUnavailable(
-            f"{model} failed: {failure}", out_of_credit, rate_limited=failure == "RateLimitError"
-        )
+        raise ModelUnavailable(f"{model} failed: {failure}", reason)
 
     cost = price_of(rule, answer.input_tokens, answer.output_tokens)
     settings = trace_settings()
@@ -576,7 +612,7 @@ def complete(
     if not answer.text.strip():
         # A reasoning model can spend every token before answering; the next model is tried.
         log.warning("Model call failed: step=%s model=%s EmptyAnswer", step, model)
-        raise ModelUnavailable(f"{model} failed: EmptyAnswer")
+        raise ModelUnavailable(f"{model} failed: EmptyAnswer", "empty_answer")
     log.info("Model call done: step=%s model=%s trace=%s", step, model, trace_id)
     return Completion(answer.text, cost, trace_id, model)
 
@@ -800,7 +836,7 @@ def complete_first(
             raise NotEligible(f"{model} may not receive {data_class.value} data")
     settings = model_settings(user_id)
     failures: list[str] = []
-    rate_limited = False
+    reasons: list[Reason] = []
     # Only models that were called and failed count towards a pause, not the cap or missing keys.
     called_and_failed = False
     for model in models:
@@ -826,6 +862,7 @@ def complete_first(
                 if user_id == EVAL_USER_ID:
                     raise
                 failures.append(f"{model}: monthly cap reached")
+                reasons.append("cap")
             except ModelUnavailable as error:
                 if error.rate_limited and attempt < RATE_LIMIT_TRIES:
                     # ponytail: waits in this worker thread, holding it; the other threads go
@@ -834,13 +871,12 @@ def complete_first(
                     continue
                 if error.out_of_credit and is_paid(model):
                     _paid_out_until_tomorrow(user_id)
-                rate_limited = rate_limited or error.rate_limited
+                reasons.append(error.reason)
                 called_and_failed = True
                 failures.append(str(error))
             break
     if called_and_failed:
         _failed(user_id, model_step)
-    # Every failure's type is kept, so a rate limit still reads as one: evals count it as not run.
     raise ModelUnavailable(
-        "; ".join(failures) or "No model is set up for this step", rate_limited=rate_limited
+        "; ".join(failures) or "No model is set up for this step", _reason_of_all(reasons)
     )

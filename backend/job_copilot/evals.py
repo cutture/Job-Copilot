@@ -55,8 +55,6 @@ from job_copilot.tracked_scores import (  # noqa: E402
 
 log = logging.getLogger(__name__)
 
-# Provider trouble that means a case didn't run, as opposed to an answer that failed it.
-DID_NOT_RUN = ("Timeout", "RateLimit")
 Status = Literal["passed", "failed", "did_not_run"]
 # Where to look first for each kind of failure.
 FIX_FILTER = "Filter: its prompt in filter.py, or its location and pay rules"
@@ -386,7 +384,8 @@ def _result(case: dict[str, Any], profile: dict[str, Any]) -> CaseResult:
     except gateway.StepPaused as error:
         return CaseResult("did_not_run", False, f"Did not run: {error}", None)
     except gateway.ModelUnavailable as error:
-        if any(kind in str(error) for kind in DID_NOT_RUN):
+        # Provider trouble means the case didn't run, as opposed to an answer that failed it.
+        if error.worth_retrying:
             return CaseResult("did_not_run", False, f"Did not run: {error}", None)
         return CaseResult("failed", False, f"The model call failed: {error}", FIX_MODEL)
     except ValueError as error:
