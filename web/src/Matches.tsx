@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -73,6 +73,8 @@ type Estimate = {
 function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () => void; onCancel: () => void }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
   // The same Matches give a new array each render, so the estimate is fetched again only when they change.
   const key = ids.join(",");
   useEffect(() => {
@@ -100,7 +102,7 @@ function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () =>
 
   const matches = (n: number) => `${n} ${n === 1 ? "Match" : "Matches"}`;
   return (
-    <div role="alertdialog" aria-label="Rescore" className="rescore-dialog">
+    <div ref={box} tabIndex={-1} role="alertdialog" aria-label="Rescore" className="rescore-dialog">
       {error && <p role="alert">{error}</p>}
       {!estimate && !error && <p>Working out the cost…</p>}
       {estimate && estimate.count === 0 && <p>None of these can be Rescored: a Match you've applied to keeps its rating.</p>}
@@ -255,55 +257,62 @@ function HardBlockers({ requirements }: { requirements: Requirement[] }) {
   );
 }
 
-type DetailProps = {
-  onRescore: (ids: string[]) => void;
+// The middle column: the Fit card, then Why it fits and Held back by. rescoreDialog: the cost
+// question, when this card's Rescore opened it.
+function Fit({
+  posting,
+  onApply,
+  onRescore,
+  rescoreDialog,
+}: {
   posting: RatedPosting;
-  onAddToProfile: (draft: string) => void;
   onApply: (posting: RatedPosting) => void;
-  onDelete: (posting: RatedPosting) => void;
-};
-
-// The middle column: the Fit card, then Why it fits and Held back by.
-function Fit({ posting, onApply, onRescore }: Omit<DetailProps, "onAddToProfile" | "onDelete">) {
+  onRescore: () => void;
+  rescoreDialog: ReactNode;
+}) {
   const { match } = posting;
   const met = match.requirements.filter((r) => r.result === "met").length;
+  const heading = useId();
   return (
     <div className="stack">
-      <section aria-label="Fit" className="card fit">
-        <h2>{posting.title}</h2>
+      <section aria-labelledby={heading} className="card fit">
+        <h2 id={heading}>{posting.title}</h2>
         <p className="small muted">
           <Origin posting={posting} /> · {age(posting)}
         </p>
         {posting.salary_note && <p className="small salary-note">{posting.salary_note}</p>}
-        <Badges posting={posting} />
-        <div className="fit-score">
+        <div className="fit-summary">
           <Ring met={met} total={match.requirements.length} />
-          <HardBlockers requirements={match.requirements} />
+          <div className="stack">
+            <Badges posting={posting} />
+            <HardBlockers requirements={match.requirements} />
+          </div>
         </div>
         <button className="btn btn-primary fit-apply" onClick={() => onApply(posting)}>
           {posting.application_id ? "Open Application Pack" : "Apply"}
         </button>
         <p className="small muted">Apply writes your Application Pack. Nothing is submitted.</p>
+        {!posting.application_id &&
+          (posting.rescoring ? (
+            <p className="small">Rescoring…</p>
+          ) : (
+            <div className="row">
+              <button className="btn btn-small" onClick={onRescore}>
+                Rescore
+              </button>
+              <span className="small muted">Judges it again against your Profile now. You'll see the cost first.</span>
+            </div>
+          ))}
+        {rescoreDialog}
+        {match.previous_band && match.previous_band !== match.band && (
+          <p className="small">Rescored: was {match.previous_band}.</p>
+        )}
         {match.profile_changed && (
           <p className="small banner banner-warning">
             Profile changed: {PROFILE_CHANGES[match.profile_change ?? "unrecorded"]} A Rescore judges it against your
             Profile now.
           </p>
         )}
-        {match.previous_band && match.previous_band !== match.band && (
-          <p className="small">Rescored: was {match.previous_band}.</p>
-        )}
-        {!posting.application_id &&
-          (posting.rescoring ? (
-            <p className="small">Rescoring…</p>
-          ) : (
-            <div className="row">
-              <button className="btn btn-small" onClick={() => onRescore([posting.id])}>
-                Rescore
-              </button>
-              <span className="small muted">Judges it again against your Profile now. You'll see the cost first.</span>
-            </div>
-          ))}
         <p className="small muted disclaimer">
           Interview Likelihood is an estimate of how well your Evidence covers the posting. It doesn't predict the
           employer's decision.
@@ -337,18 +346,27 @@ function Fit({ posting, onApply, onRescore }: Omit<DetailProps, "onAddToProfile"
 }
 
 // The right column: each Requirement, its Result and the Evidence behind it, and Delete Posting.
-function RequirementResults({ posting, onAddToProfile, onDelete }: Omit<DetailProps, "onApply" | "onRescore">) {
+function RequirementResults({
+  posting,
+  onAddToProfile,
+  onDelete,
+}: {
+  posting: RatedPosting;
+  onAddToProfile: (draft: string) => void;
+  onDelete: (posting: RatedPosting) => void;
+}) {
+  const heading = useId();
   return (
-    <section aria-label="Requirement Results" className="card requirements">
+    <section aria-labelledby={heading} className="card requirements">
       <div className="card-head">
-        <h2>Requirement Results</h2>
+        <h2 id={heading}>Requirement Results</h2>
         <ConfirmDelete label="Delete Posting" question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
       </div>
       {posting.match.requirements.map((r) => (
         <div key={`${r.kind}-${r.requirement}`} className="requirement">
           <div className="requirement-head">
             <b>{r.requirement}</b>
-            <span className={r.kind === "hard_blocker" ? "pill pill-red" : "pill"}>{KINDS[r.kind]}</span>
+            <span className={r.kind === "hard_blocker" ? "pill pill-amber" : "pill"}>{KINDS[r.kind]}</span>
             <span className={RESULT_PILLS[r.result]}>{RESULTS[r.result]}</span>
           </div>
           <div className="quote small">{r.quote ? `“${r.quote}”` : "Taken as required: the posting names no language"}</div>
@@ -384,6 +402,7 @@ export function Matches({
   postings,
   watchlist,
   pending,
+  explained = false,
   onAddToProfile,
   onApply,
   onDelete,
@@ -394,6 +413,8 @@ export function Matches({
   watchlist?: ReactNode;
   // The postings not rated yet and the Filtered Postings, at the foot of the Matches card.
   pending?: ReactNode;
+  // A card above already says why there are no Matches, so the Matches card doesn't repeat it.
+  explained?: boolean;
   // Opens the Profile, with an Evidence item started from `draft` when it isn't empty.
   onAddToProfile: (draft: string) => void;
   // Starts the posting's Application, or opens the one already started.
@@ -404,8 +425,8 @@ export function Matches({
 }) {
   const [showLow, setShowLow] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  // The Matches the Rescore dialog is open for.
-  const [dialogIds, setDialogIds] = useState<string[] | null>(null);
+  // The Matches the Rescore dialog is open for, and whether the Fit card or the list opened it.
+  const [dialog, setDialog] = useState<{ ids: string[]; inFit: boolean } | null>(null);
   const sorted = [...postings].sort(
     (a, b) => BANDS.indexOf(a.match.band) - BANDS.indexOf(b.match.band) || b.match.nice_met - a.match.nice_met,
   );
@@ -413,7 +434,9 @@ export function Matches({
   const selected = sorted.find((p) => p.id === selectedId) ?? sorted.find((p) => p.match.band !== "Low") ?? sorted[0];
   // A Match already applied to keeps the rating it had at Apply.
   const open = sorted.filter((p) => !p.application_id);
-  const allTicked = open.length > 0 && open.every((p) => ticked.has(p.id));
+  // Ticks on Matches since deleted or applied to don't count.
+  const tickedOpen = open.filter((p) => ticked.has(p.id)).map((p) => p.id);
+  const allTicked = open.length > 0 && tickedOpen.length === open.length;
   const tick = (id: string, on: boolean) =>
     setTicked((before) => {
       const next = new Set(before);
@@ -426,6 +449,17 @@ export function Matches({
     .filter((band) => inBand(band).length)
     .map((band) => `${inBand(band).length} ${band}`)
     .join(" · ");
+  const rescoreDialog = dialog && (
+    <RescoreDialog
+      ids={dialog.ids}
+      onCancel={() => setDialog(null)}
+      onDone={() => {
+        setDialog(null);
+        setTicked(new Set());
+        onRescored?.();
+      }}
+    />
+  );
 
   const row = (posting: RatedPosting) => (
     <div key={posting.id} className={posting.id === selected?.id ? "match-row selected" : "match-row"}>
@@ -453,7 +487,11 @@ export function Matches({
       </div>
       {posting.rescoring && <span className="small muted">Rescoring…</span>}
       {!posting.application_id && !posting.rescoring && (
-        <button className="btn btn-small" aria-label={`Rescore ${posting.title}`} onClick={() => setDialogIds([posting.id])}>
+        <button
+          className="btn btn-small"
+          aria-label={`Rescore ${posting.title}`}
+          onClick={() => setDialog({ ids: [posting.id], inFit: false })}
+        >
           Rescore
         </button>
       )}
@@ -464,72 +502,69 @@ export function Matches({
     <div className="postings-grid">
       <div className="stack">
         {watchlist}
-        <section aria-label="Matches" className="card matches">
-          <div className="card-head">
-            <h2>Matches</h2>
-            {counts && <span className="small muted mono">{counts}</span>}
-          </div>
-          {open.length > 0 && (
-            <div className="row bulk">
-              <label className="check small">
-                <input
-                  type="checkbox"
-                  checked={allTicked}
-                  onChange={(event) => setTicked(event.target.checked ? new Set(open.map((p) => p.id)) : new Set())}
-                />
-                Select all you haven't applied to
-              </label>
-              {ticked.size > 0 && (
-                <>
-                  <button className="btn btn-small btn-primary" onClick={() => setDialogIds([...ticked])}>
-                    Rescore selected ({ticked.size})
-                  </button>
-                  <span className="small muted">Nothing rescores automatically.</span>
-                </>
-              )}
+        {/* With no Matches, nothing pending and the reason given above, there's no card to show. */}
+        {(sorted.length > 0 || pending || !explained) && (
+          <section aria-label="Matches" className="card">
+            <div className="card-head">
+              <h2>Matches</h2>
+              {counts && <span className="small muted mono">{counts}</span>}
             </div>
-          )}
-          {dialogIds && (
-            <RescoreDialog
-              ids={dialogIds}
-              onCancel={() => setDialogIds(null)}
-              onDone={() => {
-                setDialogIds(null);
-                setTicked(new Set());
-                onRescored?.();
-              }}
-            />
-          )}
-          {!sorted.length && <p className="small muted">No Matches yet.</p>}
-          {(["High", "Medium"] as const).map(
-            (band) =>
-              inBand(band).length > 0 && (
-                <div key={band}>
-                  <h3 className="band-heading">
-                    {band} ({inBand(band).length})
-                  </h3>
-                  {inBand(band).map(row)}
-                </div>
-              ),
-          )}
-          {inBand("Low").length > 0 && (
-            <>
-              <button className="btn btn-small btn-ghost" aria-expanded={showLow} onClick={() => setShowLow(!showLow)}>
-                {showLow ? "Hide" : "Show"} Low ({inBand("Low").length})
-              </button>
-              {showLow && inBand("Low").map(row)}
-            </>
-          )}
-          {pending}
-        </section>
+            {open.length > 0 && (
+              <div className="row bulk">
+                <label className="check small">
+                  <input
+                    type="checkbox"
+                    checked={allTicked}
+                    onChange={(event) => setTicked(event.target.checked ? new Set(open.map((p) => p.id)) : new Set())}
+                  />
+                  Select all you haven't applied to
+                </label>
+                {tickedOpen.length > 0 && (
+                  <button
+                    className="btn btn-small btn-primary"
+                    onClick={() => setDialog({ ids: tickedOpen, inFit: false })}
+                  >
+                    Rescore selected ({tickedOpen.length})
+                  </button>
+                )}
+                <span className="small muted">Nothing rescores automatically.</span>
+              </div>
+            )}
+            {dialog && !dialog.inFit && rescoreDialog}
+            {!sorted.length && !explained && <p className="small muted">No Matches yet.</p>}
+            {(["High", "Medium"] as const).map(
+              (band) =>
+                inBand(band).length > 0 && (
+                  <div key={band}>
+                    <h3 className="band-heading">
+                      {band} ({inBand(band).length})
+                    </h3>
+                    {inBand(band).map(row)}
+                  </div>
+                ),
+            )}
+            {inBand("Low").length > 0 && (
+              <>
+                <button className="btn btn-small btn-ghost" aria-expanded={showLow} onClick={() => setShowLow(!showLow)}>
+                  {showLow ? "Hide" : "Show"} Low ({inBand("Low").length})
+                </button>
+                {showLow && inBand("Low").map(row)}
+              </>
+            )}
+            {pending}
+          </section>
+        )}
       </div>
-      {selected ? (
+      {selected && (
         <>
-          <Fit posting={selected} onApply={onApply} onRescore={setDialogIds} />
+          <Fit
+            posting={selected}
+            onApply={onApply}
+            onRescore={() => setDialog({ ids: [selected.id], inFit: true })}
+            rescoreDialog={dialog?.inFit && rescoreDialog}
+          />
           <RequirementResults posting={selected} onAddToProfile={onAddToProfile} onDelete={onDelete} />
         </>
-      ) : (
-        <p className="card pick-match muted">Pick a Match to see why it fits</p>
       )}
     </div>
   );

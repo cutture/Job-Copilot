@@ -93,13 +93,13 @@ function PostingRow({
             </>
           )}
         </div>
-        {posting.status === "queued" && <em className="small"> Working on the title…</em>}
+        {posting.status === "queued" && <em className="small">Working on the title…</em>}
         {posting.status === "model_unavailable" && (
-          <em className="small"> Our AI model couldn't read this posting. We'll try again on your next search.</em>
+          <em className="small">Our AI model couldn't read this posting. We'll try again on your next search.</em>
         )}
         {posting.status === "not_rated" && (
           <>
-            <em className="small"> Our AI model couldn't rate this posting.</em>{" "}
+            <em className="small">Our AI model couldn't rate this posting.</em>{" "}
             {onRetry && (
               <button className="btn btn-small" onClick={() => onRetry(posting)}>
                 Retry
@@ -107,12 +107,81 @@ function PostingRow({
             )}
           </>
         )}
-        {posting.rating_state === "rating" && <em className="small"> Rating…</em>}
+        {posting.rating_state === "rating" && <em className="small">Rating…</em>}
         {posting.filter_reason && <div className="small">{posting.filter_reason}</div>}
         {notice && <div className="small muted">{notice}</div>}
       </div>
       <ConfirmDelete question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
     </li>
+  );
+}
+
+// The foot of the Matches card: postings not rated yet, open so one just pasted stays in view,
+// with the count still waiting; then the Filtered Postings, folded up until asked for.
+function PendingPostings({
+  notRated,
+  waiting,
+  filtered,
+  showFiltered,
+  onShowFiltered,
+  onDelete,
+  onRetry,
+}: {
+  notRated: JobPosting[];
+  waiting: number;
+  filtered: JobPosting[];
+  showFiltered: boolean;
+  onShowFiltered: (show: boolean) => void;
+  onDelete: (posting: JobPosting) => void;
+  onRetry: (posting: JobPosting) => void;
+}) {
+  const [showNotRated, setShowNotRated] = useState(true);
+  return (
+    <>
+      {(notRated.length > 0 || waiting > 0) && (
+        <div className="pending">
+          <button
+            className="btn btn-small btn-ghost"
+            aria-expanded={showNotRated}
+            onClick={() => setShowNotRated(!showNotRated)}
+          >
+            {showNotRated ? "Hide" : "Show"} {notRated.length + waiting} not rated yet
+          </button>
+          {showNotRated && (
+            <>
+              {waiting > 0 && (
+                <p className="small muted">
+                  {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
+                </p>
+              )}
+              <ul className="posting-rows">
+                {notRated.map((posting) => (
+                  <PostingRow key={posting.id} posting={posting} onDelete={onDelete} onRetry={onRetry} />
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      {filtered.length > 0 && (
+        <div className="pending">
+          <button
+            className="btn btn-small btn-ghost"
+            aria-expanded={showFiltered}
+            onClick={() => onShowFiltered(!showFiltered)}
+          >
+            {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered {filtered.length === 1 ? "Posting" : "Postings"}
+          </button>
+          {showFiltered && (
+            <ul className="posting-rows">
+              {filtered.map((posting) => (
+                <PostingRow key={posting.id} posting={posting} onDelete={onDelete} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -127,8 +196,6 @@ export function App() {
   const [view, setView] = useState<View>("postings");
   const [profileName, setProfileName] = useState<string | null>(null);
   const [showFiltered, setShowFiltered] = useState(false);
-  // Postings not rated yet show open, so one just pasted stays in view.
-  const [showPending, setShowPending] = useState(true);
   const [evidenceDraft, setEvidenceDraft] = useState("");
   const [applicationId, setApplicationId] = useState<string | null>(null);
 
@@ -169,6 +236,8 @@ export function App() {
       (posting) => posting.status !== "filtered" && !posting.match && posting.rating_state !== "waiting",
     ) ?? [];
   const filtered = postings?.filter((posting) => posting.status === "filtered") ?? [];
+  // A search found postings, but the Filter set every one aside.
+  const noMatchesThisTime = !!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0;
   // Open Matches whose rating relied on Evidence that's since been deleted.
   const profileChanged = rated.filter((posting) => posting.match.profile_changed && !posting.application_id).length;
 
@@ -328,7 +397,7 @@ export function App() {
           )}
           <PausedSteps refreshOn={postings} />
           <SearchNotices search={search} firstRun={postings?.length === 0} />
-          {!!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0 && (
+          {noMatchesThisTime && (
             <div className="card">
               <h2>No Matches this time</h2>
               <p className="small muted">
@@ -350,53 +419,19 @@ export function App() {
             postings={rated}
             watchlist={<Watchlist search={search} />}
             pending={
-              <>
-                {(shown.length > 0 || waiting > 0) && (
-                  <div className="pending">
-                    <button
-                      className="btn btn-small btn-ghost"
-                      aria-expanded={showPending}
-                      onClick={() => setShowPending(!showPending)}
-                    >
-                      Not rated yet ({shown.length + waiting})
-                    </button>
-                    {showPending && (
-                      <>
-                        {waiting > 0 && (
-                          <p className="small muted">
-                            {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
-                          </p>
-                        )}
-                        <ul className="posting-rows">
-                          {shown.map((posting) => (
-                            <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} onRetry={retryRating} />
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                  </div>
-                )}
-                {filtered.length > 0 && (
-                  <div className="pending">
-                    <button
-                      className="btn btn-small btn-ghost"
-                      aria-expanded={showFiltered}
-                      onClick={() => setShowFiltered(!showFiltered)}
-                    >
-                      {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered{" "}
-                      {filtered.length === 1 ? "Posting" : "Postings"}
-                    </button>
-                    {showFiltered && (
-                      <ul className="posting-rows">
-                        {filtered.map((posting) => (
-                          <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} />
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </>
+              !!postings?.length && (
+                <PendingPostings
+                  notRated={shown}
+                  waiting={waiting}
+                  filtered={filtered}
+                  showFiltered={showFiltered}
+                  onShowFiltered={setShowFiltered}
+                  onDelete={deletePosting}
+                  onRetry={retryRating}
+                />
+              )
             }
+            explained={postings?.length === 0 || noMatchesThisTime}
             onAddToProfile={(draft) => {
               setEvidenceDraft(draft);
               setView("profile");

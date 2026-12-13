@@ -173,8 +173,8 @@ describe("Matches", () => {
     expect(screen.getByRole("button", { name: "View Best High" }).getAttribute("aria-current")).toBeNull();
   });
 
-  it("asks to pick a Match when there are none, and keeps the slots it's given", () => {
-    render(
+  it("says there are no Matches unless a card above explains it, and keeps the slots it's given", () => {
+    const { rerender } = render(
       <Matches
         postings={[]}
         watchlist={<p>The Watchlist card</p>}
@@ -185,14 +185,19 @@ describe("Matches", () => {
       />,
     );
 
-    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    expect(screen.getByText("No Matches yet.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Requirement Results" })).toBeNull();
     expect(screen.getByText("The Watchlist card")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Matches" })).getByText("Postings not rated yet")).toBeTruthy();
+
+    rerender(<Matches postings={[]} explained onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+    expect(screen.queryByText("No Matches yet.")).toBeNull();
   });
 });
 
 describe("Fit", () => {
-  const fit = () => screen.getByRole("region", { name: "Fit" });
+  // The Fit card is named by its posting's title.
+  const fit = () => screen.getByRole("region", { name: "Applied AI Engineer" });
   const show = (posting: RatedPosting) =>
     render(<Matches postings={[posting]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
 
@@ -261,6 +266,9 @@ describe("Rescore", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Rescore" }));
     expect(await screen.findByText(/Rescore 1 Match for about \$0\.0012 with Claude Haiku 5\.5\?/)).toBeTruthy();
+    // It opens in the Fit card, by the button, and takes focus.
+    const question = within(screen.getByRole("region", { name: "Applied AI Engineer" })).getByRole("alertdialog");
+    expect(document.activeElement).toBe(question);
     expect(calls).toEqual(['/api/rescore/estimate {"job_posting_ids":["1"]}']);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -294,6 +302,27 @@ describe("Rescore", () => {
     expect(await screen.findByText(/Rescore 2 Matches free with Groq GPT-OSS 120B\?/)).toBeTruthy();
     expect(screen.getByText(/rated in full this once/)).toBeTruthy();
     expect(calls[0]).toBe('/api/rescore/estimate {"job_posting_ids":["1","2"]}');
+  });
+
+  it("forgets a tick on a Match that's since been applied to", () => {
+    serve({});
+    const first = rated("1", "Applied AI Engineer", "High");
+    const { rerender } = render(
+      <Matches postings={[first, rated("2", "ML Engineer", "High")]} onAddToProfile={noop} onApply={noop} onDelete={noop} />,
+    );
+    fireEvent.click(screen.getByLabelText("Select Applied AI Engineer"));
+    expect(screen.getByRole("button", { name: "Rescore selected (1)" })).toBeTruthy();
+
+    rerender(
+      <Matches
+        postings={[{ ...first, application_id: "a" }, rated("2", "ML Engineer", "High")]}
+        onAddToProfile={noop}
+        onApply={noop}
+        onDelete={noop}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^Rescore selected/ })).toBeNull();
+    expect(screen.getByText("Nothing rescores automatically.")).toBeTruthy();
   });
 
   it("Rescores from a Match's own row, sending only the Matches that can be Rescored", async () => {

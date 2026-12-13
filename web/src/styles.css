@@ -918,12 +918,6 @@ a.btn {
   align-items: start;
 }
 
-.pick-match {
-  grid-column: 2 / -1;
-  padding: 48px 18px;
-  text-align: center;
-}
-
 .tags {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1025,11 +1019,11 @@ a.btn {
   color: var(--amber);
 }
 
-.fit-score {
+.fit-summary {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 10px 0;
+  padding: 6px 0;
 }
 
 .ring {
@@ -1139,10 +1133,6 @@ a.btn {
 @media (max-width: 1023px) {
   .postings-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pick-match {
-    grid-column: auto;
   }
 
   /* Hash links scroll their section clear of the top bar. */

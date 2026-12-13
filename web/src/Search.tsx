@@ -239,105 +239,105 @@ export function Watchlist({ search }: { search: Search }) {
   const unwatchedFeeds = FEEDS.filter((feed) => !watchlist.some((entry) => entry.source === feed.source));
   return (
     <section aria-label="Watchlist" className="card">
-        <div className="card-head">
-          <h2>Watchlist</h2>
-          {searching && <span className="pill pill-cyan">Searching…</span>}
-        </div>
-        <div className="chips">
-          {watchlist.map((entry) => (
-            <span key={entry.id} className="chip">
-              {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}
-              <button
-                className="chip-remove"
-                aria-label={`Remove ${entry.name}`}
-                onClick={() => {
-                  if (entry.source === LICENSED) {
-                    search.setAlsoDelete(false);
-                    search.setRemoving(entry);
-                  } else void search.removeEntry(entry);
-                }}
-              >
-                ×
-              </button>
-            </span>
+      <div className="card-head">
+        <h2>Watchlist</h2>
+        {searching && <span className="pill pill-cyan">Searching…</span>}
+      </div>
+      <div className="chips">
+        {watchlist.map((entry) => (
+          <span key={entry.id} className="chip">
+            {entry.name === entry.source ? entry.name : `${entry.name} (${entry.source})`}
+            <button
+              className="chip-remove"
+              aria-label={`Remove ${entry.name}`}
+              onClick={() => {
+                if (entry.source === LICENSED) {
+                  search.setAlsoDelete(false);
+                  search.setRemoving(entry);
+                } else void search.removeEntry(entry);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        {status &&
+          unwatchedFeeds.map((feed) => (
+            <button
+              key={feed.slug}
+              className="chip chip-add"
+              aria-label={`Add ${feed.source}`}
+              onClick={() => search.addFeed(feed)}
+            >
+              + {feed.source}
+            </button>
           ))}
-          {status &&
-            unwatchedFeeds.map((feed) => (
-              <button
-                key={feed.slug}
-                className="chip chip-add"
-                aria-label={`Add ${feed.source}`}
-                onClick={() => search.addFeed(feed)}
-              >
-                + {feed.source}
-              </button>
-            ))}
-          <button className="chip chip-add" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            + Careers page
+        <button className="chip chip-add" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          + Careers page
+        </button>
+      </div>
+      {status && unwatchedFeeds.length > 0 && (
+        <p className="small muted feeds">
+          {unwatchedFeeds.map((feed) => (
+            <span key={feed.slug}>{`${feed.source}: ${feed.about}`}</span>
+          ))}
+        </p>
+      )}
+      {adding && (
+        <form onSubmit={search.addEmployer} className="row careers-form">
+          <label htmlFor="careers-url" className="field-label">
+            Add employer by careers page URL
+          </label>
+          <input
+            id="careers-url"
+            className="input"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            required
+          />
+          <button type="submit" className="btn btn-primary" disabled={!url.trim()}>
+            Add to Watchlist
+          </button>
+        </form>
+      )}
+      {removing && (
+        <div role="group" aria-label={`Remove ${removing.name}?`} className="confirm-box">
+          Remove {removing.name} from your Watchlist?
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={search.alsoDelete}
+              onChange={(event) => search.setAlsoDelete(event.target.checked)}
+            />
+            Also delete its Job Postings (do this if {removing.name} withdraws its licence)
+          </label>
+          <button className="btn btn-danger btn-small" onClick={() => search.removeEntry(removing, search.alsoDelete)}>
+            Remove
+          </button>
+          <button className="btn btn-small" onClick={() => search.setRemoving(null)}>
+            Cancel
           </button>
         </div>
-        {status && unwatchedFeeds.length > 0 && (
-          <p className="small muted feeds">
-            {unwatchedFeeds.map((feed) => (
-              <span key={feed.slug}>{`${feed.source}: ${feed.about}`}</span>
-            ))}
-          </p>
-        )}
-        {adding && (
-          <form onSubmit={search.addEmployer} className="row careers-form">
-            <label htmlFor="careers-url" className="field-label">
-              Add employer by careers page URL
-            </label>
-            <input
-              id="careers-url"
-              className="input"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              required
-            />
-            <button type="submit" className="btn btn-primary" disabled={!url.trim()}>
-              Add to Watchlist
-            </button>
-          </form>
-        )}
-        {removing && (
-          <div role="group" aria-label={`Remove ${removing.name}?`} className="confirm-box">
-            Remove {removing.name} from your Watchlist?
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={search.alsoDelete}
-                onChange={(event) => search.setAlsoDelete(event.target.checked)}
-              />
-              Also delete its Job Postings (do this if {removing.name} withdraws its licence)
-            </label>
-            <button className="btn btn-danger btn-small" onClick={() => search.removeEntry(removing, search.alsoDelete)}>
-              Remove
-            </button>
-            <button className="btn btn-small" onClick={() => search.setRemoving(null)}>
-              Cancel
-            </button>
-          </div>
-        )}
-        {failures.map((entry) => (
-          <p key={entry.id} className="source-failure">
-            {entry.failure}
-          </p>
-        ))}
-        {message && (
-          <p role="alert" className="small">
-            {message}
-          </p>
-        )}
-        {copies > 0 && !watchlist.some((entry) => entry.source === LICENSED) && (
-          <div className="danger-row">
-            <ConfirmDelete
-              label={`Delete ${LICENSED} copies`}
-              question={`Delete every ${LICENSED} Job Posting and its Match? Ones with an Application keep only their title, employer and link.`}
-              onConfirm={() => search.deleteCopies(LICENSED)}
-            />
-          </div>
-        )}
+      )}
+      {failures.map((entry) => (
+        <p key={entry.id} className="source-failure">
+          {entry.failure}
+        </p>
+      ))}
+      {message && (
+        <p role="alert" className="small">
+          {message}
+        </p>
+      )}
+      {copies > 0 && !watchlist.some((entry) => entry.source === LICENSED) && (
+        <div className="danger-row">
+          <ConfirmDelete
+            label={`Delete ${LICENSED} copies`}
+            question={`Delete every ${LICENSED} Job Posting and its Match? Ones with an Application keep only their title, employer and link.`}
+            onConfirm={() => search.deleteCopies(LICENSED)}
+          />
+        </div>
+      )}
     </section>
   );
 }
