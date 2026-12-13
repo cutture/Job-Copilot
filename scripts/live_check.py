@@ -260,7 +260,7 @@ from job_copilot import filter, gateway
 from job_copilot.db import EVAL_USER_ID
 posting = sys.stdin.read()
 free = [m for m in dict.fromkeys(gateway.POSTING_MODELS + gateway.PERSONAL_MODELS)
-        if not gateway.is_paid(m)]
+        if not gateway.price(m, 1_000_000, 1_000_000)]
 for model in free:
     if not gateway.has_keys(model):
         print(model, "skipped: no key")

@@ -30,6 +30,13 @@ CALL_TIMEOUT_SECONDS = 60
 TRACE_TIMEOUT_SECONDS = 5
 PER_TOKEN = Decimal("0.000001")
 _CHARS_PER_TOKEN_ESTIMATE = 3
+
+
+def _tokens_of(chars: int) -> int:
+    """A request's tokens, estimated from its characters."""
+    return chars // _CHARS_PER_TOKEN_ESTIMATE + 1
+
+
 NOT_RECORDED = "Not recorded: Job Copilot never sends prompt or answer text"
 # Free tiers limit tokens per minute, so a rate-limited model is asked again after waiting,
 # across about a minute, before the next model on the list.
@@ -525,7 +532,7 @@ def _check_cap(
     user_id: UUID, rule: ModelRule, messages: list[dict[str, str]], max_output_tokens: int
 ) -> None:
     chars = sum(len(message["content"]) for message in messages)
-    estimate = _price_of(rule, chars // _CHARS_PER_TOKEN_ESTIMATE + 1, max_output_tokens)
+    estimate = _price_of(rule, _tokens_of(chars), max_output_tokens)
     # ponytail: check then call, so the worker's threads (WORKER_THREADS, 3 by default) can
     # overshoot the cap by up to two calls' estimates each, as a Pack writes its resume and
     # cover letter at once; reserve spend under a lock if that ever matters.
@@ -804,7 +811,7 @@ def estimate(user_id: UUID, step: str, calls: Sequence[tuple[int, int]]) -> Esti
     for model in usable:
         rule = _MODELS[model]
         cost = sum(
-            (_price_of(rule, chars // _CHARS_PER_TOKEN_ESTIMATE + 1, out) for chars, out in calls),
+            (_price_of(rule, _tokens_of(chars), out) for chars, out in calls),
             Decimal(0),
         )
         if _is_paid(model) and cost > room:

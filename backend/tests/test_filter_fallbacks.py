@@ -106,7 +106,6 @@ def test_models_that_may_train_never_receive_personal_data(
 ) -> None:
     only_keys(monkeypatch, model)
 
-    assert gateway._MODELS[model].may_train
     with pytest.raises(NotEligible):
         ask(DataClass.PERSONAL, (model,))
     with pytest.raises(NotEligible):
@@ -138,6 +137,7 @@ def test_one_cant_be_put_first_on_a_personal_data_step(
 
 
 def test_every_model_that_may_train_takes_posting_text_only() -> None:
+    # A privacy guard over the gateway's model declarations, so it reads them directly.
     for model, rule in gateway._MODELS.items():
         if rule.may_train:
             assert rule.data_classes == {DataClass.POSTING}, model

@@ -52,7 +52,7 @@ def test_a_paid_model_is_named_only_if_every_call_fits_under_the_cap(
 
     found = estimate()
 
-    assert (found.model, found.free) == (gateway.GROQ_PERSONAL, True)
+    assert (found.model, found.cost_usd, found.free) == (gateway.GROQ_PERSONAL, Decimal(0), True)
 
 
 def test_an_approved_model_comes_first(client: TestClient) -> None:
@@ -65,8 +65,17 @@ def test_an_approved_model_comes_first(client: TestClient) -> None:
     assert estimate().model == gateway.SONNET
 
 
+def test_a_challenger_set_for_the_step_is_named_alone() -> None:
+    with gateway.challenging(gateway.Challenger("rating", gateway.SONNET)):
+        found = estimate()
+
+    assert found.model == gateway.SONNET and found.cost_usd > 0
+
+
 def test_with_no_model_set_up_none_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("ANTHROPIC_API_KEY", "GROQ_API_KEY"):
         monkeypatch.delenv(name)
 
-    assert (estimate().model, estimate().free) == (None, False)
+    found = estimate()
+
+    assert (found.model, found.free) == (None, False)

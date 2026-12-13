@@ -20,6 +20,7 @@ def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
     assert step.models
     for model in step.models:
         assert gateway.eligible(model, step.data_class), model
+        # A privacy guard over the gateway's model declarations, so it reads them directly.
         if step.data_class is DataClass.PERSONAL:
             assert not gateway._MODELS[model].may_train, model
 
