@@ -135,6 +135,20 @@ function Rail({ view, name, onNavigate }: { view: View; name: string | null; onN
 
 // Every screen's frame: the icon bar, the warnings strip, and the page header with the page's own
 // actions, unless the screen has a header of its own.
+// A screen's eyebrow and title, as the icon bar names it, with its actions on the right.
+export function PageHeader({ view, actions }: { view: View; actions?: ReactNode }) {
+  const page = PAGES.find((candidate) => candidate.view === view)!;
+  return (
+    <header className="page-header">
+      <div>
+        <p className="eyebrow">{page.eyebrow}</p>
+        <h1>{page.label}</h1>
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </header>
+  );
+}
+
 export function Frame({
   view,
   name,
@@ -150,22 +164,13 @@ export function Frame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const page = PAGES.find((candidate) => candidate.view === view)!;
   return (
     <div className="shell">
       <Rail view={view} name={name} onNavigate={onNavigate} />
       <main className="content">
         <EvalBanner />
         <SpendingBanner />
-        {header && (
-          <header className="page-header">
-            <div>
-              <p className="eyebrow">{page.eyebrow}</p>
-              <h1>{page.label}</h1>
-            </div>
-            {actions && <div className="page-actions">{actions}</div>}
-          </header>
-        )}
+        {header && <PageHeader view={view} actions={actions} />}
         {children}
       </main>
     </div>

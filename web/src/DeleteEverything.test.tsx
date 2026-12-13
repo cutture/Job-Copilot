@@ -25,7 +25,7 @@ describe("DeleteEverything", () => {
     );
     const onDeleted = vi.fn();
     render(<DeleteEverything onDeleted={onDeleted} />);
-    const button = screen.getByRole("button", { name: "Delete everything" });
+    const button = screen.getByRole("button", { name: "Delete Everything" });
 
     fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "delete" } });
     expect(button.hasAttribute("disabled")).toBe(true);

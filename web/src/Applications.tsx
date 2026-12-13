@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { load } from "./api";
+import { PageHeader } from "./Frame";
 import { OUTCOMES, deletionNotice, dollars } from "./labels";
 import type { Outcome } from "./labels";
 
@@ -88,23 +89,22 @@ export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => voi
   const total = rows?.reduce((sum, row) => sum + Number(row.cost_usd), 0) ?? 0;
   return (
     <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Job Copilot · Tracking</p>
-          <h1>Applications</h1>
-        </div>
-        <div className="page-actions">
-          {!!rows?.length && (
-            <p className="header-total">
-              <span className="small muted">AI cost of these Applications</span>{" "}
-              <b className="mono">{dollars(String(total))}</b>
-            </p>
-          )}
-          <button className="btn" onClick={onBrowse}>
-            Browse Postings
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        view="applications"
+        actions={
+          <>
+            {!!rows?.length && (
+              <p className="header-total">
+                <span className="small muted">AI cost of these Applications</span>{" "}
+                <b className="mono">{dollars(String(total))}</b>
+              </p>
+            )}
+            <button className="btn" onClick={onBrowse}>
+              Browse Postings
+            </button>
+          </>
+        }
+      />
       {error && <p role="alert">{error}</p>}
       {!rows && !error && <p className="muted">Loading your Applications…</p>}
       {rows?.length === 0 && <p className="card">No Applications yet. Click Apply on a Match to start one.</p>}

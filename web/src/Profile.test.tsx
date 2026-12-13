@@ -65,6 +65,21 @@ describe("Profile setup", () => {
     expect((screen.getByRole("button", { name: "Save Profile" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("keeps the header above the report once everything is deleted, with nothing left to save", async () => {
+    const report = { deleted: { "Evidence items": 2 }, not_deleted: ["Files you downloaded"], notes: [] };
+    const onEverythingDeleted = vi.fn();
+    serve(baseProfile, { "POST /api/delete-everything": new Response(JSON.stringify(report)) });
+    render(<Profile onEverythingDeleted={onEverythingDeleted} />);
+
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Everything" }));
+
+    expect(await screen.findByRole("region", { name: "Everything is deleted" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save Profile" })).toBeNull();
+    expect(onEverythingDeleted).toHaveBeenCalled();
+  });
+
   it("keeps each part of the Profile in its own card", async () => {
     serve({ ...baseProfile, extraction_status: "failed" });
     render(<Profile />);

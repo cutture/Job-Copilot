@@ -4,6 +4,7 @@ import { usePolling } from "./usePolling";
 import type { ApiPath, Method } from "./api";
 import type { ChangeEvent, ReactNode } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
+import { PageHeader } from "./Frame";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
 import type { DeletionReport } from "./DeleteEverything";
 import { ACCENTS, PHOTO_STYLE } from "./labels";
@@ -441,22 +442,28 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
     );
   }
 
-  if (deletion) return <DeletionReportView report={deletion} />;
+  // After Delete Everything there's nothing left to save, so the header stays with the report alone.
+  if (deletion)
+    return (
+      <>
+        <PageHeader view="profile" />
+        <DeletionReportView report={deletion} />
+      </>
+    );
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Job Copilot · Identity &amp; Evidence</p>
-          <h1>Profile</h1>
-        </div>
-        <div className="page-actions">
-          {saved && <span className="small muted">Saved.</span>}
-          <button className="btn btn-primary" onClick={save} disabled={!form}>
-            Save Profile
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        view="profile"
+        actions={
+          <>
+            {saved && <span className="small muted">Saved.</span>}
+            <button className="btn btn-primary" onClick={save} disabled={!form}>
+              Save Profile
+            </button>
+          </>
+        }
+      />
       {error && <p role="alert" className="banner banner-alert">{error}</p>}
       <div className="profile-grid">
         <div className="stack">
@@ -666,15 +673,15 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
               )
             }
           >
-            <p className="small muted">Only confirmed items are used to support what goes in your applications.</p>
             <p className="small muted">
-              Only public repositories are read from GitHub, and nothing is ever written to it. Each one becomes an item
-              to confirm, edit or delete.
+              Only public repositories are read, and nothing is ever written to GitHub. Each one becomes an item to
+              confirm, edit or delete.
             </p>
             {extracting && <p className="small">Reading your resume…</p>}
+            <p className="small muted">Only confirmed items are used to support what goes in your applications.</p>
             {unconfirmed > 0 &&
               (confirmingAll ? (
-                <div role="group" aria-label="Confirm all" className="confirm-box">
+                <div className="confirm-box">
                   <p>Check every item first: confirmed items can be used in your applications.</p>
                   <div className="row">
                     <button className="btn btn-small btn-primary" onClick={confirmAll}>

@@ -494,6 +494,15 @@ a {
   gap: var(--gap);
 }
 
+/* A field that takes the rest of its row, and one sized for a few characters. */
+.grow {
+  flex: 1;
+}
+
+.narrow-input {
+  width: 8em;
+}
+
 .btn-small {
   padding: 4px 10px;
   font-size: 12px;
@@ -1223,6 +1232,7 @@ a.btn {
   white-space: nowrap;
 }
 
+/* File pickers, wherever they are: the browser's own button, in the app's look. */
 input[type="file"] {
   color: var(--text-muted);
   font: inherit;
@@ -1267,14 +1277,6 @@ input[type="file"]::file-selector-button {
   float: left;
   width: 100%;
   font-weight: 600;
-}
-
-.grow {
-  flex: 1;
-}
-
-.narrow-input {
-  width: 8em;
 }
 
 .resume-text {

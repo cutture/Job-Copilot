@@ -65,7 +65,7 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
             onChange={(event) => setTyped(event.target.value)}
           />
           <button className="btn btn-danger" disabled={typed !== "DELETE"} onClick={deleteEverything}>
-            Delete everything
+            Delete Everything
           </button>
         </div>
       </div>
@@ -77,8 +77,8 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
 // What was deleted, and what lies out of Job Copilot's reach.
 export function DeletionReportView({ report }: { report: DeletionReport }) {
   return (
-    <section className="card stack">
-      <h2>Everything is deleted</h2>
+    <section aria-labelledby="deleted-heading" className="card stack">
+      <h2 id="deleted-heading">Everything is deleted</h2>
       <ul>
         {Object.entries(report.deleted).map(([what, count]) => (
           <li key={what}>
