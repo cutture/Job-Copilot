@@ -28,13 +28,14 @@ INITIALS = "AE"
 PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
 PACK_ID = PACK["application"]["id"]
 POSTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_postings.json").read_text(encoding="utf-8"))
-# Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
-# then on first run. Each: the postings listed, and whether the header's boxes are opened.
 TRACKING = json.loads((pathlib.Path(__file__).parent / "screenshot_tracking.json").read_text(encoding="utf-8"))
 # An unopened Pack due for deletion in three days, so its notice shows.
 for row in TRACKING["applications"]:
-    if row["deletes_on"] == "SOON":
+    if row.pop("deletes_soon", False):
         row["deletes_on"] = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+TRACKING_SCREENS = ["Applications", "Funnel"]
+# Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
+# then on first run. Each: the postings listed, and whether the header's boxes are opened.
 POSTINGS_STATES = {
     "postings-matches": (POSTINGS["postings"], False),
     "postings-open": (POSTINGS["postings"], True),
@@ -116,10 +117,11 @@ def screenshot_tracking(page, out: pathlib.Path, size: str):
     }
     for pattern, handler in routes.items():
         page.route(pattern, handler)
-    for name in ["Applications", "Funnel"]:
+    for name in TRACKING_SCREENS:
         page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
         page.get_by_role("region", name="Summary").wait_for()
         page.wait_for_load_state("networkidle")
+        page.mouse.move(400, 0)  # Off the icon bar, so its tooltip doesn't cover the cards.
         page.screenshot(path=str(out / f"{size}-tracking-{name.lower()}.png"), full_page=True)
     for pattern in routes:
         page.unroute(pattern)
@@ -155,7 +157,7 @@ def main():
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states and 2 tracking screens at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states and {len(TRACKING_SCREENS)} tracking screens at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 

@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
-import { KINDS, RESULTS, dollars } from "./labels";
-import type { Kind, Result } from "./labels";
+import { BAND_PILLS, KINDS, RESULTS, dollars } from "./labels";
+import type { Band, Kind, Result } from "./labels";
 
-export type Band = "High" | "Medium" | "Low";
+export type { Band };
 export type RatingState = "rated" | "rating" | "waiting";
 
 export type Requirement = {
@@ -154,7 +154,6 @@ function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () =>
 }
 
 const BANDS: Band[] = ["High", "Medium", "Low"];
-export const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
 const RESULT_PILLS: Record<Result, string> = {
   met: "pill pill-green",
   partial: "pill pill-amber",

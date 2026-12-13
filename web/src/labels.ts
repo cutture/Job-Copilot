@@ -1,5 +1,9 @@
 import type { CSSProperties } from "react";
 
+// A Match's Band, and its pill on Job Postings and the Funnel.
+export type Band = "High" | "Medium" | "Low";
+export const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
+
 // Shown on both the Application page and the Applications list.
 export type Outcome = "interview" | "offer" | "rejected" | "no_response";
 

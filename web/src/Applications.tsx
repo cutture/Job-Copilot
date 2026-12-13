@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { load } from "./api";
 import { OUTCOMES, deletionNotice, dollars } from "./labels";
 import type { Outcome } from "./labels";
@@ -57,7 +57,7 @@ function Summary({ rows }: { rows: ApplicationRow[] }) {
   const stats: [string, string, string?][] = [
     ["Submitted", String(submitted.length)],
     ["Interviews", String(interviews)],
-    ["Awaiting outcome", String(submitted.filter((row) => !row.outcome).length)],
+    ["Awaiting an Outcome", String(submitted.filter((row) => !row.outcome).length)],
     ["Avg Pack cost", average, costs.length ? `across ${costs.length} ${costs.length === 1 ? "Pack" : "Packs"}` : undefined],
   ];
   return (
@@ -84,6 +84,7 @@ export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => voi
     );
   }, []);
 
+  const heading = useId();
   const total = rows?.reduce((sum, row) => sum + Number(row.cost_usd), 0) ?? 0;
   return (
     <>
@@ -105,32 +106,40 @@ export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => voi
         </div>
       </header>
       {error && <p role="alert">{error}</p>}
+      {!rows && !error && <p className="muted">Loading your Applications…</p>}
       {rows?.length === 0 && <p className="card">No Applications yet. Click Apply on a Match to start one.</p>}
       {!!rows?.length && (
         <>
           <Summary rows={rows} />
           <section className="card table-card">
-            <h2>Your Applications</h2>
-            <table className="table">
+            <h2 id={heading}>Your Applications</h2>
+            <table className="table" aria-labelledby={heading}>
               <thead>
                 <tr>
-                  {["Job Posting", "Source", "Status", "Outcome", "Submitted", "Cost"].map((heading) => (
-                    <th key={heading} className={heading === "Cost" ? "num" : undefined}>
-                      {heading}
+                  {["Job Posting", "Source", "Status", "Outcome", "Submitted", "Cost"].map((column) => (
+                    <th key={column} scope="col" className={column === "Cost" ? "num" : undefined}>
+                      {column}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  // The title's button is the way in by keyboard; a click anywhere else on the row reaches it too.
+                  // The title's button is the way in by keyboard; a click anywhere else on the row opens it too.
                   <tr key={row.id} className="clickable" onClick={() => onOpen(row.id)}>
-                    <td>
-                      <button className="link-button">
+                    <th scope="row">
+                      <button
+                        className="link-button"
+                        onClick={(event) => {
+                          // The row would open it a second time.
+                          event.stopPropagation();
+                          onOpen(row.id);
+                        }}
+                      >
                         {row.title}
                         {row.employer && `, ${row.employer}`}
                       </button>
-                    </td>
+                    </th>
                     <td className="muted">{row.source}</td>
                     <td>
                       <span className={row.own_resume ? "pill pill-green" : STATUS_PILLS[row.status]}>

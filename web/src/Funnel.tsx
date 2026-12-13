@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { load, send } from "./api";
-import { OUTCOMES } from "./labels";
-import { BAND_PILLS } from "./Matches";
-import type { Outcome } from "./labels";
+import { BAND_PILLS, OUTCOMES } from "./labels";
+import type { Band, Outcome } from "./labels";
 
 type Stages = {
   matches: number;
@@ -15,7 +14,7 @@ type Stages = {
   interviews: number;
   offers: number;
 };
-type BandRow = { band: "High" | "Medium" | "Low"; reported: number; interviews: number; waiting: number; judged: boolean };
+type BandRow = { band: Band; reported: number; interviews: number; waiting: number; judged: boolean };
 type FunnelData = { sources: (Stages & { source: string })[]; total: Stages; bands: BandRow[] };
 type CheckIn = { application_id: string; title: string; employer: string | null; submitted_at: string };
 
@@ -56,23 +55,38 @@ function StageRow({ label, stages }: { label: string; stages: Stages }) {
 }
 
 // One card per stage from the All Sources row: its count, its rate from the stage before, and a bar that long.
+// Matches start the Funnel, so their bar is full once there are any, with no rate.
 function Summary({ total }: { total: Stages }) {
-  const stages: [string, number, number | null, string][] = [
-    ["Matches", total.matches, 100, "Where the Funnel starts"],
-    ["Apply clicks", total.apply_clicks, share(total.apply_clicks, total.matches), "of Matches"],
-    ["Submitted", total.submitted, share(total.submitted, total.apply_clicks), "of Apply clicks"],
-    ["Interviews", total.interviews, share(total.interviews, total.reported), `of ${total.reported} reported`],
-    ["Offers", total.offers, share(total.offers, total.interviews), "of Interviews"],
+  // A stage's rate line: the same rate the table shows, or "no rate yet" while the stage before is empty.
+  const rated = (percent: number | null, of: string, unrated = "no rate yet") =>
+    percent === null ? unrated : `${percent}% ${of}`;
+  const clicks = share(total.apply_clicks, total.matches);
+  const submitted = share(total.submitted, total.apply_clicks);
+  // Interviews are out of Outcomes reported, which the card names even before there's a rate.
+  const interviews = share(total.interviews, total.reported);
+  const reported = `of ${total.reported} reported`;
+  const offers = share(total.offers, total.interviews);
+  const stages: { label: string; count: number; bar: number | null; note?: string }[] = [
+    { label: "Matches", count: total.matches, bar: total.matches ? 100 : 0 },
+    { label: "Apply clicks", count: total.apply_clicks, bar: clicks, note: rated(clicks, "of Matches") },
+    { label: "Submitted", count: total.submitted, bar: submitted, note: rated(submitted, "of Apply clicks") },
+    {
+      label: "Interviews",
+      count: total.interviews,
+      bar: interviews,
+      note: rated(interviews, reported, `no rate yet · ${reported}`),
+    },
+    { label: "Offers", count: total.offers, bar: offers, note: rated(offers, "of Interviews") },
   ];
   return (
     <section aria-label="Summary" className="stats">
-      {stages.map(([label, count, percent, of], index) => (
+      {stages.map(({ label, count, bar, note }) => (
         <div key={label} className="card">
           <p className="card-label">{label}</p>
           <p className="stat-value mono">{count}</p>
-          <p className="small muted">{index === 0 ? of : percent === null ? "no rate yet" : `${percent}% ${of}`}</p>
+          {note && <p className="small muted">{note}</p>}
           <div className="bar" aria-hidden="true">
-            <span style={{ width: `${percent ?? 0}%` }} />
+            <span style={{ width: `${bar ?? 0}%` }} />
           </div>
         </div>
       ))}
@@ -84,6 +98,8 @@ function Summary({ total }: { total: Stages }) {
 export function Funnel() {
   const [funnel, setFunnel] = useState<FunnelData | null>(null);
   const [error, setError] = useState("");
+  const stagesHeading = useId();
+  const bandsHeading = useId();
   useEffect(() => {
     load<FunnelData>("/api/funnel", "We couldn't load the Funnel. Try refreshing the page.").then((result) =>
       result.ok ? setFunnel(result.data) : setError(result.message),
@@ -100,9 +116,8 @@ export function Funnel() {
       </p>
       <Summary total={funnel.total} />
       <section className="card table-card">
-        <h2>Stages by Source</h2>
-        <table className="table">
-          <caption className="sr-only">Stages by Source</caption>
+        <h2 id={stagesHeading}>Stages by Source</h2>
+        <table className="table" aria-labelledby={stagesHeading}>
           <thead>
             <tr>
               <th scope="col">Source</th>
@@ -128,13 +143,12 @@ export function Funnel() {
         )}
       </section>
       <section className="card table-card">
-        <h2>Interviews by Band</h2>
+        <h2 id={bandsHeading}>Interviews by Band</h2>
         <p className="small muted">
           The Band each Application had when you applied, against the Outcomes you've reported. A Band is an estimate
           of how well your Evidence covers a posting, not a prediction, so it's never shown as a percentage.
         </p>
-        <table className="table">
-          <caption className="sr-only">Interviews by Band</caption>
+        <table className="table" aria-labelledby={bandsHeading}>
           <thead>
             <tr>
               <th scope="col">Band</th>

@@ -1153,6 +1153,7 @@ a.btn {
   font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
+  vertical-align: top;
 }
 
 .table tr.clickable {

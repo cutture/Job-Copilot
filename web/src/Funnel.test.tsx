@@ -50,10 +50,20 @@ describe("Funnel", () => {
     expect(stat("Matches").textContent).toContain("10");
     expect(stat("Apply clicks").textContent).toContain("40% of Matches");
     expect(stat("Submitted").textContent).toContain("75% of Apply clicks");
-    expect(stat("Interviews").textContent).toContain("no rate yet");
+    expect(stat("Interviews").textContent).toContain("no rate yet · of 0 reported");
     expect(stat("Offers").textContent).toContain("no rate yet");
     expect((stat("Apply clicks").querySelector(".bar span") as HTMLElement).style.width).toBe("40%");
     expect((stat("Interviews").querySelector(".bar span") as HTMLElement).style.width).toBe("0%");
+    expect((stat("Matches").querySelector(".bar span") as HTMLElement).style.width).toBe("100%");
+  });
+
+  it("leaves the Matches bar empty when there are no Matches", async () => {
+    const none = { matches: 0, apply_clicks: 0, submitted: 0, reported: 0, waiting: 0, interviews: 0, offers: 0 };
+    serve({ "/api/funnel": () => new Response(JSON.stringify({ sources: [], total: none, bands: [] })) });
+    render(<Funnel />);
+
+    const matches = within(await screen.findByRole("region", { name: "Summary" })).getByText("Matches").closest(".card")!;
+    expect((matches.querySelector(".bar span") as HTMLElement).style.width).toBe("0%");
   });
 
   it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
