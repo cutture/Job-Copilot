@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 
 from job_copilot import eval_runs, gateway, jobs, pack_versions
+from job_copilot.applied import has_application
 from job_copilot.db import connect
 
 log = logging.getLogger(__name__)
@@ -42,8 +43,7 @@ def _delete_postings(conn: Any, user_id: UUID, deletes_on: str) -> None:
     postings = conn.execute(
         f"""SELECT id, source, external_id FROM job_postings p
             WHERE p.user_id = %s AND {deletes_on} <= current_date
-              AND NOT EXISTS (SELECT 1 FROM applications a
-                              WHERE a.job_posting_id = p.id AND a.user_id = p.user_id)""",
+              AND NOT {has_application("p.id", "p.user_id")}""",
         (user_id,),
     ).fetchall()
     ids = [p["id"] for p in postings]

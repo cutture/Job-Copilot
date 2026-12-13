@@ -9,6 +9,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from job_copilot import pack_versions
+from job_copilot.applied import has_application
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
     WITH_HEADING,
@@ -74,10 +75,8 @@ def added(conn: Any, user_id: UUID, texts: list[str]) -> None:
     if not new:
         return
     matches = conn.execute(
-        """SELECT m.job_posting_id, m.requirements FROM matches m
-           WHERE m.user_id = %s
-             AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = m.user_id
-                             AND a.job_posting_id = m.job_posting_id)""",
+        f"""SELECT m.job_posting_id, m.requirements FROM matches m
+           WHERE m.user_id = %s AND NOT {has_application("m.job_posting_id", "m.user_id")}""",
         (user_id,),
     ).fetchall()
     affected = [
@@ -166,8 +165,7 @@ def deleted(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
         f"""UPDATE matches m SET profile_changed = true,
                profile_change = {_change_with("deleted")}
            WHERE m.user_id = %s
-             AND NOT EXISTS (SELECT 1 FROM applications a
-                             WHERE a.job_posting_id = m.job_posting_id AND a.user_id = m.user_id)
+             AND NOT {has_application("m.job_posting_id", "m.user_id")}
              AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.requirements) r
                          WHERE CASE WHEN jsonb_array_length(COALESCE(r -> 'evidence_ids', '[]'))
                                          > 0

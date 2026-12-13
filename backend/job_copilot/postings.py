@@ -13,6 +13,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from job_copilot import filter, gateway, jobs, profile, rating
+from job_copilot.applied import has_application
 from job_copilot.db import connect
 from job_copilot.sources import MAX_TITLE_LENGTH
 
@@ -40,11 +41,9 @@ def filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) -> 
     """Run Filter again on postings with these statuses still in the Search Window."""
     # A posting the person has applied to keeps its rating.
     rows = conn.execute(
-        """UPDATE job_postings SET status = 'queued', filter_reason = NULL, nearby = false
+        f"""UPDATE job_postings SET status = 'queued', filter_reason = NULL, nearby = false
            WHERE user_id = %s AND expired_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM applications a
-                             WHERE a.job_posting_id = job_postings.id
-                               AND a.user_id = job_postings.user_id)
+             AND NOT {has_application("job_postings.id", "job_postings.user_id")}
              AND status = ANY(%s)
              AND COALESCE(posted_on, created_at::date) >= current_date - %s
            RETURNING id, COALESCE(posted_on, created_at::date) AS posted""",

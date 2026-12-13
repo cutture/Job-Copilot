@@ -299,6 +299,22 @@ def test_evidence_added_alone_is_said_as_added(client: TestClient, provider: Fak
     assert listed(client, posting_id)["match"]["profile_changed"] is True
 
 
+def test_adding_evidence_leaves_a_match_with_an_application_unchanged(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, _ = with_a_missing_requirement(client, provider)
+    client.post("/api/applications", json={"job_posting_id": posting_id})
+
+    add_evidence(client, "Ran Kubernetes clusters for Example Co")
+
+    with psycopg.connect(TEST_DB) as conn:
+        row = conn.execute(
+            "SELECT profile_changed, profile_change FROM matches WHERE job_posting_id = %s",
+            (posting_id,),
+        ).fetchone()
+    assert row == (False, None)
+
+
 def test_a_match_marked_before_changes_were_recorded_stays_unexplained(
     client: TestClient, provider: FakeProvider
 ) -> None:

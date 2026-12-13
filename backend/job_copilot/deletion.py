@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from job_copilot import evidence_changes, jobs, pack_versions, sources
+from job_copilot.applied import has_application
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
 from job_copilot.pack_versions import APPLICATION_GONE
@@ -154,9 +155,7 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
     _licensed(source)
     with connect() as conn:
         postings = conn.execute(
-            """SELECT p.id, EXISTS (SELECT 1 FROM applications a
-                                    WHERE a.job_posting_id = p.id AND a.user_id = p.user_id)
-                            AS applied
+            f"""SELECT p.id, {has_application("p.id", "p.user_id")} AS applied
                FROM job_postings p WHERE p.user_id = %s AND p.source = %s FOR UPDATE""",
             (user_id, source),
         ).fetchall()

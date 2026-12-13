@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
 from job_copilot import bands, evidence_changes, gateway, jobs
+from job_copilot.applied import has_application
 from job_copilot.db import connect
 from job_copilot.evidence_changes import ProfileChange
 from job_copilot.jobs import JobKind
@@ -445,9 +446,7 @@ def _save(
     """Save a rating; a Rescore's, with unless_applied, only while the Match has no Application,
     checked in the same statement. Returns whether it was saved."""
     guard = (
-        """ WHERE NOT EXISTS (SELECT 1 FROM applications a
-                             WHERE a.job_posting_id = matches.job_posting_id
-                               AND a.user_id = matches.user_id)"""
+        f" WHERE NOT {has_application('matches.job_posting_id', 'matches.user_id')}"
         if unless_applied
         else ""
     )
@@ -498,13 +497,11 @@ def rate_match(user_id: UUID, payload: dict[str, Any]) -> None:
 
 
 # Matches the person may Rescore: rated, and not yet applied to, so a saved rating stays.
-RESCORABLE = """SELECT m.job_posting_id, m.band, m.requirements, m.seniority, p.text AS posting
+RESCORABLE = f"""SELECT m.job_posting_id, m.band, m.requirements, m.seniority, p.text AS posting
                FROM matches m
                JOIN job_postings p ON p.id = m.job_posting_id AND p.user_id = m.user_id
                WHERE m.user_id = %s AND m.job_posting_id = ANY(%s)
-                 AND NOT EXISTS (SELECT 1 FROM applications a
-                                 WHERE a.job_posting_id = m.job_posting_id
-                                   AND a.user_id = m.user_id)"""
+                 AND NOT {has_application("m.job_posting_id", "m.user_id")}"""
 
 
 def rescorable(user_id: UUID, posting_ids: list[UUID]) -> int:
