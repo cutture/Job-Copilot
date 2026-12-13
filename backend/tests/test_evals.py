@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -113,10 +114,20 @@ def test_a_run_reports_results_and_hard_failures(
     assert "HARD FAIL" in shown and "unchecked" in shown and "Hard Failures: 2." in shown
 
 
+class RateLimitError(Exception):
+    """Stands in for a provider's per-minute limit."""
+
+
+@pytest.mark.parametrize("error", [TimeoutError("timed out"), RateLimitError()])
 def test_a_timeout_or_rate_limit_is_did_not_run_not_a_failure(
-    client: TestClient, provider: FakeProvider, tmp_path: Path
+    client: TestClient,
+    provider: FakeProvider,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
 ) -> None:
-    provider.error = TimeoutError("timed out")
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    provider.error = error
 
     evals.run(OWNER, cases_file(tmp_path, "scoring-strong-match"))
 

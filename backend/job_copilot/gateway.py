@@ -257,26 +257,26 @@ class CapReached(GatewayError):
 Reason = Literal[
     "rate_limited", "timed_out", "out_of_credit", "empty_answer", "paused", "cap", "failed"
 ]
-PASSING: tuple[Reason, ...] = ("rate_limited", "timed_out")
+TEMPORARY: tuple[Reason, ...] = ("rate_limited", "timed_out")
 
 
 class ModelUnavailable(GatewayError):
-    def __init__(self, message: str, reason: Reason = "failed") -> None:
+    def __init__(
+        self, message: str, reason: Reason = "failed", out_of_credit: bool | None = None
+    ) -> None:
         super().__init__(message)
         self.reason: Reason = reason
+        # The provider refused the key or the account has no credit, so retrying won't help today.
+        # Kept apart from the reason: a rate limit can say the credit ran out too.
+        self.out_of_credit = reason == "out_of_credit" if out_of_credit is None else out_of_credit
 
     @property
     def worth_retrying(self) -> bool:
-        return self.reason in PASSING
+        return self.reason in TEMPORARY
 
     @property
     def rate_limited(self) -> bool:
         return self.reason == "rate_limited"
-
-    @property
-    def out_of_credit(self) -> bool:
-        # The provider refused the key or the account has no credit, so retrying won't help today.
-        return self.reason == "out_of_credit"
 
 
 class StepPaused(ModelUnavailable):
@@ -286,26 +286,30 @@ class StepPaused(ModelUnavailable):
         super().__init__(message, "paused")
 
 
-def _reason_of(failure: str, error: Exception) -> Reason:
-    """Why a provider call failed, read from its error's type; its text is read only for the
-    credit message and never kept, as provider errors can quote the request."""
+def _out_of_credit(failure: str, error: Exception) -> bool:
+    """Whether the provider refused the key or has no credit; the error's text is read only for
+    the credit message and never kept, as provider errors can quote the request."""
+    return (
+        failure in ("AuthenticationError", "PermissionDeniedError")
+        or "credit balance" in str(error).lower()
+    )
+
+
+def _reason_of(failure: str, out_of_credit: bool) -> Reason:
+    """Why a provider call failed, read from its error's type."""
     if failure == "RateLimitError":
         return "rate_limited"
     if "Timeout" in failure:
         return "timed_out"
-    if failure in ("AuthenticationError", "PermissionDeniedError"):
-        return "out_of_credit"
-    if "credit balance" in str(error).lower():
-        return "out_of_credit"
-    return "failed"
+    return "out_of_credit" if out_of_credit else "failed"
 
 
 def _reason_of_all(reasons: list[Reason]) -> Reason:
     """Why a whole Fallback List failed: worth retrying if any model's failure was, otherwise
     the reason every model shared, otherwise failed."""
-    for passing in PASSING:
-        if passing in reasons:
-            return passing
+    for temporary in TEMPORARY:
+        if temporary in reasons:
+            return temporary
     return reasons[0] if reasons and len(set(reasons)) == 1 else "failed"
 
 
@@ -559,17 +563,19 @@ def complete(
 
     started = time.monotonic()
     failure = ""
-    reason: Reason = "failed"
+    out_of_credit = False
     try:
         answer = call_provider(model, messages, max_output_tokens)
     except Exception as error:
         failure = type(error).__name__
-        reason = _reason_of(failure, error)
+        out_of_credit = _out_of_credit(failure, error)
     if failure:
         # Provider errors can quote the request, so only the error's type goes any further.
         # Raising out here keeps the original error off this exception's context too.
         log.warning("Model call failed: step=%s model=%s %s", step, model, failure)
-        raise ModelUnavailable(f"{model} failed: {failure}", reason)
+        raise ModelUnavailable(
+            f"{model} failed: {failure}", _reason_of(failure, out_of_credit), out_of_credit
+        )
 
     cost = price_of(rule, answer.input_tokens, answer.output_tokens)
     settings = trace_settings()

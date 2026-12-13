@@ -136,6 +136,22 @@ def test_no_credit_or_a_bad_key_moves_the_day_to_free_models_and_settings_says_w
     assert "Anthropic Console" in settings["note"]
 
 
+def test_a_rate_limit_that_says_the_credit_ran_out_moves_the_day_to_free_models(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    # A rate limit by its type, whose message says the credit ran out.
+    error = type("RateLimitError", (CreditBalanceTooLow,), {})()
+    confirm_groq_zdr(client)
+    provider.errors = {HAIKU: error}
+
+    assert ask() == GROQ_PERSONAL
+    provider.errors = {}
+    assert ask() == GROQ_PERSONAL
+    # Waited for and asked again as a rate limit, then set aside for the day.
+    assert models_asked(provider) == [HAIKU, HAIKU, HAIKU, GROQ_PERSONAL, GROQ_PERSONAL]
+
+
 def test_haiku_is_tried_again_the_next_day(client: TestClient, provider: FakeProvider) -> None:
     confirm_groq_zdr(client)
     provider.errors = {HAIKU: CreditBalanceTooLow()}
