@@ -99,7 +99,7 @@ def _projected_monthly(conn: Any, owner: UUID, challenger: gateway.Challenger) -
               AND created_at > now() - interval '{USE_DAYS} days'""",
         {"owner": owner, "calls": calls, "spenders": list(gateway.spenders(owner))},
     ).fetchone()
-    repriced = gateway.price_of(gateway.MODELS[challenger.model], spent["input"], spent["output"])
+    repriced = gateway.price(challenger.model, spent["input"], spent["output"])
     projected: Decimal = spent["total"] - spent["step_cost"] + repriced
     return projected
 
@@ -108,7 +108,7 @@ def _recommendation(
     conn: Any, owner: UUID, challenger: gateway.Challenger
 ) -> ModelRecommendation | None:
     step, model = challenger
-    if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
+    if not gateway.challenger_can_run(owner, challenger):
         return None
     challenger_runs = _weekly(eval_runs.challenger_runs(conn, owner, challenger))
     if len(challenger_runs) < RUNS_NEEDED or any(r["hard_failures"] for r in challenger_runs):

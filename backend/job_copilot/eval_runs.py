@@ -249,7 +249,7 @@ def _start_challenger(owner: UUID, challenger: Challenger, now: datetime, cases_
     such as Groq before Zero Data Retention is confirmed, isn't run.
     """
     step, model = challenger
-    if gateway.approved_model(owner, step) == model or not gateway.can_take(owner, model, step):
+    if not gateway.challenger_can_run(owner, challenger):
         return
     with connect() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('challenger run'))")

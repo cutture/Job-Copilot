@@ -21,7 +21,7 @@ def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
     for model in step.models:
         assert gateway.eligible(model, step.data_class), model
         if step.data_class is DataClass.PERSONAL:
-            assert not gateway.MODELS[model].may_train, model
+            assert not gateway._MODELS[model].may_train, model
 
 
 def test_a_challenger_is_tried_only_on_a_step_with_scores_and_data_it_may_take() -> None:

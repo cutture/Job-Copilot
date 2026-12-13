@@ -29,7 +29,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 CALL_TIMEOUT_SECONDS = 60
 TRACE_TIMEOUT_SECONDS = 5
 PER_TOKEN = Decimal("0.000001")
-CHARS_PER_TOKEN_ESTIMATE = 3
+_CHARS_PER_TOKEN_ESTIMATE = 3
 NOT_RECORDED = "Not recorded: Job Copilot never sends prompt or answer text"
 # Free tiers limit tokens per minute, so a rate-limited model is asked again after waiting,
 # across about a minute, before the next model on the list.
@@ -69,7 +69,7 @@ MAY_TRAIN = ModelRule(frozenset({DataClass.POSTING}), may_train=True)
 
 # Only models listed here can be called. Re-check prices and terms before adding one. Personal
 # data goes only to models whose terms rule out training on it: never add one that may train.
-MODELS = {
+_MODELS = {
     GROQ_POSTING: ModelRule(frozenset({DataClass.POSTING})),
     CLOUDFLARE_POSTING: ModelRule(frozenset({DataClass.POSTING})),
     HAIKU: ModelRule(POSTING_AND_PERSONAL, Decimal("0.10"), Decimal("0.50")),
@@ -84,7 +84,7 @@ MODELS = {
     OPENROUTER_POSTING: MAY_TRAIN,
     MISTRAL_POSTING: MAY_TRAIN,
 }
-if any(r.may_train and DataClass.PERSONAL in r.data_classes for r in MODELS.values()):
+if any(r.may_train and DataClass.PERSONAL in r.data_classes for r in _MODELS.values()):
     raise RuntimeError("A model that may train on data is listed for personal data")
 
 # How a model is named to the person, on a Pack and the Eval Runs page.
@@ -176,7 +176,7 @@ STEPS = {
         must_win_on="Traps caught",
     ),
 }
-if any(s.data_class not in MODELS[m].data_classes for s in STEPS.values() for m in s.models):
+if any(s.data_class not in _MODELS[m].data_classes for s in STEPS.values() for m in s.models):
     raise RuntimeError("A model step's Fallback List holds a model that may not take its data")
 
 
@@ -372,7 +372,7 @@ CONTACT_DETAILS = re.compile(
 
 def eligible(model: str, data_class: DataClass) -> bool:
     """Whether this model may ever receive this class of data."""
-    rule = MODELS.get(model)
+    rule = _MODELS.get(model)
     return rule is not None and data_class in rule.data_classes
 
 
@@ -487,7 +487,7 @@ def send_trace(settings: TraceSettings, event: dict[str, Any]) -> None:
     ).raise_for_status()
 
 
-def price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
+def _price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
     return PER_TOKEN * (
         input_tokens * rule.input_usd_per_million + output_tokens * rule.output_usd_per_million
     )
@@ -525,7 +525,7 @@ def _check_cap(
     user_id: UUID, rule: ModelRule, messages: list[dict[str, str]], max_output_tokens: int
 ) -> None:
     chars = sum(len(message["content"]) for message in messages)
-    estimate = price_of(rule, chars // CHARS_PER_TOKEN_ESTIMATE + 1, max_output_tokens)
+    estimate = _price_of(rule, chars // _CHARS_PER_TOKEN_ESTIMATE + 1, max_output_tokens)
     # ponytail: check then call, so the worker's threads (WORKER_THREADS, 3 by default) can
     # overshoot the cap by up to two calls' estimates each, as a Pack writes its resume and
     # cover letter at once; reserve spend under a lock if that ever matters.
@@ -555,7 +555,7 @@ def complete(
 ) -> Completion:
     if not eligible(model, data_class):
         raise NotEligible(f"{model} may not receive {data_class.value} data")
-    rule = MODELS[model]
+    rule = _MODELS[model]
     if rule.input_usd_per_million or rule.output_usd_per_million:
         _check_cap(user_id, rule, messages, max_output_tokens)
     if rule.may_train:
@@ -577,7 +577,7 @@ def complete(
             f"{model} failed: {failure}", _reason_of(failure, out_of_credit), out_of_credit
         )
 
-    cost = price_of(rule, answer.input_tokens, answer.output_tokens)
+    cost = _price_of(rule, answer.input_tokens, answer.output_tokens)
     settings = trace_settings()
     # A failed send may still have been delivered, so the ID is kept for later deletion.
     trace_id = uuid4().hex if settings else None
@@ -662,8 +662,8 @@ def has_keys(model: str) -> bool:
     return all(os.environ.get(name) for name in PROVIDER_KEYS[provider])
 
 
-def is_paid(model: str) -> bool:
-    rule = MODELS[model]
+def _is_paid(model: str) -> bool:
+    rule = _MODELS[model]
     return bool(rule.input_usd_per_million or rule.output_usd_per_million)
 
 
@@ -702,12 +702,12 @@ def _skip(model: str, data_class: DataClass, settings: Any) -> bool:
     if model.startswith("groq/") and data_class is DataClass.PERSONAL:
         return not settings["groq_zdr_confirmed"]
     until = settings["paid_unavailable_until"]
-    return is_paid(model) and until is not None and until > datetime.now(UTC)
+    return _is_paid(model) and until is not None and until > datetime.now(UTC)
 
 
-def usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
-    """For a cost estimate: the models a call could use now, in complete_first's order, and
-    what's left under this month's cap for paid ones."""
+def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
+    """The models a call could use now, in complete_first's order, and what's left under this
+    month's cap for paid ones."""
     record = step_for(step)
     models, data_class = record.models, record.data_class
     settings = model_settings(user_id)
@@ -733,7 +733,7 @@ def model_status(user_id: UUID) -> ModelStatus:
     free_ready = any(
         not _skip(model, DataClass.PERSONAL, settings)
         for model in PERSONAL_MODELS
-        if not is_paid(model)
+        if not _is_paid(model)
     )
     return ModelStatus(
         paid=note is None,
@@ -788,8 +788,42 @@ def _succeeded(user_id: UUID, step: str) -> None:
         )
 
 
-def can_take(user_id: UUID, model: str, step: str) -> bool:
-    """Whether this model may take this model step's data for the person now."""
+@dataclass(frozen=True)
+class Estimate:
+    # The model that would take the calls now, or None when none can.
+    model: str | None
+    cost_usd: Decimal
+    free: bool
+
+
+def estimate(user_id: UUID, step: str, calls: Sequence[tuple[int, int]]) -> Estimate:
+    """What these planned calls on a step would cost now, each given as its request's characters
+    and its answer's expected tokens, priced at the model that would take them: the Challenger
+    or Approved model first, as a real call, with a paid one only if every call fits the cap."""
+    usable, room = _usable_models(user_id, step)
+    for model in usable:
+        rule = _MODELS[model]
+        cost = sum(
+            (_price_of(rule, chars // _CHARS_PER_TOKEN_ESTIMATE + 1, out) for chars, out in calls),
+            Decimal(0),
+        )
+        if _is_paid(model) and cost > room:
+            continue
+        return Estimate(model, cost, not cost)
+    return Estimate(None, Decimal(0), False)
+
+
+def price(model: str, input_tokens: int, output_tokens: int) -> Decimal:
+    """What these tokens cost at this model's rates."""
+    return _price_of(_MODELS[model], input_tokens, output_tokens)
+
+
+def challenger_can_run(user_id: UUID, challenger: Challenger) -> bool:
+    """Whether a Challenger can be tried for the person now: its model isn't already approved for
+    its step, and may take the step's data, such as Groq once Zero Data Retention is confirmed."""
+    step, model = challenger
+    if approved_model(user_id, step) == model:
+        return False
     data_class = STEPS[step].data_class
     return eligible(model, data_class) and not _skip(model, data_class, model_settings(user_id))
 
@@ -875,7 +909,7 @@ def complete_first(
                     # on, but share the limit. Rate-limit per provider if many people use it.
                     time.sleep(RATE_LIMIT_WAIT_SECONDS)
                     continue
-                if error.out_of_credit and is_paid(model):
+                if error.out_of_credit and _is_paid(model):
                     _paid_out_until_tomorrow(user_id)
                 reasons.append(error.reason)
                 called_and_failed = True

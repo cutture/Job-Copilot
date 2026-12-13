@@ -209,7 +209,7 @@ def test_a_list_naming_a_posting_only_model_for_personal_data_is_refused(
 def test_every_model_that_may_train_on_data_is_kept_from_personal_data() -> None:
     # Adding any model for personal data, such as a Groq preview model, fails here first, so
     # its terms get checked.
-    personal = {m for m, rule in gateway.MODELS.items() if DataClass.PERSONAL in rule.data_classes}
+    personal = {m for m, rule in gateway._MODELS.items() if DataClass.PERSONAL in rule.data_classes}
 
     # Sonnet is under the same Anthropic terms as Haiku; it runs only as a Challenger.
     assert personal == {HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL, gateway.SONNET}

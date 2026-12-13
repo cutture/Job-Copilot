@@ -576,34 +576,14 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
             asked = _judged(saved)
             chars = len(JUDGE_PROMPT) + len(json.dumps(_judging_task(asked, evidence, facts)))
             calls.append((chars, JUDGED_TOKENS_PER_REQUIREMENT * len(asked) + ANSWER_TOKENS))
-    usable, room = gateway.usable_models(user_id, "rescore")
-    for model in usable:
-        rule = gateway.MODELS[model]
-        cost = sum(
-            (
-                gateway.price_of(rule, chars // gateway.CHARS_PER_TOKEN_ESTIMATE + 1, out)
-                for chars, out in calls
-            ),
-            Decimal(0),
-        )
-        # A paid model is named only if the whole Rescore fits under this month's cap.
-        if gateway.is_paid(model) and cost > room:
-            continue
-        return RescoreEstimate(
-            ids=[row["job_posting_id"] for row in rows],
-            count=len(rows),
-            full_ratings=full,
-            cost_usd=cost,
-            model=gateway.model_name(model),
-            free=not cost,
-        )
+    found = gateway.estimate(user_id, "rescore", calls)
     return RescoreEstimate(
         ids=[row["job_posting_id"] for row in rows],
         count=len(rows),
         full_ratings=full,
-        cost_usd=Decimal(0),
-        model=None,
-        free=False,
+        cost_usd=found.cost_usd,
+        model=gateway.model_name(found.model) if found.model else None,
+        free=found.free,
     )
 
 
