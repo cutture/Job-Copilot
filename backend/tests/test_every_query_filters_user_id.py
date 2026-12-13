@@ -37,13 +37,24 @@ def persons_tables() -> set[str]:
     return {row[0] for row in rows}
 
 
-def _constant(module: ModuleType, node: ast.expr) -> str:
-    """A module constant put into an f-string, such as {LATEST_PACK} or {rating.RESCORING}."""
-    value: object = None
+def _named(module: ModuleType, node: ast.expr) -> object:
+    """What a name such as LATEST_PACK or rating.RESCORING means in the module."""
     if isinstance(node, ast.Name):
-        value = getattr(module, node.id, None)
-    elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-        value = getattr(getattr(module, node.value.id, None), node.attr, None)
+        return getattr(module, node.id, None)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return getattr(getattr(module, node.value.id, None), node.attr, None)
+    return None
+
+
+def _constant(module: ModuleType, node: ast.expr) -> str:
+    """A module constant put into an f-string, such as {LATEST_PACK} or {rating.RESCORING}, or a
+    fragment called with text only, such as {has_application("p.id", "p.user_id")}."""
+    value = _named(module, node)
+    if isinstance(node, ast.Call) and not node.keywords:
+        fragment = _named(module, node.func)
+        texts = [a.value for a in node.args if isinstance(a, ast.Constant)]
+        if callable(fragment) and len(texts) == len(node.args):
+            value = fragment(*texts)
     return value if isinstance(value, str) else "{}"
 
 
@@ -109,6 +120,12 @@ def test_the_check_catches_a_query_without_a_user_id_condition() -> None:
     assert unfiltered("INSERT INTO matches (user_id, band) VALUES (%s, %s)", tables) == []
     assert unfiltered("INSERT INTO matches AS m (user_id) VALUES (%s)", tables) == []
     assert unfiltered("INSERT INTO matches (band) VALUES (%s)", tables) == ["matches"]
+
+
+def test_the_check_reads_a_fragment_called_inside_a_query() -> None:
+    # Retention calls applied.has_application inside its query; its subquery must be read too.
+    queries = [sql for _, sql in sql_strings(SOURCE / "retention.py")]
+    assert any("FROM applications a" in sql and "a.user_id = p.user_id" in sql for sql in queries)
 
 
 def test_every_query_filters_on_the_persons_user_id() -> None:

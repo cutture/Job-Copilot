@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import rating, worker
 from tests.conftest import TEST_DB, FakeProvider
+from tests.test_application_pack import apply
 from tests.test_rating import POSTING, add_evidence, answer, rate_posting, set_profile, three_met
 from tests.test_rating import requirement as rating_requirement
 
@@ -303,7 +304,7 @@ def test_adding_evidence_leaves_a_match_with_an_application_unchanged(
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting_id, _ = with_a_missing_requirement(client, provider)
-    client.post("/api/applications", json={"job_posting_id": posting_id})
+    apply(client, posting_id)
 
     add_evidence(client, "Ran Kubernetes clusters for Example Co")
 
