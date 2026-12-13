@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -935,3 +935,27 @@ def complete_first(
     raise ModelUnavailable(
         "; ".join(failures) or "No model is set up for this step", _reason_of_all(reasons)
     )
+
+
+def ask_json(
+    user_id: UUID,
+    step: str,
+    system: str,
+    task: dict[str, Any] | str,
+    max_output_tokens: int,
+    application_id: UUID | None = None,
+    parse: Callable[[str], Any] = parse_json,
+) -> tuple[Any, str]:
+    """Send a system prompt and a task, a dict as JSON or a text as it is, on the step's
+    Fallback List, and return the parsed answer and the model that gave it."""
+    completion = complete_first(
+        user_id=user_id,
+        step=step,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": task if isinstance(task, str) else json.dumps(task)},
+        ],
+        max_output_tokens=max_output_tokens,
+        application_id=application_id,
+    )
+    return parse(completion.text), completion.model

@@ -171,23 +171,6 @@ def _not_shown(detail: str, kind: RemovedKind) -> Removal:
 # --- Writing -----------------------------------------------------------------------------
 
 
-def ask_model(
-    state: PackState, step: str, prompt: str, task: dict[str, Any], tokens: int
-) -> tuple[Any, str]:
-    """The model's parsed answer, and the model that gave it."""
-    completion = gateway.complete_first(
-        user_id=state["user_id"],
-        step=step,
-        messages=[
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": json.dumps(task)},
-        ],
-        max_output_tokens=tokens,
-        application_id=state["application_id"],
-    )
-    return gateway.parse_json(completion.text), completion.model
-
-
 def numbered_evidence(evidence: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"number": n, "text": e["text"]} for n, e in evidence.items()]
 
@@ -262,7 +245,14 @@ def write_resume(state: PackState) -> PackState:
     task = _writing_task(state, "resume")
     keyed = _keyed(state["sections"])
     task["sections"] = [k.task for k in keyed]
-    answer, model = ask_model(state, "pack_resume", RESUME_PROMPT, task, WRITE_MAX_OUTPUT_TOKENS)
+    answer, model = gateway.ask_json(
+        state["user_id"],
+        "pack_resume",
+        RESUME_PROMPT,
+        task,
+        WRITE_MAX_OUTPUT_TOKENS,
+        state["application_id"],
+    )
     answer = answer if isinstance(answer, dict) else {}
     evidence = state["evidence"]
     roles: list[DraftRole] = []
@@ -317,12 +307,13 @@ def write_resume(state: PackState) -> PackState:
 
 
 def write_cover_letter(state: PackState) -> PackState:
-    answer, _ = ask_model(
-        state,
+    answer, _ = gateway.ask_json(
+        state["user_id"],
         "pack_cover_letter",
         COVER_LETTER_PROMPT,
         _writing_task(state, "cover_letter", MAIN_KINDS),
         WRITE_MAX_OUTPUT_TOKENS,
+        state["application_id"],
     )
     raw = answer.get("paragraphs") if isinstance(answer, dict) else None
     paragraphs = []
@@ -371,12 +362,13 @@ def _judgements(
 ) -> dict[str, tuple[Verdict, list[int]]]:
     """Verification's verdict and cited Evidence for each statement it judged."""
     evidence = state["evidence"]
-    answer, _ = ask_model(
-        state,
+    answer, _ = gateway.ask_json(
+        state["user_id"],
         "pack_check_again" if state.get("check_again") else "pack_verification",
         VERIFY_PROMPT,
         {"task": "verify", "evidence": numbered_evidence(evidence), "statements": statements},
         VERIFY_MAX_OUTPUT_TOKENS,
+        state["application_id"],
     )
     asked = {s["id"] for s in statements}
     judgements: dict[str, tuple[Verdict, list[int]]] = {}

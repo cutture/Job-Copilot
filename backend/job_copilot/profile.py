@@ -303,21 +303,14 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
         ).fetchone()
     if profile is None or not profile["resume_text"] or profile["resume_version"] != version:
         return
-    completion = gateway.complete_first(
-        user_id=user_id,
-        step="resume_evidence",
-        messages=[
-            {"role": "system", "content": EXTRACTION_PROMPT},
-            {
-                "role": "user",
-                "content": resume_for_model(
-                    profile["resume_text"], profile["name"], profile["contact"]
-                ),
-            },
-        ],
-        max_output_tokens=EXTRACTION_MAX_OUTPUT_TOKENS,
+    (items, sections), _ = gateway.ask_json(
+        user_id,
+        "resume_evidence",
+        EXTRACTION_PROMPT,
+        resume_for_model(profile["resume_text"], profile["name"], profile["contact"]),
+        EXTRACTION_MAX_OUTPUT_TOKENS,
+        parse=_reading_from,
     )
-    items, sections = _reading_from(completion.text)
     with connect() as conn:
         current = conn.execute(
             """SELECT resume_version, resume_sections, custom_sections FROM profiles

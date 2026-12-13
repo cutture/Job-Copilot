@@ -338,16 +338,10 @@ def rate_posting(
         "evidence": [{"number": n, "text": text} for n, text in evidence.items()],
         "facts": {name: facts[name] for name in FACT_NAMES},
     }
-    completion = gateway.complete_first(
-        user_id=user_id,
-        step="rating",
-        messages=[
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": json.dumps({"posting": posting, **person})},
-        ],
-        max_output_tokens=RATING_MAX_OUTPUT_TOKENS,
+    answer, _ = gateway.ask_json(
+        user_id, "rating", PROMPT, {"posting": posting, **person}, RATING_MAX_OUTPUT_TOKENS
     )
-    return judge(gateway.parse_json(completion.text), posting, evidence, facts)
+    return judge(answer, posting, evidence, facts)
 
 
 def _judged(requirements: list[RequirementView]) -> list[RequirementView]:
@@ -386,16 +380,7 @@ def rejudge(
     posting before, against this Evidence and these facts. Only judging calls a model."""
     asked = _judged(requirements)
     task = _judging_task(asked, evidence, facts)
-    completion = gateway.complete_first(
-        user_id=user_id,
-        step="rescore",
-        messages=[
-            {"role": "system", "content": JUDGE_PROMPT},
-            {"role": "user", "content": json.dumps(task)},
-        ],
-        max_output_tokens=RATING_MAX_OUTPUT_TOKENS,
-    )
-    answer = gateway.parse_json(completion.text)
+    answer, _ = gateway.ask_json(user_id, "rescore", JUDGE_PROMPT, task, RATING_MAX_OUTPUT_TOKENS)
     judged = {
         item.get("id"): item
         for item in (answer.get("requirements") or [] if isinstance(answer, dict) else [])

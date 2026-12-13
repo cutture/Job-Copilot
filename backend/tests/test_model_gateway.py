@@ -339,3 +339,37 @@ def test_the_provider_is_told_the_model_step_so_the_fake_answers_by_it(
 
     assert found.text == "rated"
     assert provider.received[-1]["step"] == "rating"
+
+
+def ask_rating(task: Any, **options: Any) -> tuple[Any, str]:
+    return gateway.ask_json(SEEDED_USER_ID, "rating", "The system prompt", task, 100, **options)
+
+
+def test_a_json_task_is_sent_after_the_system_prompt_and_its_answer_parsed(
+    provider: FakeProvider,
+) -> None:
+    provider.steps = {"rating": '```json\n{"band": "Strong"}\n```'}
+
+    answer, model = ask_rating({"task": "rate", "posting": "A posting"})
+
+    assert (answer, model) == ({"band": "Strong"}, HAIKU)
+    assert provider.received[-1]["messages"] == [
+        {"role": "system", "content": "The system prompt"},
+        {"role": "user", "content": json.dumps({"task": "rate", "posting": "A posting"})},
+    ]
+
+
+def test_a_text_task_is_sent_as_it_is(provider: FakeProvider) -> None:
+    provider.steps = {"rating": "{}"}
+
+    ask_rating("The posting's own text")
+
+    assert provider.received[-1]["messages"][-1]["content"] == "The posting's own text"
+
+
+def test_a_step_with_its_own_parser_has_its_answer_read_by_it(provider: FakeProvider) -> None:
+    provider.steps = {"rating": "an answer"}
+
+    answer, _ = ask_rating("text", parse=str.upper)
+
+    assert answer == "AN ANSWER"

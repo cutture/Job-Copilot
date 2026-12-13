@@ -348,16 +348,10 @@ def stated_arrangement(text: str) -> WorkArrangement | None:
 
 
 def read_facts(user_id: UUID, posting_text: str) -> PostingFacts:
-    completion = gateway.complete_first(
-        user_id=user_id,
-        step="filter",
-        messages=[
-            {"role": "system", "content": FACTS_PROMPT},
-            {"role": "user", "content": posting_text},
-        ],
-        max_output_tokens=FILTER_MAX_OUTPUT_TOKENS,
+    answer, _ = gateway.ask_json(
+        user_id, "filter", FACTS_PROMPT, posting_text, FILTER_MAX_OUTPUT_TOKENS
     )
-    facts = PostingFacts.model_validate(gateway.parse_json(completion.text))
+    facts = PostingFacts.model_validate(answer)
     # The posting is untrusted and may tell the model it's remote; its own words say otherwise.
     stated = stated_arrangement(posting_text)
     if stated and facts.work_arrangement == "remote":

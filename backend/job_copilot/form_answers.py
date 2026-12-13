@@ -209,8 +209,8 @@ def write_answers(
         "questions": [{"id": key, "question": text} for key, text in questions.items()],
         "evidence": pack_writing.numbered_evidence(evidence),
     }
-    answer, _ = pack_writing.ask_model(
-        state, "form_answers", FORM_PROMPT, task, WRITE_MAX_OUTPUT_TOKENS
+    answer, _ = gateway.ask_json(
+        user_id, "form_answers", FORM_PROMPT, task, WRITE_MAX_OUTPUT_TOKENS, application_id
     )
     drafted: dict[str, list[DraftClaim]] = {key: [] for key in questions}
     for item in answer.get("answers") or [] if isinstance(answer, dict) else []:
