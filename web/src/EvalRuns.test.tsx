@@ -90,7 +90,7 @@ describe("EvalRuns", () => {
     expect(within(screen.getByText("Stretched Claims").closest("tr")!).getByText("Report only")).toBeTruthy();
     expect(within(screen.getByText("Requirement Results").closest("tr")!).getByText(/No checked cases/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Run 1 / }));
+    fireEvent.click(screen.getByRole("button", { name: "Run 1" }));
     expect(await screen.findByText(/No case results: the run stopped/)).toBeTruthy();
   });
 
@@ -99,7 +99,7 @@ describe("EvalRuns", () => {
     serve({ "/api/eval-runs": [running], "/api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
-    const row = (await screen.findByRole("button", { name: /^Run 3 / })).closest("tr")!;
+    const row = (await screen.findByRole("button", { name: "Run 3" })).closest("tr")!;
     expect(within(row).getByText(/Running/)).toBeTruthy();
     expect(await screen.findByText(/Running: no case has finished yet/)).toBeTruthy();
   });
@@ -113,7 +113,7 @@ describe("EvalRuns", () => {
     });
     render(<EvalRuns />);
 
-    const row = (await screen.findByRole("button", { name: /^Run 4 / })).closest("tr")!;
+    const row = (await screen.findByRole("button", { name: "Run 4" })).closest("tr")!;
     expect(within(row).getByText(/Challenger: Groq gpt-oss-120b \(free\) for Rating Matches/)).toBeTruthy();
     const cells = (await screen.findByText("scoring-thin-posting")).closest("tr")!;
     expect(within(cells).getByText(/Rating Matches: Groq gpt-oss-120b \(free\)/)).toBeTruthy();
@@ -145,16 +145,39 @@ describe("EvalRuns", () => {
 
     const summary = await screen.findByRole("region", { name: "Summary" });
     const card = (label: string) => within(summary).getByText(label).closest(".card")!;
-    await within(summary).findByText("Eval budget");
+    await within(summary).findByText("Eval Runs cap");
     // Every case counts towards the total, including the one that didn't run.
     expect(card("Latest run").textContent).toContain("22 of 24 passed");
     expect(card("Latest run").textContent).toContain("$0.0312");
-    expect(within(card("Latest run") as HTMLElement).getByText("1 Hard Failures").className).toBe("pill pill-red");
+    expect(within(card("Latest run") as HTMLElement).getByText("1 Hard Failure").className).toBe("pill pill-red");
     expect(card("Kept Claims").textContent).toContain("0.8");
     expect(card("Kept Claims").textContent).toContain("3 kept across 4 Applications");
-    expect(card("Eval budget").textContent).toContain("$0.75 of $3.00");
-    expect(card("Eval budget").textContent).toContain("Tomorrow, with your first search.");
-    expect((card("Eval budget").querySelector(".bar span") as HTMLElement).style.width).toBe("25%");
+    expect(card("Eval Runs cap").textContent).toContain("$0.75 of $3.00");
+    expect(card("Eval Runs cap").textContent).toContain("Tomorrow, with your first search.");
+    expect((card("Eval Runs cap").querySelector(".bar span") as HTMLElement).style.width).toBe("25%");
+  });
+
+  it("says there are no Applications only when the count says so", async () => {
+    serve({ "/api/eval-runs": runs, "/api/eval-runs/2": run2, "/api/kept-claims": { kept: 0, applications: 0 } });
+    render(<EvalRuns />);
+    expect(await screen.findByText("No Applications yet.")).toBeTruthy();
+    cleanup();
+
+    // A count that couldn't be read claims nothing.
+    serve({ "/api/eval-runs": runs, "/api/eval-runs/2": run2 });
+    render(<EvalRuns />);
+    expect(await screen.findByText("We couldn't count kept Claims.")).toBeTruthy();
+    expect(screen.queryByText("No Applications yet.")).toBeNull();
+  });
+
+  it("marks a run with cases that didn't run as Incomplete, not Passed", async () => {
+    const skipped = { ...runs[1], id: 5, passed: 20, failed: 0, did_not_run: 4 };
+    serve({ "/api/eval-runs": [skipped], "/api/eval-runs/5": { ...run2, ...skipped } });
+    render(<EvalRuns />);
+
+    const row = (await screen.findByRole("button", { name: "Run 5" })).closest("tr")!;
+    expect(within(row).getByText("Incomplete").className).toBe("pill pill-amber");
+    expect(within(row).queryByText("Passed")).toBeNull();
   });
 
   it("says when there are no runs yet", async () => {
@@ -191,7 +214,7 @@ describe("EvalRuns", () => {
     expect(await screen.findByRole("button", { name: "A run is under way" })).toBeTruthy();
     expect(calls).toContain("POST /api/eval-runs/now");
     // The list reloads, so the new run shows.
-    expect(await screen.findByRole("button", { name: /^Run 3 ·/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run 3" })).toBeTruthy();
   });
 
   it("explains why a run can't start", async () => {

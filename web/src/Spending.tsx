@@ -19,6 +19,17 @@ const money = (amount: string) => dollars(amount, 2);
 const loadSpending = () =>
   load<SpendingData>("/api/spending", "We couldn't load your spending. Try refreshing the page.");
 
+// How much of a cap is spent, as a bar; the figures themselves are always in the text beside it.
+export function CapBar({ spent, cap, level = "ok" }: { spent: string; cap: string; level?: SpendingData["level"] }) {
+  // A cap of $0 would divide by zero, so it shows as empty.
+  const share = Number(cap) > 0 ? Math.min(100, Math.round((100 * Number(spent)) / Number(cap))) : 0;
+  return (
+    <div className={level === "ok" ? "bar" : `bar bar-${level}`} aria-hidden="true">
+      <span style={{ width: `${share}%` }} />
+    </div>
+  );
+}
+
 // A warning at 80% of the monthly cap, and an alert once it's reached.
 export function SpendingBanner() {
   const [spending, setSpending] = useState<SpendingData | null>(null);
@@ -69,7 +80,6 @@ export function Spending() {
 
   if (error && !spending) return <p role="alert">{error}</p>;
   if (!spending) return <p className="muted">Loading your spending…</p>;
-  const share = Math.min(100, Math.round((100 * Number(spending.spent_usd)) / Number(spending.cap_usd)));
   return (
     <section aria-labelledby="spending-heading" className="card stack settings-card">
       <h2 id="spending-heading">Spending</h2>
@@ -77,9 +87,7 @@ export function Spending() {
         This month: {money(spending.spent_usd)} of your {money(spending.cap_usd)} monthly cap, across every paid AI
         call whichever provider it went to.
       </p>
-      <div className={`bar ${spending.level === "ok" ? "" : `bar-${spending.level}`}`} aria-hidden="true">
-        <span style={{ width: `${share}%` }} />
-      </div>
+      <CapBar spent={spending.spent_usd} cap={spending.cap_usd} level={spending.level} />
       {spending.eval_cap_usd && (
         <p className="small muted">
           {money(spending.evals_usd)} of it from Eval Runs. They stop at their own {money(spending.eval_cap_usd)}, or at

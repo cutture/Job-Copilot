@@ -58,6 +58,18 @@ describe("ModelSettings", () => {
     expect((await screen.findByText("Groq Zero Data Retention on")).className).toBe("pill pill-green");
   });
 
+  it("still shows what it holds when the settings can't be loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    render(
+      <ModelSettings>
+        <p>Each step's model</p>
+      </ModelSettings>,
+    );
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Each step's model")).toBeTruthy();
+  });
+
   it("says paid models are in use when there is a key with credit", async () => {
     serve({ ...free, mode: "paid", note: null, personal_work_waits: false });
     render(<ModelSettings />);

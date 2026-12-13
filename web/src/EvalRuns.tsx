@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { load, send } from "./api";
 import { PageHeader } from "./Frame";
+import { CapBar } from "./Spending";
 import { dollars } from "./labels";
 import { Recommendations } from "./Recommendations";
 
@@ -84,20 +85,30 @@ type EvalPlan = {
   next_run: string;
 };
 
+function HardFailures({ count }: { count: number }) {
+  return (
+    <span className="pill pill-red">
+      {count} {count === 1 ? "Hard Failure" : "Hard Failures"}
+    </span>
+  );
+}
+
 // What a finished run found, as a pill: Hard Failures first, since they turn on the warning.
+// Passed only when every case ran and passed.
 function RunPill({ run }: { run: EvalRunSummary }) {
   if (run.finished_at === null) return <span className="pill pill-cyan">Running</span>;
-  if (run.hard_failures > 0) return <span className="pill pill-red">{run.hard_failures} Hard Failures</span>;
+  if (run.hard_failures > 0) return <HardFailures count={run.hard_failures} />;
   if (run.failed > 0) return <span className="pill pill-amber">Failed</span>;
+  if (run.did_not_run > 0) return <span className="pill pill-amber">Incomplete</span>;
   return <span className="pill pill-green">Passed</span>;
 }
 
 const CASE_PILLS = { passed: "pill pill-green", failed: "pill pill-amber", did_not_run: "pill" };
 
-// The three cards over the history: the latest run, Kept Claims, and the evals' own budget.
-function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCounts | null; plan: EvalPlan | null }) {
+// The three cards over the history: the latest run, Kept Claims, and the Eval Runs' own cap.
+// Kept Claims is null while it loads, and a message when it couldn't be counted.
+function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCounts | string | null; plan: EvalPlan | null }) {
   const total = latest.passed + latest.failed + latest.did_not_run;
-  const share = plan ? Math.min(100, Math.round((100 * Number(plan.spent_usd)) / Number(plan.cap_usd))) : 0;
   return (
     <section aria-label="Summary" className="stats">
       <div className="card">
@@ -109,11 +120,12 @@ function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCou
           {new Date(latest.started_at).toLocaleDateString()} ·{" "}
           {latest.finished_at === null ? "Running" : latest.cost_usd ? dollars(latest.cost_usd) : "No cost recorded"}
         </p>
-        {latest.hard_failures > 0 && <span className="pill pill-red">{latest.hard_failures} Hard Failures</span>}
+        {latest.hard_failures > 0 && <HardFailures count={latest.hard_failures} />}
       </div>
       <div className="card">
         <p className="card-label">Kept Claims</p>
-        {kept?.applications ? (
+        {typeof kept === "string" && <p className="small muted">{kept}</p>}
+        {kept !== null && typeof kept !== "string" && (kept.applications ? (
           <>
             <p className="stat-value mono">{(kept.kept / kept.applications).toFixed(1)}</p>
             <p className="small muted">
@@ -127,17 +139,15 @@ function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCou
             <p className="stat-value mono">—</p>
             <p className="small muted">No Applications yet.</p>
           </>
-        )}
+        ))}
       </div>
       {plan && (
         <div className="card">
-          <p className="card-label">Eval budget</p>
+          <p className="card-label">Eval Runs cap</p>
           <p className="stat-value mono">
             {dollars(plan.spent_usd, 2)} of {dollars(plan.cap_usd, 2)}
           </p>
-          <div className="bar" aria-hidden="true">
-            <span style={{ width: `${share}%` }} />
-          </div>
+          <CapBar spent={plan.spent_usd} cap={plan.cap_usd} />
           <NextRun plan={plan} />
         </div>
       )}
@@ -249,7 +259,7 @@ export function EvalRuns() {
   const [error, setError] = useState("");
   const [plan, setPlan] = useState<EvalPlan | null>(null);
   const [planError, setPlanError] = useState("");
-  const [kept, setKept] = useState<KeptCounts | null>(null);
+  const [kept, setKept] = useState<KeptCounts | string | null>(null);
 
   function open(id: number) {
     load<EvalRun>(`/api/eval-runs/${id}`, "We couldn't load this Eval Run. Try again.").then((result) =>
@@ -274,7 +284,7 @@ export function EvalRuns() {
       (result) => (result.ok ? setPlan(result.data) : setPlanError(result.message)),
     );
     load<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.").then((result) => {
-      if (result.ok) setKept(result.data);
+      setKept(result.ok ? result.data : result.message);
     });
   }, []);
 
@@ -379,7 +389,6 @@ export function EvalRuns() {
                       }}
                     >
                       Run {summary.id}
-                      <span className="sr-only"> · {new Date(summary.started_at).toLocaleString()}</span>
                     </button>
                   </th>
                   <td className="muted">{new Date(summary.started_at).toLocaleString()}</td>

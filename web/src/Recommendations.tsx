@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { load, send } from "./api";
 
 type ScoreComparison = { score: string; challenger: number; current: number };
@@ -19,6 +19,7 @@ type StepModel = { step: string; label: string; model_name: string; approved: bo
 export function Recommendations() {
   const [found, setFound] = useState<ModelRecommendation[]>([]);
   const [done, setDone] = useState("");
+  const heading = useId();
 
   useEffect(() => {
     load<ModelRecommendation[]>(
@@ -48,8 +49,8 @@ export function Recommendations() {
 
   if (!found.length && !done) return null;
   return (
-    <section aria-label="Model recommendations" className="card stack recommendations">
-      <h2>Model recommendations</h2>
+    <section aria-labelledby={heading} className="card stack recommendations">
+      <h2 id={heading}>Model recommendations</h2>
       {found.map((recommendation) => (
         <div key={`${recommendation.step} ${recommendation.model}`} className="recommendation">
           <p>

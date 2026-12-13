@@ -40,7 +40,7 @@ TRACKING_SCREENS = ["Applications", "Funnel"]
 PROFILE = json.loads((pathlib.Path(__file__).parent / "screenshot_profile.json").read_text(encoding="utf-8"))
 SETTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_settings.json").read_text(encoding="utf-8"))
 # Each screen, with the region it waits for before the screenshot.
-CONFIG_SCREENS = {"Eval Runs": "Summary", "Settings": "Check-in Email"}
+CONFIG_SCREENS = {"Eval Runs": "Summary", "Settings": "Check-in email"}
 # Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
 # then on first run. Each: the postings listed, and whether the header's boxes are opened.
 POSTINGS_STATES = {

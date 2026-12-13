@@ -97,7 +97,7 @@ export function CheckInEmailSettings() {
   return (
     <section id="check-in-email" aria-labelledby="check-in-email-heading" className="card stack settings-card">
       <div className="card-head">
-        <h2 id="check-in-email-heading">Check-in Email</h2>
+        <h2 id="check-in-email-heading">Check-in email</h2>
         {settings.key_configured && (
           <span className={settings.enabled ? "pill pill-green" : "pill"}>{settings.enabled ? "On" : "Off"}</span>
         )}
@@ -233,7 +233,6 @@ export function Unsubscribe({ token }: { token: string }) {
   return (
     <main className="unsubscribe">
       <section className="card stack">
-        <p className="eyebrow">Job Copilot · Check-in Email</p>
         <h1>Job Copilot</h1>
         <p role="status">{message}</p>
         <a className="btn btn-primary" href="/">
