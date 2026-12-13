@@ -154,7 +154,7 @@ function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () =>
 }
 
 const BANDS: Band[] = ["High", "Medium", "Low"];
-const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
+export const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
 const RESULT_PILLS: Record<Result, string> = {
   met: "pill pill-green",
   partial: "pill pill-amber",

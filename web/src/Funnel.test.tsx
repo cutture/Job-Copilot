@@ -41,6 +41,21 @@ describe("Funnel", () => {
     expect(screen.getByText("1 Submitted is still waiting for an Outcome.")).toBeTruthy();
   });
 
+  it("sums up each stage from the All Sources row, with its rate and a bar as long as the rate", async () => {
+    serve({ "/api/funnel": () => new Response(JSON.stringify({ ...funnel, total: { ...stages, interviews: 0, reported: 0 } })) });
+    render(<Funnel />);
+
+    const summary = await screen.findByRole("region", { name: "Summary" });
+    const stat = (label: string) => within(summary).getByText(label).closest(".card")!;
+    expect(stat("Matches").textContent).toContain("10");
+    expect(stat("Apply clicks").textContent).toContain("40% of Matches");
+    expect(stat("Submitted").textContent).toContain("75% of Apply clicks");
+    expect(stat("Interviews").textContent).toContain("no rate yet");
+    expect(stat("Offers").textContent).toContain("no rate yet");
+    expect((stat("Apply clicks").querySelector(".bar span") as HTMLElement).style.width).toBe("40%");
+    expect((stat("Interviews").querySelector(".bar span") as HTMLElement).style.width).toBe("0%");
+  });
+
   it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
     serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
     render(<Funnel />);

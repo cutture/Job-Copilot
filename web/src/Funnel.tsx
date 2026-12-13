@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { load, send } from "./api";
 import { OUTCOMES } from "./labels";
+import { BAND_PILLS } from "./Matches";
 import type { Outcome } from "./labels";
 
 type Stages = {
@@ -19,33 +19,64 @@ type BandRow = { band: "High" | "Medium" | "Low"; reported: number; interviews: 
 type FunnelData = { sources: (Stages & { source: string })[]; total: Stages; bands: BandRow[] };
 type CheckIn = { application_id: string; title: string; employer: string | null; submitted_at: string };
 
-const cell: CSSProperties = { padding: "4px 10px", textAlign: "right", borderBottom: "1px solid #e4e7eb" };
-const head: CSSProperties = { ...cell, fontWeight: 600 };
+// A stage as a share of the one before it; none until the earlier stage has any.
+function share(part: number, whole: number): number | null {
+  return whole ? Math.round((100 * part) / whole) : null;
+}
 
 // A rate between two stages; nothing to show until the earlier stage has any.
 function rate(part: number, whole: number): string {
-  return whole ? `${Math.round((100 * part) / whole)}%` : "no rate yet";
+  const percent = share(part, whole);
+  return percent === null ? "no rate yet" : `${percent}%`;
 }
 
 function StageRow({ label, stages }: { label: string; stages: Stages }) {
   return (
     <tr>
-      <th scope="row" style={{ ...head, textAlign: "left" }}>{label}</th>
-      <td style={cell}>{stages.matches}</td>
-      <td style={cell}>
-        {stages.apply_clicks} <small>({rate(stages.apply_clicks, stages.matches)})</small>
+      <th scope="row">{label}</th>
+      <td className="num">{stages.matches}</td>
+      <td className="num">
+        {stages.apply_clicks} <small className="muted">({rate(stages.apply_clicks, stages.matches)})</small>
       </td>
-      <td style={cell}>
-        {stages.submitted} <small>({rate(stages.submitted, stages.apply_clicks)})</small>
+      <td className="num">
+        {stages.submitted} <small className="muted">({rate(stages.submitted, stages.apply_clicks)})</small>
       </td>
-      <td style={cell}>
-        {stages.interviews} <small>({rate(stages.interviews, stages.reported)} of {stages.reported} reported)</small>
+      <td className="num">
+        {stages.interviews}{" "}
+        <small className="muted">
+          ({rate(stages.interviews, stages.reported)} of {stages.reported} reported)
+        </small>
       </td>
-      <td style={cell}>
-        {stages.offers} <small>({rate(stages.offers, stages.interviews)})</small>
+      <td className="num">
+        {stages.offers} <small className="muted">({rate(stages.offers, stages.interviews)})</small>
       </td>
-      <td style={cell}>{stages.waiting}</td>
+      <td className="num">{stages.waiting}</td>
     </tr>
+  );
+}
+
+// One card per stage from the All Sources row: its count, its rate from the stage before, and a bar that long.
+function Summary({ total }: { total: Stages }) {
+  const stages: [string, number, number | null, string][] = [
+    ["Matches", total.matches, 100, "Where the Funnel starts"],
+    ["Apply clicks", total.apply_clicks, share(total.apply_clicks, total.matches), "of Matches"],
+    ["Submitted", total.submitted, share(total.submitted, total.apply_clicks), "of Apply clicks"],
+    ["Interviews", total.interviews, share(total.interviews, total.reported), `of ${total.reported} reported`],
+    ["Offers", total.offers, share(total.offers, total.interviews), "of Interviews"],
+  ];
+  return (
+    <section aria-label="Summary" className="stats">
+      {stages.map(([label, count, percent, of], index) => (
+        <div key={label} className="card">
+          <p className="card-label">{label}</p>
+          <p className="stat-value mono">{count}</p>
+          <p className="small muted">{index === 0 ? of : percent === null ? "no rate yet" : `${percent}% ${of}`}</p>
+          <div className="bar" aria-hidden="true">
+            <span style={{ width: `${percent ?? 0}%` }} />
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -60,68 +91,75 @@ export function Funnel() {
   }, []);
 
   if (error) return <p role="alert">{error}</p>;
-  if (!funnel) return <p>Loading the Funnel…</p>;
+  if (!funnel) return <p className="muted">Loading the Funnel…</p>;
   return (
-    <section>
-      <h2>Funnel</h2>
-      <p style={{ fontSize: 13 }}>
+    <div className="stack">
+      <p className="small muted">
         Counted from your own records. Outcomes are what you report. A Submitted Application still waiting for an
         Outcome is counted apart, never as a miss, so Interviews are out of Outcomes reported.
       </p>
-      <table style={{ borderCollapse: "collapse" }}>
-        <caption style={{ textAlign: "left", fontWeight: 600 }}>Stages by Source</caption>
-        <thead>
-          <tr>
-            <th scope="col" style={{ ...head, textAlign: "left" }}>Source</th>
-            <th scope="col" style={head}>Matches</th>
-            <th scope="col" style={head}>Apply clicks</th>
-            <th scope="col" style={head}>Submitted</th>
-            <th scope="col" style={head}>Interviews</th>
-            <th scope="col" style={head}>Offers</th>
-            <th scope="col" style={head}>Waiting for an Outcome</th>
-          </tr>
-        </thead>
-        <tbody>
-          {funnel.sources.map((row) => (
-            <StageRow key={row.source} label={row.source} stages={row} />
-          ))}
-          <StageRow label="All Sources" stages={funnel.total} />
-        </tbody>
-      </table>
-      {funnel.total.waiting > 0 && (
-        <p style={{ fontSize: 13 }}>
-          {funnel.total.waiting} Submitted {funnel.total.waiting === 1 ? "is" : "are"} still waiting for an Outcome.
-        </p>
-      )}
-      <h3>Interviews by Band</h3>
-      <p style={{ fontSize: 13 }}>
-        The Band each Application had when you applied, against the Outcomes you've reported. A Band is an estimate of
-        how well your Evidence covers a posting, not a prediction, so it's never shown as a percentage.
-      </p>
-      <table style={{ borderCollapse: "collapse" }}>
-        <caption style={{ textAlign: "left", fontWeight: 600 }}>Interviews by Band</caption>
-        <thead>
-          <tr>
-            <th scope="col" style={{ ...head, textAlign: "left" }}>Band</th>
-            <th scope="col" style={head}>Outcomes reported</th>
-            <th scope="col" style={head}>Interviews</th>
-            <th scope="col" style={head}>Waiting for an Outcome</th>
-          </tr>
-        </thead>
-        <tbody>
-          {funnel.bands.map((row) => (
-            <tr key={row.band}>
-              <th scope="row" style={{ ...head, textAlign: "left" }}>{row.band}</th>
-              <td style={cell}>{row.reported}</td>
-              <td style={cell}>
-                {row.interviews} of {row.reported} reported{!row.judged && " · too few to judge"}
-              </td>
-              <td style={cell}>{row.waiting}</td>
+      <Summary total={funnel.total} />
+      <section className="card table-card">
+        <h2>Stages by Source</h2>
+        <table className="table">
+          <caption className="sr-only">Stages by Source</caption>
+          <thead>
+            <tr>
+              <th scope="col">Source</th>
+              <th scope="col" className="num">Matches</th>
+              <th scope="col" className="num">Apply clicks</th>
+              <th scope="col" className="num">Submitted</th>
+              <th scope="col" className="num">Interviews</th>
+              <th scope="col" className="num">Offers</th>
+              <th scope="col" className="num">Waiting for an Outcome</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody>
+            {funnel.sources.map((row) => (
+              <StageRow key={row.source} label={row.source} stages={row} />
+            ))}
+            <StageRow label="All Sources" stages={funnel.total} />
+          </tbody>
+        </table>
+        {funnel.total.waiting > 0 && (
+          <p className="small muted">
+            {funnel.total.waiting} Submitted {funnel.total.waiting === 1 ? "is" : "are"} still waiting for an Outcome.
+          </p>
+        )}
+      </section>
+      <section className="card table-card">
+        <h2>Interviews by Band</h2>
+        <p className="small muted">
+          The Band each Application had when you applied, against the Outcomes you've reported. A Band is an estimate
+          of how well your Evidence covers a posting, not a prediction, so it's never shown as a percentage.
+        </p>
+        <table className="table">
+          <caption className="sr-only">Interviews by Band</caption>
+          <thead>
+            <tr>
+              <th scope="col">Band</th>
+              <th scope="col" className="num">Outcomes reported</th>
+              <th scope="col" className="num">Interviews</th>
+              <th scope="col" className="num">Waiting for an Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {funnel.bands.map((row) => (
+              <tr key={row.band}>
+                <th scope="row">
+                  <span className={BAND_PILLS[row.band]}>{row.band}</span>
+                </th>
+                <td className="num">{row.reported}</td>
+                <td className="num">
+                  {row.interviews} of {row.reported} reported{!row.judged && " · too few to judge"}
+                </td>
+                <td className="num">{row.waiting}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
   );
 }
 

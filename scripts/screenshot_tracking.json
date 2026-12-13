@@ -1,0 +1,22 @@
+{
+  "applications": [
+    {"id": "t1", "title": "Applied AI Engineer", "employer": "Northwind Labs", "source": "Greenhouse", "status": "submitted", "submitted_at": "2026-11-02T15:20:00Z", "own_resume": false, "outcome": "interview", "cost_usd": "0.0412", "deletes_on": null},
+    {"id": "t2", "title": "Search Engineer", "employer": "Contoso", "source": "Lever", "status": "submitted", "submitted_at": "2026-11-09T10:05:00Z", "own_resume": false, "outcome": null, "cost_usd": "0.0388", "deletes_on": null},
+    {"id": "t3", "title": "ML Platform Engineer", "employer": "Northwind Labs", "source": "Greenhouse", "status": "submitted", "submitted_at": "2026-10-21T09:40:00Z", "own_resume": false, "outcome": "rejected", "cost_usd": "0.0365", "deletes_on": null},
+    {"id": "t4", "title": "Data Engineer", "employer": "Fabrikam", "source": "Jobicy", "status": "no_pack", "submitted_at": "2026-11-12T13:00:00Z", "own_resume": true, "outcome": "offer", "cost_usd": "0", "deletes_on": null},
+    {"id": "t5", "title": "Backend Engineer", "employer": null, "source": "Manual Source", "status": "ready", "submitted_at": null, "own_resume": false, "outcome": null, "cost_usd": "0.0397", "deletes_on": "SOON"},
+    {"id": "t6", "title": "Platform Engineer", "employer": "Contoso", "source": "Lever", "status": "generating", "submitted_at": null, "own_resume": false, "outcome": null, "cost_usd": "0.0120", "deletes_on": null}
+  ],
+  "funnel": {
+    "sources": [
+      {"source": "Greenhouse", "matches": 18, "apply_clicks": 7, "submitted": 5, "reported": 4, "waiting": 1, "interviews": 2, "offers": 1},
+      {"source": "Lever", "matches": 9, "apply_clicks": 3, "submitted": 2, "reported": 1, "waiting": 1, "interviews": 0, "offers": 0}
+    ],
+    "total": {"matches": 27, "apply_clicks": 10, "submitted": 7, "reported": 5, "waiting": 2, "interviews": 2, "offers": 1},
+    "bands": [
+      {"band": "High", "reported": 3, "interviews": 2, "waiting": 1, "judged": false},
+      {"band": "Medium", "reported": 2, "interviews": 0, "waiting": 1, "judged": false},
+      {"band": "Low", "reported": 0, "interviews": 0, "waiting": 0, "judged": false}
+    ]
+  }
+}

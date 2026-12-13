@@ -445,23 +445,26 @@ export function App() {
     );
 
   return (
-    <Frame view={view} name={profileName} onNavigate={navigate}>
-      <div className="legacy">
-      {view === "applications" && <Applications onOpen={setApplicationId} />}
+    // Applications draws its own header, to carry the cost of its Applications.
+    <Frame view={view} name={profileName} onNavigate={navigate} header={view !== "applications"}>
+      {view === "applications" && <Applications onOpen={setApplicationId} onBrowse={() => navigate("postings")} />}
       {view === "funnel" && <Funnel />}
-      {view === "evals" && <EvalRuns />}
-      {view === "spending" && (
-        <>
-          <Spending />
-          <ModelSettings />
-          <StepModels />
-          <CheckInEmailSettings />
-        </>
+      {view !== "applications" && view !== "funnel" && (
+        <div className="legacy">
+          {view === "evals" && <EvalRuns />}
+          {view === "spending" && (
+            <>
+              <Spending />
+              <ModelSettings />
+              <StepModels />
+              <CheckInEmailSettings />
+            </>
+          )}
+          {view === "profile" && (
+            <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
+          )}
+        </div>
       )}
-      {view === "profile" && (
-        <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
-      )}
-      </div>
     </Frame>
   );
 }

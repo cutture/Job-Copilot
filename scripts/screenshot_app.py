@@ -6,11 +6,13 @@
 It writes nothing: the browser is shown an invented Profile name, so the avatar shows initials
 and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
 whose Pack is shown ready, being written, waiting and with no Pack. Job Postings is also shown with
-an invented Watchlist, Check-ins, runs left and Matches, from screenshot_postings.json, and on first run. Run it against a branch's own Compose
-project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
+an invented Watchlist, Check-ins, runs left and Matches, from screenshot_postings.json, and on first run.
+Applications and the Funnel are shown with invented records, from screenshot_tracking.json. Run it
+against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
 
+import datetime
 import json
 import os
 import pathlib
@@ -28,6 +30,11 @@ PACK_ID = PACK["application"]["id"]
 POSTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_postings.json").read_text(encoding="utf-8"))
 # Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
 # then on first run. Each: the postings listed, and whether the header's boxes are opened.
+TRACKING = json.loads((pathlib.Path(__file__).parent / "screenshot_tracking.json").read_text(encoding="utf-8"))
+# An unopened Pack due for deletion in three days, so its notice shows.
+for row in TRACKING["applications"]:
+    if row["deletes_on"] == "SOON":
+        row["deletes_on"] = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 POSTINGS_STATES = {
     "postings-matches": (POSTINGS["postings"], False),
     "postings-open": (POSTINGS["postings"], True),
@@ -101,6 +108,23 @@ def screenshot_postings(page, out: pathlib.Path, size: str):
     page.wait_for_load_state("networkidle")
 
 
+# Applications and the Funnel with invented records.
+def screenshot_tracking(page, out: pathlib.Path, size: str):
+    routes = {
+        "**/api/applications": lambda route: route.fulfill(json=TRACKING["applications"]),
+        "**/api/funnel": lambda route: route.fulfill(json=TRACKING["funnel"]),
+    }
+    for pattern, handler in routes.items():
+        page.route(pattern, handler)
+    for name in ["Applications", "Funnel"]:
+        page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
+        page.get_by_role("region", name="Summary").wait_for()
+        page.wait_for_load_state("networkidle")
+        page.screenshot(path=str(out / f"{size}-tracking-{name.lower()}.png"), full_page=True)
+    for pattern in routes:
+        page.unroute(pattern)
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -123,6 +147,7 @@ def main():
                 slug = name.lower().replace(" ", "-")
                 page.screenshot(path=str(out / f"{size}-{slug}.png"), full_page=True)
             screenshot_pack(page, out, size)
+            screenshot_tracking(page, out, size)
             screenshot_postings(page, out, size)
             if page.get_by_role("button", name="Your Profile").inner_text().strip() != INITIALS:
                 errors.append(f"{size}: the avatar doesn't show the Profile name's initials")
@@ -130,7 +155,7 @@ def main():
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states and {len(POSTINGS_STATES)} Job Postings states at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states and 2 tracking screens at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 
