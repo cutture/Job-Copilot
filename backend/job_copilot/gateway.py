@@ -943,6 +943,7 @@ def ask_json(
     system: str,
     task: dict[str, Any] | str,
     max_output_tokens: int,
+    *,
     application_id: UUID | None = None,
     parse: Callable[[str], Any] = parse_json,
 ) -> tuple[Any, str]:

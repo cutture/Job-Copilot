@@ -253,7 +253,8 @@ def main() -> None:
             print(f"cleaned up: {len(added) - failed} of {len(added)} invented Evidence items")
 
 
-# Runs inside the worker, with the app's own gateway and keys.
+# Runs inside the worker, with the app's own gateway and keys. It asks each free model in turn,
+# so it calls gateway.complete rather than ask_json, which always takes the Fallback List.
 FREE_MODELS_CHECK = """
 import sys
 from job_copilot import filter, gateway
