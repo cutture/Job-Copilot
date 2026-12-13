@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { load, send } from "./api";
 import { usePolling } from "./usePolling";
 import type { ApiPath, Method } from "./api";
-import type { ChangeEvent, CSSProperties } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
 import type { DeletionReport } from "./DeleteEverything";
@@ -76,8 +76,6 @@ const ARRANGEMENTS = [
   ["hybrid", "Hybrid"],
   ["on_site", "On-site"],
 ] as const;
-const card: CSSProperties = { border: "1px solid #ccc", borderRadius: 8, padding: 16, marginBottom: 12 };
-const field: CSSProperties = { display: "block", width: "100%", boxSizing: "border-box", marginBottom: 8 };
 
 function toForm(profile: ProfileData): Form {
   return {
@@ -142,40 +140,53 @@ function EvidenceRow({
   }
 
   return (
-    <li style={{ borderTop: "1px solid #eee", padding: "8px 0" }}>
+    <li className="evidence-row">
       {editing ? (
         <>
           <textarea
             aria-label="Correct this item"
-            style={field}
+            className="input"
             rows={2}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <button onClick={() => change({ text: draft })} disabled={!draft.trim()}>
-            Save and confirm
-          </button>{" "}
-          <button onClick={() => setEditing(false)}>Cancel</button>
+          <div className="row">
+            <button className="btn btn-small btn-primary" onClick={() => change({ text: draft })} disabled={!draft.trim()}>
+              Save and confirm
+            </button>
+            <button className="btn btn-small" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
         </>
       ) : (
         <>
-          <span>{item.text}</span> {item.origin === "github" && <strong>GitHub ·</strong>}{" "}
-          {item.origin === "self_reported" ? (
-            <strong>Self-reported</strong>
-          ) : item.confirmed ? (
-            <strong>Confirmed</strong>
-          ) : (
-            <em>Not confirmed</em>
-          )}
-          <div>
-            {!item.confirmed && <button onClick={() => change({ confirmed: true })}>Confirm</button>}{" "}
-            <button onClick={() => setEditing(true)}>Edit</button>{" "}
+          <div className="evidence-text">
+            <span>{item.text}</span>
+            <span className="tags">
+              {item.origin === "github" && <span className="pill">GitHub</span>}
+              {item.origin === "self_reported" ? (
+                <span className="pill pill-cyan">Self-reported</span>
+              ) : item.confirmed ? (
+                <span className="pill pill-green">Confirmed</span>
+              ) : (
+                <span className="pill pill-amber">Not confirmed</span>
+              )}
+            </span>
+          </div>
+          <div className="row">
+            {!item.confirmed && (
+              <button className="btn btn-small btn-primary" onClick={() => change({ confirmed: true })}>
+                Confirm
+              </button>
+            )}
+            <button className="btn btn-small" onClick={() => setEditing(true)}>
+              Edit
+            </button>
             <ConfirmDelete question="Delete this Evidence item?" onConfirm={remove} />
           </div>
           {item.origin === "github" && item.text.includes("(no description)") && (
-            <p style={{ fontSize: 13, margin: "4px 0 0" }}>
-              This repository has no description. Edit this item to say what the project does.
-            </p>
+            <p className="small muted">This repository has no description. Edit this item to say what the project does.</p>
           )}
         </>
       )}
@@ -183,7 +194,7 @@ function EvidenceRow({
   );
 }
 
-// Public GitHub repositories, read as unconfirmed Evidence items.
+// Public GitHub repositories, read as unconfirmed Evidence items: the controls in What We Understood's header.
 function GitHub({
   username,
   items,
@@ -212,46 +223,65 @@ function GitHub({
     onChanged(result.data);
   }
 
+  return username ? (
+    <div className="row github">
+      <span className="small">
+        Connected as <b>{username}</b>, {items.length} {items.length === 1 ? "repository" : "repositories"} read.
+      </span>
+      <button
+        className="btn btn-small"
+        disabled={reading}
+        onClick={() => changeGitHub("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
+      >
+        {reading ? "Reading GitHub…" : "Refresh from GitHub"}
+      </button>
+      <ConfirmDelete
+        label="Disconnect"
+        question={`Disconnect GitHub? Its ${unconfirmed} unconfirmed ${unconfirmed === 1 ? "item is" : "items are"} deleted; confirmed ones stay.`}
+        onConfirm={() => changeGitHub("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
+      />
+    </div>
+  ) : (
+    <div className="row github">
+      <label className="row small">
+        GitHub username
+        <input
+          className="input github-input"
+          value={typed}
+          autoComplete="off"
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      </label>
+      <button
+        className="btn btn-small"
+        disabled={reading || !typed.trim()}
+        onClick={() => changeGitHub("/api/github", "POST", "We couldn't read GitHub. Try again.", { username: typed.trim() })}
+      >
+        {reading ? "Reading GitHub…" : "Connect"}
+      </button>
+    </div>
+  );
+}
+
+// A Profile card, named by its heading, with anything that belongs beside the heading.
+function Card({
+  id,
+  title,
+  aside,
+  children,
+}: {
+  id: string;
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section aria-labelledby="github-heading" style={{ marginTop: 16 }}>
-      <h3 id="github-heading" style={{ marginBottom: 4 }}>
-        GitHub
-      </h3>
-      <p style={{ fontSize: 13, marginTop: 0 }}>
-        Only public repositories are read, and nothing is ever written to GitHub. Each one becomes an item to confirm,
-        edit or delete.
-      </p>
-      {username ? (
-        <p>
-          Connected as <b>{username}</b>, {items.length} {items.length === 1 ? "repository" : "repositories"} read.{" "}
-          <button
-            disabled={reading}
-            onClick={() => changeGitHub("/api/github/refresh", "POST", "We couldn't read GitHub. Try again.")}
-          >
-            {reading ? "Reading GitHub…" : "Refresh from GitHub"}
-          </button>{" "}
-          <ConfirmDelete
-            label="Disconnect"
-            question={`Disconnect GitHub? Its ${unconfirmed} unconfirmed ${unconfirmed === 1 ? "item is" : "items are"} deleted; confirmed ones stay.`}
-            onConfirm={() => changeGitHub("/api/github", "DELETE", "We couldn't disconnect GitHub. Try again.")}
-          />
-        </p>
-      ) : (
-        <p>
-          <label>
-            GitHub username{" "}
-            <input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
-          </label>{" "}
-          <button
-            disabled={reading || !typed.trim()}
-            onClick={() =>
-              changeGitHub("/api/github", "POST", "We couldn't read GitHub. Try again.", { username: typed.trim() })
-            }
-          >
-            {reading ? "Reading GitHub…" : "Connect"}
-          </button>
-        </p>
-      )}
+    <section aria-labelledby={id} className="card stack profile-card">
+      <div className="card-head">
+        <h2 id={id}>{title}</h2>
+        {aside}
+      </div>
+      {children}
     </section>
   );
 }
@@ -414,127 +444,145 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
   if (deletion) return <DeletionReportView report={deletion} />;
 
   return (
-    <section>
-      {error && <p role="alert">{error}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-        <div style={card}>
-          <h2>Your resume</h2>
-          <label htmlFor="resume" style={{ display: "block", fontWeight: 600 }}>
-            Upload your resume (PDF or DOCX)
-          </label>
-          <input id="resume" type="file" accept=".pdf,.docx" onChange={upload} />
-          <p style={{ fontSize: 13 }}>
-            It's stored on your server. Its text is sent to Anthropic, the provider of the AI model that
-            proposes your Evidence. See{" "}
-            <a href="https://privacy.claude.com/" target="_blank" rel="noreferrer">
-              Anthropic's data policy
-            </a>
-            .
-          </p>
-          {profile?.resume_text && (
-            <>
-              <p style={{ fontSize: 13 }}>{profile.resume_filename}</p>
-              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "Georgia, serif", maxHeight: 520, overflow: "auto" }}>
-                {profile.resume_text}
-              </pre>
-            </>
-          )}
-        </div>
-
+    <>
+      <header className="page-header">
         <div>
-          <div style={card}>
-            <h2>What we understood</h2>
-            {extracting && <p>Reading your resume…</p>}
-            {profile?.extraction_status === "failed" && (
-              <p>
-                We couldn't read Evidence from your resume. Our AI model may be unavailable or out of
-                credit. You can still add items below.{" "}
-                <button onClick={readAgain}>Try reading it again</button>
-              </p>
-            )}
-            <p style={{ fontSize: 13 }}>
-              Only confirmed items are used to support what goes in your applications.
-            </p>
-            {unconfirmed > 0 &&
-              (confirmingAll ? (
-                <p>
-                  Check every item first: confirmed items can be used in your applications.{" "}
-                  <button onClick={confirmAll}>I've read them. Confirm all {unconfirmed}</button>{" "}
-                  <button onClick={() => setConfirmingAll(false)}>Cancel</button>
-                </p>
-              ) : (
-                <button onClick={() => setConfirmingAll(true)}>Confirm all ({unconfirmed})</button>
-              ))}
-            <ul style={{ listStyle: "none", padding: 0 }}>
-              {profile?.evidence.map((item) => (
-                <EvidenceRow
-                  key={`${item.id}-${item.text}`}
-                  item={item}
-                  onChanged={() => refresh()}
-                  onError={setError}
-                />
-              ))}
-            </ul>
-            <label htmlFor="new-evidence" style={{ display: "block", fontWeight: 600 }}>
-              Add something your resume misses
+          <p className="eyebrow">Job Copilot · Identity &amp; Evidence</p>
+          <h1>Profile</h1>
+        </div>
+        <div className="page-actions">
+          {saved && <span className="small muted">Saved.</span>}
+          <button className="btn btn-primary" onClick={save} disabled={!form}>
+            Save Profile
+          </button>
+        </div>
+      </header>
+      {error && <p role="alert" className="banner banner-alert">{error}</p>}
+      <div className="profile-grid">
+        <div className="stack">
+          <Card id="resume-heading" title="Your Resume">
+            <label htmlFor="resume" className="field-label">
+              Upload your resume (PDF or DOCX)
             </label>
-            <textarea
-              id="new-evidence"
-              style={field}
-              rows={2}
-              value={newItem}
-              onChange={(event) => setNewItem(event.target.value)}
-            />
-            <button onClick={addEvidence} disabled={!newItem.trim()}>
-              Add as self-reported
-            </button>
-            {profile && (
-              <GitHub
-                username={profile.github_username}
-                items={profile.evidence.filter((item) => item.origin === "github")}
-                onChanged={setProfile}
-                onError={setError}
-              />
+            <input id="resume" type="file" accept=".pdf,.docx" onChange={upload} />
+            <p className="small muted">
+              It's stored on your server. Its text is sent to Anthropic, the provider of the AI model that proposes your
+              Evidence. See{" "}
+              <a href="https://privacy.claude.com/" target="_blank" rel="noreferrer">
+                Anthropic's data policy
+              </a>
+              .
+            </p>
+            {profile?.extraction_status === "failed" && (
+              <div className="banner banner-warning">
+                <p>
+                  We couldn't read Evidence from your resume. Our AI model may be unavailable or out of credit. You can
+                  still add items yourself.
+                </p>
+                <button className="btn btn-small" onClick={readAgain}>
+                  Try reading it again
+                </button>
+              </div>
             )}
-          </div>
+            {profile?.resume_text && (
+              <>
+                <p className="small mono">{profile.resume_filename}</p>
+                <pre className="resume-text">{profile.resume_text}</pre>
+              </>
+            )}
+          </Card>
 
           {form && (
-            <div style={card}>
-              <h2>Facts about you</h2>
-              <p style={{ fontSize: 13 }}>Empty fields count as Unknown, never as a Hard Blocker.</p>
-              <label htmlFor="name">Your name</label>
-              <input id="name" style={field} value={form.name} onChange={set("name")} />
-              <label htmlFor="contact">Contact line</label>
-              <input
-                id="contact"
-                style={field}
-                placeholder="sam@example.com · +1 555 0100 · Remote, US"
-                value={form.contact}
-                onChange={set("contact")}
-              />
-              <p style={{ fontSize: 13, marginTop: 0 }}>
-                Your name and contact line appear only in your downloaded resume and cover letter. They're never sent to an AI
-                model.
-              </p>
-              <label htmlFor="accent-colour">Accent colour of your styled resume and cover letter</label>
-              <select id="accent-colour" style={field} value={form.accent_colour} onChange={set("accent_colour")}>
-                {(Object.keys(ACCENTS) as AccentColour[]).map((colour) => (
-                  <option key={colour} value={colour}>
-                    {colour[0].toUpperCase() + colour.slice(1)}
-                  </option>
-                ))}
-              </select>
-              <fieldset style={{ border: "none", padding: 0, margin: "0 0 8px" }}>
+            <Card id="facts-heading" title="Facts About You">
+              <p className="small muted">Empty fields count as Unknown, never as a Hard Blocker.</p>
+              <div className="field-grid">
+                <div className="wide">
+                  <label htmlFor="name" className="field-label">
+                    Your name
+                  </label>
+                  <input id="name" className="input" value={form.name} onChange={set("name")} />
+                </div>
+                <div className="wide">
+                  <label htmlFor="contact" className="field-label">
+                    Contact line
+                  </label>
+                  <input
+                    id="contact"
+                    className="input"
+                    placeholder="sam@example.com · +1 555 0100 · Remote, US"
+                    value={form.contact}
+                    onChange={set("contact")}
+                  />
+                  <p className="small muted">
+                    Your name and contact line appear only in your downloaded resume and cover letter. They're never
+                    sent to an AI model.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="work-authorization" className="field-label">
+                    Work authorization
+                  </label>
+                  <input
+                    id="work-authorization"
+                    className="input"
+                    value={form.work_authorization}
+                    onChange={set("work_authorization")}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="lives-in" className="field-label">
+                    Where you live
+                  </label>
+                  <input id="lives-in" className="input" value={form.lives_in} onChange={set("lives_in")} />
+                </div>
+                <div>
+                  <label htmlFor="education" className="field-label">
+                    Education
+                  </label>
+                  <input id="education" className="input" value={form.education} onChange={set("education")} />
+                </div>
+                <div>
+                  <label htmlFor="languages" className="field-label">
+                    Languages
+                  </label>
+                  <input id="languages" className="input" value={form.languages} onChange={set("languages")} />
+                </div>
+                <div>
+                  <label htmlFor="seniority" className="field-label">
+                    Seniority
+                  </label>
+                  <select id="seniority" className="input" value={form.seniority} onChange={set("seniority")}>
+                    <option value="">Not set</option>
+                    <option>Junior</option>
+                    <option>Mid</option>
+                    <option>Senior</option>
+                    <option>Staff</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="accent-colour" className="field-label">
+                    Accent colour of your styled resume and cover letter
+                  </label>
+                  <select id="accent-colour" className="input" value={form.accent_colour} onChange={set("accent_colour")}>
+                    {(Object.keys(ACCENTS) as AccentColour[]).map((colour) => (
+                      <option key={colour} value={colour}>
+                        {colour[0].toUpperCase() + colour.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <fieldset className="profile-block">
                 <legend>Your own resume sections</legend>
-                <p style={{ fontSize: 13, marginTop: 0 }}>
-                  For what fits no standard section. They come after the standard sections and hold only lines
-                  your Evidence supports.
+                <p className="small muted">
+                  For what fits no standard section. They come after the standard sections and hold only lines your
+                  Evidence supports.
                 </p>
                 {form.custom_sections.map((heading, index) => (
-                  <div key={index} style={{ display: "flex", gap: 8, marginBottom: 4 }}>
+                  <div key={index} className="row">
                     <input
                       aria-label={`Resume section ${index + 1}`}
-                      style={{ flex: 1 }}
+                      className="input grow"
                       maxLength={MAX_HEADING_LENGTH}
                       value={heading}
                       onChange={(event) =>
@@ -542,6 +590,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                       }
                     />
                     <button
+                      className="btn btn-small"
                       aria-label={`Remove ${heading || `resume section ${index + 1}`}`}
                       onClick={() => setCustom((headings) => headings.filter((_, i) => i !== index))}
                     >
@@ -550,77 +599,142 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                   </div>
                 ))}
                 {form.custom_sections.length < MAX_CUSTOM_SECTIONS && (
-                  <button onClick={() => setCustom((headings) => [...headings, ""])}>Add a resume section</button>
+                  <button className="btn btn-small btn-ghost" onClick={() => setCustom((headings) => [...headings, ""])}>
+                    Add a resume section
+                  </button>
                 )}
               </fieldset>
-              {profile?.photo_from_resume ? (
-                <p style={{ fontSize: 13 }}>
-                  <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} /> Your
-                  resume's photo goes beside your name on your styled resume. It's never sent to an AI model.
-                </p>
-              ) : (
-                <>
-                  <label style={{ display: "block" }}>
-                    <input
-                      type="checkbox"
-                      checked={form.show_photo}
-                      onChange={(event) =>
-                        setForm((current) => current && { ...current, show_photo: event.target.checked })
-                      }
-                    />{" "}
-                    Add a photo to my resume
-                  </label>
-                  <p style={{ fontSize: 13, marginTop: 0 }}>
-                    Your resume has no photo. Add one to show it beside your name on your styled resume. It's never sent
-                    to an AI model, and unticking this deletes it.
+              <div className="profile-block">
+                {profile?.photo_from_resume ? (
+                  <p className="row small">
+                    <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} /> Your
+                    resume's photo goes beside your name on your styled resume. It's never sent to an AI model.
                   </p>
-                  {form.show_photo && (
-                    <div style={{ marginBottom: 8 }}>
-                      {profile?.has_photo && (
-                        <>
-                          <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} />{" "}
-                          <button onClick={removePhoto}>Remove photo</button>
-                        </>
-                      )}
-                      <label htmlFor="photo" style={{ display: "block" }}>
-                        Upload a photo
-                      </label>
-                      <input id="photo" type="file" accept="image/jpeg,image/png" onChange={uploadPhoto} />
-                    </div>
-                  )}
-                </>
-              )}
-              <label htmlFor="work-authorization">Work authorization</label>
-              <input id="work-authorization" style={field} value={form.work_authorization} onChange={set("work_authorization")} />
-              <label htmlFor="lives-in">Where you live</label>
-              <input id="lives-in" style={field} value={form.lives_in} onChange={set("lives_in")} />
-              <label htmlFor="education">Education</label>
-              <input id="education" style={field} value={form.education} onChange={set("education")} />
-              <label htmlFor="languages">Languages</label>
-              <input id="languages" style={field} value={form.languages} onChange={set("languages")} />
-              <label htmlFor="seniority">Seniority</label>
-              <select id="seniority" style={field} value={form.seniority} onChange={set("seniority")}>
-                <option value="">Not set</option>
-                <option>Junior</option>
-                <option>Mid</option>
-                <option>Senior</option>
-                <option>Staff</option>
-              </select>
+                ) : (
+                  <>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={form.show_photo}
+                        onChange={(event) =>
+                          setForm((current) => current && { ...current, show_photo: event.target.checked })
+                        }
+                      />
+                      Add a photo to my resume
+                    </label>
+                    <p className="small muted">
+                      Your resume has no photo. Add one to show it beside your name on your styled resume. It's never
+                      sent to an AI model, and unticking this deletes it.
+                    </p>
+                    {form.show_photo && (
+                      <div className="stack">
+                        {profile?.has_photo && (
+                          <div className="row">
+                            <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} />
+                            <button className="btn btn-small" onClick={removePhoto}>
+                              Remove photo
+                            </button>
+                          </div>
+                        )}
+                        <div>
+                          <label htmlFor="photo" className="field-label">
+                            Upload a photo
+                          </label>
+                          <input id="photo" type="file" accept="image/jpeg,image/png" onChange={uploadPhoto} />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </Card>
+          )}
+        </div>
 
-              <h2>What you're looking for</h2>
-              <label htmlFor="roles">Roles and keywords</label>
-              <input id="roles" style={field} value={form.roles} onChange={set("roles")} />
-              <label htmlFor="work-type">Work type</label>
-              <select id="work-type" style={field} value={form.work_type} onChange={set("work_type")}>
-                <option value="employment_and_freelance">Employment and freelance</option>
-                <option value="employment">Employment only</option>
-                <option value="freelance">Freelance only</option>
-              </select>
-              <fieldset style={{ border: 0, padding: 0, marginBottom: 8 }}>
+        <div className="stack">
+          <Card
+            id="understood-heading"
+            title="What We Understood"
+            aside={
+              profile && (
+                <GitHub
+                  username={profile.github_username}
+                  items={profile.evidence.filter((item) => item.origin === "github")}
+                  onChanged={setProfile}
+                  onError={setError}
+                />
+              )
+            }
+          >
+            <p className="small muted">Only confirmed items are used to support what goes in your applications.</p>
+            <p className="small muted">
+              Only public repositories are read from GitHub, and nothing is ever written to it. Each one becomes an item
+              to confirm, edit or delete.
+            </p>
+            {extracting && <p className="small">Reading your resume…</p>}
+            {unconfirmed > 0 &&
+              (confirmingAll ? (
+                <div role="group" aria-label="Confirm all" className="confirm-box">
+                  <p>Check every item first: confirmed items can be used in your applications.</p>
+                  <div className="row">
+                    <button className="btn btn-small btn-primary" onClick={confirmAll}>
+                      I've read them. Confirm all {unconfirmed}
+                    </button>
+                    <button className="btn btn-small" onClick={() => setConfirmingAll(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button className="btn btn-small" onClick={() => setConfirmingAll(true)}>
+                  Confirm all ({unconfirmed})
+                </button>
+              ))}
+            <ul className="evidence-rows">
+              {profile?.evidence.map((item) => (
+                <EvidenceRow key={`${item.id}-${item.text}`} item={item} onChanged={() => refresh()} onError={setError} />
+              ))}
+            </ul>
+            <label htmlFor="new-evidence" className="field-label">
+              Add something your resume misses
+            </label>
+            <textarea
+              id="new-evidence"
+              className="input"
+              rows={2}
+              value={newItem}
+              onChange={(event) => setNewItem(event.target.value)}
+            />
+            <button className="btn btn-small" onClick={addEvidence} disabled={!newItem.trim()}>
+              Add as self-reported
+            </button>
+          </Card>
+
+          {form && (
+            <Card id="looking-heading" title="What You're Looking For">
+              <div className="field-grid">
+                <div className="wide">
+                  <label htmlFor="roles" className="field-label">
+                    Roles and keywords
+                  </label>
+                  <input id="roles" className="input" value={form.roles} onChange={set("roles")} />
+                </div>
+                <div className="wide">
+                  <label htmlFor="work-type" className="field-label">
+                    Work type
+                  </label>
+                  <select id="work-type" className="input" value={form.work_type} onChange={set("work_type")}>
+                    <option value="employment_and_freelance">Employment and freelance</option>
+                    <option value="employment">Employment only</option>
+                    <option value="freelance">Freelance only</option>
+                  </select>
+                </div>
+              </div>
+              <fieldset className="profile-block">
                 <legend>Minimum Pay (optional)</legend>
-                <p style={{ fontSize: 13 }}>
-                  One row for each currency. Employment is compared with the yearly amount and
-                  freelance with the hourly one. Postings in other currencies pass.
+                <p className="small muted">
+                  One row for each currency. Employment is compared with the yearly amount and freelance with the hourly
+                  one. Postings in other currencies pass.
                 </p>
                 <datalist id="currencies">
                   {CURRENCIES.map((code) => (
@@ -628,37 +742,39 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                   ))}
                 </datalist>
                 {form.min_pay.map((pay, index) => (
-                  <div key={index} style={{ marginBottom: 8 }}>
+                  <div key={index} className="pay-row">
                     <label>
-                      Currency{" "}
+                      <span className="field-label">Currency</span>
                       <input
+                        className="input"
                         list="currencies"
                         maxLength={3}
                         size={4}
                         value={pay.currency}
                         onChange={(event) => setPay(index, "currency", event.target.value)}
                       />
-                    </label>{" "}
+                    </label>
                     <label>
-                      Yearly, for employment{" "}
+                      <span className="field-label">Yearly, for employment</span>
                       <input
+                        className="input"
                         inputMode="numeric"
-                        size={10}
                         value={pay.yearly}
                         onChange={(event) => setPay(index, "yearly", event.target.value)}
                       />
-                    </label>{" "}
+                    </label>
                     <label>
-                      Hourly, for freelance{" "}
+                      <span className="field-label">Hourly, for freelance</span>
                       <input
+                        className="input"
                         inputMode="decimal"
-                        size={6}
                         value={pay.hourly}
                         onChange={(event) => setPay(index, "hourly", event.target.value)}
                       />
-                    </label>{" "}
+                    </label>
                     <button
                       type="button"
+                      className="btn btn-small"
                       onClick={() =>
                         setForm((current) => current && { ...current, min_pay: current.min_pay.filter((_, i) => i !== index) })
                       }
@@ -666,7 +782,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                       Remove
                     </button>
                     {!pay.currency.trim() && (pay.yearly.trim() || pay.hourly.trim()) && (
-                      <p role="alert" style={{ fontSize: 13 }}>
+                      <p role="alert" className="small pay-alert">
                         Choose the currency for this amount. Until then Filter doesn't use it.
                       </p>
                     )}
@@ -674,6 +790,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                 ))}
                 <button
                   type="button"
+                  className="btn btn-small btn-ghost"
                   onClick={() =>
                     setForm(
                       (current) =>
@@ -684,35 +801,46 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
                   Add a currency
                 </button>
               </fieldset>
-              <fieldset style={{ border: 0, padding: 0, marginBottom: 8 }}>
+              <fieldset className="profile-block">
                 <legend>Location Preference</legend>
-                {ARRANGEMENTS.map(([value, label]) => (
-                  <label key={value} style={{ marginRight: 12 }}>
-                    <input
-                      type="checkbox"
-                      checked={form.location_arrangements.includes(value)}
-                      onChange={() => toggleArrangement(value)}
-                    />{" "}
-                    {label}
-                  </label>
-                ))}
+                <div className="chips">
+                  {ARRANGEMENTS.map(([value, label]) => (
+                    <label key={value} className="chip chip-check">
+                      <input
+                        type="checkbox"
+                        checked={form.location_arrangements.includes(value)}
+                        onChange={() => toggleArrangement(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
               </fieldset>
-              <label htmlFor="places">Countries or cities you'd work in</label>
-              <input id="places" style={field} value={form.location_places} onChange={set("location_places")} />
-              <p style={{ fontSize: 13 }}>Separate items with commas.</p>
-              <label htmlFor="search-window">Search Window, in days</label>
-              <input
-                id="search-window"
-                type="number"
-                min={1}
-                max={15}
-                style={field}
-                value={form.search_window_days}
-                onChange={set("search_window_days")}
-              />
-              <p style={{ fontSize: 13 }}>Searches add postings published up to this many days ago, at most 15.</p>
-              <button onClick={save}>Save Profile</button> {saved && <span>Saved.</span>}
-            </div>
+              <div className="field-grid">
+                <div className="wide">
+                  <label htmlFor="places" className="field-label">
+                    Countries or cities you'd work in
+                  </label>
+                  <input id="places" className="input" value={form.location_places} onChange={set("location_places")} />
+                  <p className="small muted">Separate items with commas.</p>
+                </div>
+                <div className="wide">
+                  <label htmlFor="search-window" className="field-label">
+                    Search Window, in days
+                  </label>
+                  <input
+                    id="search-window"
+                    className="input narrow-input"
+                    type="number"
+                    min={1}
+                    max={15}
+                    value={form.search_window_days}
+                    onChange={set("search_window_days")}
+                  />
+                  <p className="small muted">Searches add postings published up to this many days ago, at most 15.</p>
+                </div>
+              </div>
+            </Card>
           )}
         </div>
       </div>
@@ -722,6 +850,6 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
           onEverythingDeleted?.();
         }}
       />
-    </section>
+    </>
   );
 }

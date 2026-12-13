@@ -445,11 +445,14 @@ export function App() {
     );
 
   return (
-    // Applications draws its own header, to carry the cost of its Applications.
-    <Frame view={view} name={profileName} onNavigate={navigate} header={view !== "applications"}>
+    // Applications and Profile draw their own headers, to carry the cost of the Applications and Save Profile.
+    <Frame view={view} name={profileName} onNavigate={navigate} header={view !== "applications" && view !== "profile"}>
       {view === "applications" && <Applications onOpen={setApplicationId} onBrowse={() => navigate("postings")} />}
       {view === "funnel" && <Funnel />}
-      {view !== "applications" && view !== "funnel" && (
+      {view === "profile" && (
+        <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
+      )}
+      {(view === "evals" || view === "spending") && (
         <div className="legacy">
           {view === "evals" && <EvalRuns />}
           {view === "spending" && (
@@ -459,9 +462,6 @@ export function App() {
               <StepModels />
               <CheckInEmailSettings />
             </>
-          )}
-          {view === "profile" && (
-            <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
           )}
         </div>
       )}

@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { send } from "./api";
-import type { CSSProperties } from "react";
 
 export type DeletionReport = { deleted: Record<string, number>; not_deleted: string[]; notes: string[] };
 
-const card: CSSProperties = { border: "1px solid #f0b8b2", borderRadius: 8, padding: 16, marginBottom: 12 };
-
+// The red card at the foot of the Profile: an export first, then a typed DELETE.
 export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionReport) => void }) {
   const [typed, setTyped] = useState("");
   const [includeEvalRuns, setIncludeEvalRuns] = useState(false);
@@ -32,13 +30,13 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
   }
 
   return (
-    <div style={card}>
-      <h2>Delete everything</h2>
+    <section aria-labelledby="delete-heading" className="card danger-card stack">
+      <h2 id="delete-heading">Delete Everything</h2>
       <p>
         This permanently deletes your Profile, Evidence, Watchlist, Job Postings, Matches, Applications, Application
         Packs, searches and spending ledger. There's no hidden copy.
       </p>
-      <p style={{ fontSize: 13 }}>
+      <p className="small muted">
         Some things are out of Job Copilot's reach: files you downloaded, what AI model providers already received, and
         your API keys. The report afterwards says what happens to each.
       </p>
@@ -46,34 +44,40 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
         <a href="/api/export" download>
           Download my Profile and Applications first
         </a>{" "}
-        <span style={{ fontSize: 13 }}>
+        <span className="small muted">
           Your Profile, Applications and Application Packs as readable files, in one zip. Job Copilot can't import it
           back.
         </span>
       </p>
-      <p>
-        <label>
-          <input
-            type="checkbox"
-            checked={includeEvalRuns}
-            onChange={(event) => setIncludeEvalRuns(event.target.checked)}
-          />{" "}
-          Also delete Eval Runs. They hold only invented Eval Case data, so they stay unless you tick this.
+      <label className="check">
+        <input type="checkbox" checked={includeEvalRuns} onChange={(event) => setIncludeEvalRuns(event.target.checked)} />
+        Also delete Eval Runs. They hold only invented Eval Case data, so they stay unless you tick this.
+      </label>
+      <div>
+        <label htmlFor="confirm-delete" className="field-label">
+          Type DELETE to confirm
         </label>
-      </p>
-      <label htmlFor="confirm-delete">Type DELETE to confirm</label>{" "}
-      <input id="confirm-delete" value={typed} onChange={(event) => setTyped(event.target.value)} />{" "}
-      <button disabled={typed !== "DELETE"} onClick={deleteEverything}>
-        Delete everything
-      </button>
+        <div className="row">
+          <input
+            id="confirm-delete"
+            className="input narrow-input"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <button className="btn btn-danger" disabled={typed !== "DELETE"} onClick={deleteEverything}>
+            Delete everything
+          </button>
+        </div>
+      </div>
       {error && <p role="alert">{error}</p>}
-    </div>
+    </section>
   );
 }
 
+// What was deleted, and what lies out of Job Copilot's reach.
 export function DeletionReportView({ report }: { report: DeletionReport }) {
   return (
-    <section>
+    <section className="card stack">
       <h2>Everything is deleted</h2>
       <ul>
         {Object.entries(report.deleted).map(([what, count]) => (

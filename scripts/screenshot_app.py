@@ -7,7 +7,8 @@ It writes nothing: the browser is shown an invented Profile name, so the avatar 
 and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
 whose Pack is shown ready, being written, waiting and with no Pack. Job Postings is also shown with
 an invented Watchlist, Check-ins, runs left and Matches, from screenshot_postings.json, and on first run.
-Applications and the Funnel are shown with invented records, from screenshot_tracking.json. Run it
+Applications and the Funnel are shown with invented records, from screenshot_tracking.json, and
+the Profile filled in with an invented one, from screenshot_profile.json. Run it
 against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
@@ -34,6 +35,7 @@ for row in TRACKING["applications"]:
     if row.pop("deletes_soon", False):
         row["deletes_on"] = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 TRACKING_SCREENS = ["Applications", "Funnel"]
+PROFILE = json.loads((pathlib.Path(__file__).parent / "screenshot_profile.json").read_text(encoding="utf-8"))
 # Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
 # then on first run. Each: the postings listed, and whether the header's boxes are opened.
 POSTINGS_STATES = {
@@ -127,6 +129,21 @@ def screenshot_tracking(page, out: pathlib.Path, size: str):
         page.unroute(pattern)
 
 
+# The Profile filled in with an invented one, so no real resume or Evidence shows.
+def screenshot_profile(page, out: pathlib.Path, size: str):
+    def invented(route: Route):
+        route.fulfill(json=PROFILE)
+
+    page.route("**/api/profile", invented)
+    page.reload()  # Read again, so the screen and the avatar both get the invented Profile.
+    page.get_by_role("navigation", name="Pages").get_by_role("button", name="Profile", exact=True).click()
+    page.get_by_role("region", name="What We Understood").wait_for()
+    page.wait_for_load_state("networkidle")
+    page.mouse.move(400, 0)  # Off the icon bar, so its tooltip doesn't cover the cards.
+    page.screenshot(path=str(out / f"{size}-profile-filled.png"), full_page=True)
+    page.unroute("**/api/profile", invented)  # Only this one: the invented name stays.
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -150,6 +167,7 @@ def main():
                 page.screenshot(path=str(out / f"{size}-{slug}.png"), full_page=True)
             screenshot_pack(page, out, size)
             screenshot_tracking(page, out, size)
+            screenshot_profile(page, out, size)
             screenshot_postings(page, out, size)
             if page.get_by_role("button", name="Your Profile").inner_text().strip() != INITIALS:
                 errors.append(f"{size}: the avatar doesn't show the Profile name's initials")
@@ -157,7 +175,7 @@ def main():
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states and {len(TRACKING_SCREENS)} tracking screens at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states, {len(TRACKING_SCREENS)} tracking screens and the filled-in Profile at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 

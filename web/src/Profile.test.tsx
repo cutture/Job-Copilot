@@ -55,6 +55,32 @@ afterEach(() => {
 });
 
 describe("Profile setup", () => {
+  it("puts Save Profile in its own header, ready once the Profile has loaded", async () => {
+    serve();
+    render(<Profile />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save Profile" }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText("Python Developer at Example Co");
+    expect((screen.getByRole("button", { name: "Save Profile" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps each part of the Profile in its own card", async () => {
+    serve({ ...baseProfile, extraction_status: "failed" });
+    render(<Profile />);
+
+    const card = async (name: string) => within(await screen.findByRole("region", { name }));
+    (await card("Your Resume")).getByRole("button", { name: "Try reading it again" });
+    (await card("Your Resume")).getByLabelText("Upload your resume (PDF or DOCX)");
+    (await card("What We Understood")).getByLabelText("GitHub username");
+    (await card("What We Understood")).getByRole("button", { name: "Add as self-reported" });
+    (await card("Facts About You")).getByLabelText("Your name");
+    (await card("Facts About You")).getByRole("button", { name: "Add a resume section" });
+    (await card("What You're Looking For")).getByRole("button", { name: "Add a currency" });
+    (await card("What You're Looking For")).getByLabelText("Search Window, in days");
+    (await card("Delete Everything")).getByLabelText("Type DELETE to confirm");
+  });
+
   it("shows the resume beside what was understood, marking self-reported Evidence", async () => {
     serve();
     render(<Profile />);
@@ -315,8 +341,9 @@ describe("GitHub", () => {
 
     expect(await screen.findByText(/Connected as/)).toBeTruthy();
     const item = screen.getByText("GitHub project rag-search: Hybrid retrieval.").closest("li")!;
-    expect(item.textContent).toContain("GitHub ·");
-    expect(item.textContent).toContain("Not confirmed");
+    // Marked with a GitHub pill beside its Not confirmed one.
+    expect(within(item).getByText("GitHub").className).toBe("pill");
+    expect(within(item).getByText("Not confirmed").className).toBe("pill pill-amber");
     expect(calls.find((c) => c.url === "/api/github")?.body).toBe('{"username":"invented-person"}');
     expect(screen.getByRole("button", { name: "Refresh from GitHub" })).toBeTruthy();
     expect(screen.getByText(/Connected as/).textContent).toContain("invented-person, 1 repository read.");

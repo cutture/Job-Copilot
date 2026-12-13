@@ -1,0 +1,35 @@
+{
+  "resume_filename": "alex-example-resume.pdf",
+  "resume_text": "Alex Example\nalex@example.com\n\nExperience\nApplied AI Engineer, Northwind Labs, 2022 to now\n- Built a retrieval service in Python serving 40 teams\n- Added evaluation checks to every model release\n\nData Engineer, Contoso, 2019 to 2022\n- Moved nightly batch jobs to a streaming pipeline\n\nEducation\nBSc Computer Science, Example University",
+  "extraction_status": "done",
+  "name": "Alex Example",
+  "contact": "alex@example.com · +1 555 0100 · Remote",
+  "work_authorization": "Citizen of the country of residence",
+  "lives_in": "Example City",
+  "education": "BSc Computer Science",
+  "languages": ["English", "Spanish"],
+  "seniority": "Senior",
+  "roles": ["Applied AI Engineer", "ML Engineer", "retrieval"],
+  "work_type": "employment_and_freelance",
+  "min_pay": [
+    {"currency": "USD", "yearly": 150000, "hourly": 90},
+    {"currency": "EUR", "yearly": 130000, "hourly": null}
+  ],
+  "location_arrangements": ["remote", "hybrid"],
+  "location_places": ["Example City", "Remote"],
+  "search_window_days": 7,
+  "accent_colour": "navy",
+  "custom_sections": ["Open Source"],
+  "show_photo": false,
+  "has_photo": false,
+  "photo_from_resume": false,
+  "github_username": "alex-example",
+  "evidence": [
+    {"id": 1, "text": "Built a retrieval service in Python serving 40 teams", "origin": "resume", "confirmed": true},
+    {"id": 2, "text": "Added evaluation checks to every model release", "origin": "resume", "confirmed": false},
+    {"id": 3, "text": "Moved nightly batch jobs to a streaming pipeline", "origin": "resume", "confirmed": true},
+    {"id": 4, "text": "Ran Kubernetes services in production", "origin": "self_reported", "confirmed": true},
+    {"id": 5, "text": "GitHub project rag-search: Hybrid retrieval over invented documents.", "origin": "github", "confirmed": false},
+    {"id": 6, "text": "GitHub project dotfiles: (no description)", "origin": "github", "confirmed": false}
+  ]
+}

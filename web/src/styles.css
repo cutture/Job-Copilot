@@ -1194,8 +1194,167 @@ a.btn {
   background: var(--accent);
 }
 
+/* Profile: two stacks of cards, Delete Everything across the foot. */
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+  margin-bottom: var(--gap);
+}
+
+/* Inside these cards the stack sets the spacing, and buttons keep their own width. */
+.profile-card > p,
+.danger-card > p {
+  margin: 0;
+}
+
+.profile-card > button,
+.profile-block > button {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+.profile-card .card-head {
+  flex-wrap: wrap;
+}
+
+.profile-card .card-head h2 {
+  white-space: nowrap;
+}
+
+input[type="file"] {
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.field-grid p {
+  margin: 4px 0 0;
+}
+
+.profile-block {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.profile-block legend {
+  float: left;
+  width: 100%;
+  font-weight: 600;
+}
+
+.grow {
+  flex: 1;
+}
+
+.narrow-input {
+  width: 8em;
+}
+
+.resume-text {
+  max-height: 520px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: Georgia, serif;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.github {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.github-input {
+  width: 12em;
+}
+
+.evidence-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evidence-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.evidence-row p {
+  margin: 0;
+}
+
+.evidence-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pay-row {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.pay-alert {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--amber);
+}
+
+.chip-check {
+  gap: 6px;
+  cursor: pointer;
+}
+
+.danger-card {
+  border-color: var(--red);
+}
+
+.danger-card h2 {
+  color: var(--red);
+}
+
 /* Narrow windows: panels stack and the icon bar moves to the top. */
 @media (max-width: 1023px) {
+  .profile-grid,
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .postings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
