@@ -15,6 +15,7 @@ from tests.conftest import TEST_DB, FakeProvider
 from tests.test_evals import OWNER, cases_file
 from tests.test_filter import facts, filter_posting, prefer
 from tests.test_my_sections import ready_pack
+from tests.test_rating import POSTING
 from tests.test_search import FakeBoards, boards, job, listed, search, watch
 
 __all__ = ["boards"]  # A fixture the Source journey below uses.
@@ -119,14 +120,12 @@ def test_a_source_posting_retention_deletes_isnt_added_back(
 def test_retention_leaves_no_queued_work_for_what_it_deletes(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    gone = filter_posting(client, provider, facts())
-    with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute(
-            """INSERT INTO jobs (user_id, kind, payload)
-               SELECT user_id, 'rate_match', jsonb_build_object('job_posting_id', id::text)
-               FROM job_postings WHERE id = %s""",
-            (gone["id"],),
-        )
+    # Pasting queues the posting's processing; no worker runs it before retention does.
+    gone = client.post("/api/job-postings", json={"text": POSTING}).json()
+    assert (
+        count("SELECT count(*) FROM jobs WHERE payload ->> 'job_posting_id' = %s", (gone["id"],))
+        == 1
+    )
     age("job_postings", "expired_at", 91)
 
     retention.clean_up()

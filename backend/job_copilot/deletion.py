@@ -163,7 +163,8 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
             (_removed_note(source), user_id, applied),
         )
         # The deleted postings' IDs aren't remembered either.
-        postings.remove(conn, user_id, [i for i in every if i not in applied], remember=False)
+        kept = set(applied)
+        postings.remove(conn, user_id, [i for i in every if i not in kept], remember=False)
     return DeletedCopies(deleted=len(every) - len(applied), kept_for_applications=len(applied))
 
 

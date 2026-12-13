@@ -50,7 +50,7 @@ def remove(conn: Any, user_id: UUID, posting_ids: list[Any], *, remember: bool) 
         conn.execute(
             """INSERT INTO deleted_postings (user_id, source, external_id)
                SELECT p.user_id, p.source, p.external_id FROM job_postings p
-               WHERE p.user_id = %s AND p.id = ANY(%s) AND p.external_id IS NOT NULL
+               WHERE p.user_id = %s AND p.id = ANY(%s) AND p.external_id <> ''
                ON CONFLICT DO NOTHING""",
             (user_id, posting_ids),
         )
