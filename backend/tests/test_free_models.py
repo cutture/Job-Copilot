@@ -266,7 +266,7 @@ def test_a_rate_limited_free_model_is_waited_for_and_asked_again(
     def limited_then_answer(
         model: str, messages: Any, max_tokens: int, step: str
     ) -> gateway.ProviderAnswer:
-        provider.received.append({"model": model})
+        provider.received.append({"model": model, "step": step})
         error = next(limited, None)
         if error:
             raise error

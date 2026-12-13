@@ -83,7 +83,7 @@ class FakeProvider:
     input_tokens: int = 10
     output_tokens: int = 5
     error: Exception | None = None
-    # Errors for particular models only.
+    # Errors for particular models, or for every model on a Model step, such as "rating".
     errors: dict[str, Exception] = field(default_factory=dict)
     received: list[dict[str, Any]] = field(default_factory=list)
     # Answers for particular models, when a test is about which model answers.
@@ -110,8 +110,8 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
             fake.during()
         if fake.error:
             raise fake.error
-        if model in fake.errors:
-            raise fake.errors[model]
+        if model in fake.errors or step in fake.errors:
+            raise fake.errors.get(model) or fake.errors[step]
         text = fake.answers.get(model, fake.steps.get(step, fake.text))
         task = task_of(messages)
         text = fake.tasks.get(task, text) if task else text

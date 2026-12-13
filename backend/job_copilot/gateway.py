@@ -195,8 +195,13 @@ def step_label(step: str) -> str:
     return STEPS[step].label if step in STEPS else step
 
 
+def model_step(call: str) -> str:
+    """The Model step a call is made on, such as "rating" for a Rescore."""
+    return STEP_OF.get(call, call)
+
+
 def step_for(call: str) -> ModelStep:
-    return STEPS[STEP_OF.get(call, call)]
+    return STEPS[model_step(call)]
 
 
 class Challenger(NamedTuple):
@@ -575,7 +580,7 @@ def complete(
     failure = ""
     out_of_credit = False
     try:
-        answer = call_provider(model, messages, max_output_tokens, STEP_OF.get(step, step))
+        answer = call_provider(model, messages, max_output_tokens, model_step(step))
     except Exception as error:
         failure = type(error).__name__
         out_of_credit = _out_of_credit(failure, error)
@@ -723,7 +728,7 @@ def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
     settings = model_settings(user_id)
     with connect() as conn:
         cap, spent = cap_and_spent(conn, settings_owner(user_id))
-    ordered = _ordered(user_id, STEP_OF.get(step, step), models)
+    ordered = _ordered(user_id, model_step(step), models)
     return [m for m in ordered if not _skip(m, data_class, settings)], cap - spent
 
 
@@ -867,8 +872,8 @@ def complete_first(
     Retention is confirmed, and for a paid model at the cap or when its credit ran out today.
     Eval Cases stop at their own cap instead, so they never test a model the person isn't using.
     """
-    model_step = STEP_OF.get(step, step)
-    record = STEPS.get(model_step)
+    on_step = model_step(step)
+    record = STEPS.get(on_step)
     if record:
         # A test or the live check may name its own list, but never a weaker data class.
         if data_class is DataClass.POSTING and record.data_class is DataClass.PERSONAL:
@@ -877,10 +882,10 @@ def complete_first(
         data_class = record.data_class if data_class is None else data_class
     if models is None or data_class is None:
         raise ValueError(f"{step} has no model step, so its models and data class must be named")
-    until = dict(paused_steps(user_id)).get(model_step)
+    until = dict(paused_steps(user_id)).get(on_step)
     if until:
-        raise StepPaused(f"{step_label(model_step)} is paused until {until:%H:%M} UTC")
-    models = _ordered(user_id, model_step, models)
+        raise StepPaused(f"{step_label(on_step)} is paused until {until:%H:%M} UTC")
+    models = _ordered(user_id, on_step, models)
     for model in models:
         if not eligible(model, data_class):
             raise NotEligible(f"{model} may not receive {data_class.value} data")
@@ -905,8 +910,8 @@ def complete_first(
                 )
                 used = _used.get()
                 if used is not None:
-                    used[model_step] = completion.model
-                _succeeded(user_id, model_step)
+                    used[on_step] = completion.model
+                _succeeded(user_id, on_step)
                 return completion
             except CapReached:
                 if user_id == EVAL_USER_ID:
@@ -926,7 +931,7 @@ def complete_first(
                 failures.append(str(error))
             break
     if called_and_failed:
-        _failed(user_id, model_step)
+        _failed(user_id, on_step)
     raise ModelUnavailable(
         "; ".join(failures) or "No model is set up for this step", _reason_of_all(reasons)
     )

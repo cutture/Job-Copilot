@@ -139,7 +139,7 @@ def test_retrying_a_match_that_wasnt_rated_resumes_rating_at_once(
     client: TestClient, provider: FakeProvider
 ) -> None:
     provider.steps = {"filter": facts()}
-    provider.errors = {gateway.HAIKU: TimeoutError()}
+    provider.errors = {"rating": TimeoutError()}
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
     while worker.run_once():
         pass
