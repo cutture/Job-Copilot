@@ -6,7 +6,7 @@
 It writes nothing: the browser is shown an invented Profile name, so the avatar shows initials
 and no real name appears in the screenshots, and an invented Application, from screenshot_pack.json,
 whose Pack is shown ready, being written, waiting and with no Pack. Job Postings is also shown with
-an invented Watchlist, Check-ins and runs left, from screenshot_postings.json, and on first run. Run it against a branch's own Compose
+an invented Watchlist, Check-ins, runs left and Matches, from screenshot_postings.json, and on first run. Run it against a branch's own Compose
 project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
@@ -26,8 +26,13 @@ INITIALS = "AE"
 PACK = json.loads((pathlib.Path(__file__).parent / "screenshot_pack.json").read_text(encoding="utf-8"))
 PACK_ID = PACK["application"]["id"]
 POSTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_postings.json").read_text(encoding="utf-8"))
-# Job Postings with an invented posting, then on first run.
-POSTINGS_STATES = {"postings-watchlist": POSTINGS["postings"], "postings-first-run": []}
+# Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
+# then on first run. Each: the postings listed, and whether the header's boxes are opened.
+POSTINGS_STATES = {
+    "postings-matches": (POSTINGS["postings"], False),
+    "postings-open": (POSTINGS["postings"], True),
+    "postings-first-run": ([], False),
+}
 # An invented warning; the app's own wording comes from the API.
 WAITING = "Our AI models couldn't write this Pack just now. We'll try again on its own."
 # The Pack's states, shaped as the Application read returns them.
@@ -70,8 +75,7 @@ def screenshot_pack(page, out: pathlib.Path, size: str):
         page.unroute(pattern)
 
 
-# Job Postings with an invented Watchlist, Check-ins and runs left, its paste box and Check-ins
-# open; then on first run, with no Job Postings at all.
+# Job Postings with an invented Watchlist, Check-ins, runs left and Matches, in each state above.
 def screenshot_postings(page, out: pathlib.Path, size: str):
     listed = {"postings": POSTINGS["postings"]}
     routes = {
@@ -82,12 +86,12 @@ def screenshot_postings(page, out: pathlib.Path, size: str):
     }
     for pattern, handler in routes.items():
         page.route(pattern, handler)
-    for name, postings in POSTINGS_STATES.items():
+    for name, (postings, opened) in POSTINGS_STATES.items():
         listed["postings"] = postings
         page.reload()  # The app opens on Job Postings.
         page.get_by_role("region", name="Watchlist").wait_for()
         page.wait_for_load_state("networkidle")
-        if postings:
+        if opened:
             page.get_by_role("button", name="Paste a Job Posting").click()
             page.get_by_role("button", name=f"+{len(POSTINGS['check_ins']) - 1} more").click()
         page.screenshot(path=str(out / f"{size}-{name}.png"), full_page=True)

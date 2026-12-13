@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import type { ReactNode } from "react";
 import { send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { KINDS, RESULTS, dollars } from "./labels";
@@ -46,6 +46,8 @@ export type PostingOrigin = {
 export type RatedPosting = PostingOrigin & {
   id: string;
   title: string;
+  // How the posting's pay compares with the Minimum Pay, when it says.
+  salary_note?: string | null;
   posting_type: "employment" | "freelance" | null;
   match: Match;
   // The Application started by clicking Apply, if there is one.
@@ -98,13 +100,13 @@ function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () =>
 
   const matches = (n: number) => `${n} ${n === 1 ? "Match" : "Matches"}`;
   return (
-    <div role="alertdialog" aria-label="Rescore" style={{ ...card, background: "#f5f7fa" }}>
+    <div role="alertdialog" aria-label="Rescore" className="rescore-dialog">
       {error && <p role="alert">{error}</p>}
       {!estimate && !error && <p>Working out the cost…</p>}
       {estimate && estimate.count === 0 && <p>None of these can be Rescored: a Match you've applied to keeps its rating.</p>}
       {estimate && estimate.count > 0 && (
         <>
-          <p style={{ marginTop: 0 }}>
+          <p>
             {estimate.model === null ? (
               <>No model can take a Rescore right now. Check your model settings, then try again.</>
             ) : (
@@ -120,35 +122,43 @@ function RescoreDialog({ ids, onDone, onCancel }: { ids: string[]; onDone: () =>
             )}
           </p>
           {estimate.full_ratings > 0 && (
-            <p style={{ fontSize: 13 }}>
+            <p className="small">
               {matches(estimate.full_ratings)} {estimate.full_ratings === 1 ? "was" : "were"} rated before Rescore
               existed, so {estimate.full_ratings === 1 ? "it's" : "they're"} rated in full this once, which costs a
               little more.
             </p>
           )}
           {estimate.count < ids.length && (
-            <p style={{ fontSize: 13 }}>
+            <p className="small">
               {matches(ids.length - estimate.count)} you've applied to keep their rating.
             </p>
           )}
         </>
       )}
-      <button disabled={!estimate || estimate.count === 0 || estimate.model === null} onClick={confirm}>
-        Rescore
-      </button>{" "}
-      <button onClick={onCancel}>Cancel</button>
+      <div className="row">
+        <button
+          className="btn btn-small btn-primary"
+          disabled={!estimate || estimate.count === 0 || estimate.model === null}
+          onClick={confirm}
+        >
+          Rescore
+        </button>
+        <button className="btn btn-small" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
 
 const BANDS: Band[] = ["High", "Medium", "Low"];
-const BAND_COLOURS: Record<Band, CSSProperties> = {
-  High: { background: "#dff5e3", color: "#14622a" },
-  Medium: { background: "#fff3c4", color: "#6b4e00" },
-  Low: { background: "#fdecea", color: "#8a1c12" },
+const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
+const RESULT_PILLS: Record<Result, string> = {
+  met: "pill pill-green",
+  partial: "pill pill-amber",
+  missing: "pill pill-red",
+  unknown: "pill pill-red",
 };
-const card: CSSProperties = { border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 8 };
-const badge: CSSProperties = { fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 10, marginRight: 4, background: "#e4e7eb" };
 const DAY_MS = 86_400_000;
 
 export function age(posting: PostingOrigin): string {
@@ -180,19 +190,68 @@ export function Origin({ posting }: { posting: PostingOrigin }) {
   );
 }
 
+// The Band, the kind of work, Nearby and Profile changed, as pills.
 function Badges({ posting }: { posting: RatedPosting }) {
   return (
-    <>
-      <span style={{ ...badge, ...BAND_COLOURS[posting.match.band] }}>{posting.match.band}</span>
+    <span className="tags">
+      <span className={BAND_PILLS[posting.match.band]}>{posting.match.band}</span>
       {posting.posting_type && (
-        <span style={badge}>{posting.posting_type === "freelance" ? "Freelance" : "Employment"}</span>
+        <span className="pill">{posting.posting_type === "freelance" ? "Freelance" : "Employment"}</span>
       )}
       {posting.nearby && (
-        <span style={badge} title="In the same state or region as a place you chose, rather than in it">
+        <span className="pill pill-cyan" title="In the same state or region as a place you chose, rather than in it">
           Nearby
         </span>
       )}
-    </>
+      {posting.match.profile_changed && <span className="pill pill-amber">Profile changed</span>}
+    </span>
+  );
+}
+
+export function deleteQuestion(posting: { application_id?: string | null }): string {
+  return posting.application_id
+    ? "Delete this Job Posting? Its Application and Application Pack go too."
+    : "Delete this Job Posting?";
+}
+
+// How many Requirements are Met, of all of them, as a ring; Partial and Unknown aren't Met.
+function Ring({ met, total }: { met: number; total: number }) {
+  const r = 26;
+  const length = 2 * Math.PI * r;
+  const filled = total ? (length * met) / total : 0;
+  return (
+    <div className="ring" role="img" aria-label={`Requirements met: ${met} of ${total}`}>
+      <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
+        <circle cx="32" cy="32" r={r} className="ring-track" />
+        <circle
+          cx="32"
+          cy="32"
+          r={r}
+          className="ring-fill"
+          strokeDasharray={`${filled} ${length}`}
+          transform="rotate(-90 32 32)"
+        />
+      </svg>
+      <span className="ring-text" aria-hidden="true">
+        <span className="mono">
+          {met} of {total}
+        </span>
+        <span className="ring-label">Requirements met</span>
+      </span>
+    </div>
+  );
+}
+
+// "No Hard Blockers", "Hard Blockers met", or each Hard Blocker not Met with its Result.
+function HardBlockers({ requirements }: { requirements: Requirement[] }) {
+  const blockers = requirements.filter((r) => r.kind === "hard_blocker");
+  const unmet = blockers.filter((r) => r.result !== "met");
+  if (!blockers.length) return <p className="small muted">No Hard Blockers</p>;
+  if (!unmet.length) return <p className="small hard-ok">Hard Blockers met</p>;
+  return (
+    <p className="small hard-unmet">
+      Hard Blocker not met: {unmet.map((r) => `${r.requirement} (${RESULTS[r.result]})`).join(", ")}
+    </p>
   );
 }
 
@@ -204,113 +263,137 @@ type DetailProps = {
   onDelete: (posting: RatedPosting) => void;
 };
 
-export function deleteQuestion(posting: { application_id?: string | null }): string {
-  return posting.application_id
-    ? "Delete this Job Posting? Its Application and Application Pack go too."
-    : "Delete this Job Posting?";
+// The middle column: the Fit card, then Why it fits and Held back by.
+function Fit({ posting, onApply, onRescore }: Omit<DetailProps, "onAddToProfile" | "onDelete">) {
+  const { match } = posting;
+  const met = match.requirements.filter((r) => r.result === "met").length;
+  return (
+    <div className="stack">
+      <section aria-label="Fit" className="card fit">
+        <h2>{posting.title}</h2>
+        <p className="small muted">
+          <Origin posting={posting} /> · {age(posting)}
+        </p>
+        {posting.salary_note && <p className="small salary-note">{posting.salary_note}</p>}
+        <Badges posting={posting} />
+        <div className="fit-score">
+          <Ring met={met} total={match.requirements.length} />
+          <HardBlockers requirements={match.requirements} />
+        </div>
+        <button className="btn btn-primary fit-apply" onClick={() => onApply(posting)}>
+          {posting.application_id ? "Open Application Pack" : "Apply"}
+        </button>
+        <p className="small muted">Apply writes your Application Pack. Nothing is submitted.</p>
+        {match.profile_changed && (
+          <p className="small banner banner-warning">
+            Profile changed: {PROFILE_CHANGES[match.profile_change ?? "unrecorded"]} A Rescore judges it against your
+            Profile now.
+          </p>
+        )}
+        {match.previous_band && match.previous_band !== match.band && (
+          <p className="small">Rescored: was {match.previous_band}.</p>
+        )}
+        {!posting.application_id &&
+          (posting.rescoring ? (
+            <p className="small">Rescoring…</p>
+          ) : (
+            <div className="row">
+              <button className="btn btn-small" onClick={() => onRescore([posting.id])}>
+                Rescore
+              </button>
+              <span className="small muted">Judges it again against your Profile now. You'll see the cost first.</span>
+            </div>
+          ))}
+        <p className="small muted disclaimer">
+          Interview Likelihood is an estimate of how well your Evidence covers the posting. It doesn't predict the
+          employer's decision.
+        </p>
+      </section>
+      <section className="card">
+        <h3>Why it fits</h3>
+        <ul className="fit-list">
+          {match.reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </section>
+      {(match.gaps.length > 0 || match.profile_prompts.length > 0) && (
+        <section className="card">
+          <h3>Held back by</h3>
+          <ul className="fit-list held-back">
+            {match.gaps.map((gap) => (
+              <li key={gap}>{gap}</li>
+            ))}
+            {match.profile_prompts.map((ask) => (
+              <li key={ask} className="prompt">
+                {ask}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
 }
 
-function Detail({ posting, onAddToProfile, onApply, onDelete, onRescore }: DetailProps) {
-  const { match } = posting;
+// The right column: each Requirement, its Result and the Evidence behind it, and Delete Posting.
+function RequirementResults({ posting, onAddToProfile, onDelete }: Omit<DetailProps, "onApply" | "onRescore">) {
   return (
-    <div style={{ ...card, position: "sticky", top: 8 }}>
-      <h2 style={{ marginTop: 0 }}>{posting.title}</h2>
-      <Badges posting={posting} />
-      {match.profile_changed && (
-        <p style={{ fontSize: 13, background: "#fff8e1", padding: "4px 8px" }}>
-          Profile changed: {PROFILE_CHANGES[match.profile_change ?? "unrecorded"]} A Rescore judges it against your
-          Profile now.
-        </p>
-      )}
-      {match.previous_band && match.previous_band !== match.band && (
-        <p style={{ fontSize: 13 }}>Rescored: was {match.previous_band}.</p>
-      )}
-      {!posting.application_id &&
-        (posting.rescoring ? (
-          <p style={{ fontSize: 13 }}>Rescoring…</p>
-        ) : (
-          <p>
-            <button onClick={() => onRescore([posting.id])}>Rescore</button>{" "}
-            <span style={{ fontSize: 13 }}>Judges it again against your Profile now. You'll see the cost first.</span>
-          </p>
-        ))}
-      <div style={{ fontSize: 13 }}>
-        <Origin posting={posting} /> · {age(posting)}
+    <section aria-label="Requirement Results" className="card requirements">
+      <div className="card-head">
+        <h2>Requirement Results</h2>
+        <ConfirmDelete label="Delete Posting" question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
       </div>
-      <p>
-        <button
-          style={{ background: "#1f5fbf", borderColor: "#1f5fbf", color: "#fff" }}
-          onClick={() => onApply(posting)}
-        >
-          {posting.application_id ? "Open Application Pack" : "Apply"}
-        </button>{" "}
-        <span style={{ fontSize: 13 }}>Apply writes your Application Pack. Nothing is submitted.</span>{" "}
-        <ConfirmDelete question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
-      </p>
-      <ul>
-        {match.reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
-        ))}
-      </ul>
-      {match.gaps.length > 0 && <p style={{ fontSize: 13 }}>Gaps: {match.gaps.join("; ")}</p>}
-      {match.profile_prompts.map((ask) => (
-        <p key={ask} style={{ fontSize: 13, background: "#fff8e1", padding: "4px 8px" }}>
-          {ask}
-        </p>
+      {posting.match.requirements.map((r) => (
+        <div key={`${r.kind}-${r.requirement}`} className="requirement">
+          <div className="requirement-head">
+            <b>{r.requirement}</b>
+            <span className={r.kind === "hard_blocker" ? "pill pill-red" : "pill"}>{KINDS[r.kind]}</span>
+            <span className={RESULT_PILLS[r.result]}>{RESULTS[r.result]}</span>
+          </div>
+          <div className="quote small">{r.quote ? `“${r.quote}”` : "Taken as required: the posting names no language"}</div>
+          {r.gap && <div className="small muted">{r.gap}</div>}
+          {r.evidence.length > 0 ? (
+            <ul className="evidence">
+              {r.evidence.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          ) : r.profile_field ? (
+            <div className="row">
+              <span className="small muted">Not in your Profile</span>
+              <button className="btn btn-small" onClick={() => onAddToProfile("")}>
+                Update your Profile
+              </button>
+            </div>
+          ) : (
+            <div className="row">
+              <span className="small muted">No Evidence found</span>
+              <button className="btn btn-small" onClick={() => onAddToProfile(r.requirement)}>
+                Add to Profile
+              </button>
+            </div>
+          )}
+        </div>
       ))}
-      <table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <thead>
-          <tr>
-            <th style={{ textAlign: "left" }}>Requirement</th>
-            <th style={{ textAlign: "left" }}>Result</th>
-            <th style={{ textAlign: "left" }}>Evidence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {match.requirements.map((r) => (
-            <tr key={`${r.kind}-${r.requirement}`} style={{ borderTop: "1px solid #e4e7eb", verticalAlign: "top" }}>
-              <td>
-                <b>{r.requirement}</b>
-                <div style={{ fontSize: 13 }}>{KINDS[r.kind]}</div>
-                <div style={{ fontSize: 13, borderLeft: "3px solid #9aa5b1", paddingLeft: 6 }}>
-                  {r.quote ? `“${r.quote}”` : "Taken as required: the posting names no language"}
-                </div>
-              </td>
-              <td>
-                {RESULTS[r.result]}
-                {r.gap && <div style={{ fontSize: 13 }}>{r.gap}</div>}
-              </td>
-              <td>
-                {r.evidence.length > 0 ? (
-                  r.evidence.map((item) => <div key={item}>{item}</div>)
-                ) : r.profile_field ? (
-                  <>
-                    <div style={{ fontSize: 13 }}>Not in your Profile</div>
-                    <button onClick={() => onAddToProfile("")}>Update your Profile</button>
-                  </>
-                ) : (
-                  <>
-                    <div style={{ fontSize: 13 }}>No Evidence found</div>
-                    <button onClick={() => onAddToProfile(r.requirement)}>Add to Profile</button>
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    </section>
   );
 }
 
 export function Matches({
   postings,
+  watchlist,
+  pending,
   onAddToProfile,
   onApply,
   onDelete,
   onRescored,
 }: {
   postings: RatedPosting[];
+  // Shown above the Matches card, in the left column.
+  watchlist?: ReactNode;
+  // The postings not rated yet and the Filtered Postings, at the foot of the Matches card.
+  pending?: ReactNode;
   // Opens the Profile, with an Evidence item started from `draft` when it isn't empty.
   onAddToProfile: (draft: string) => void;
   // Starts the posting's Application, or opens the one already started.
@@ -328,7 +411,6 @@ export function Matches({
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = sorted.find((p) => p.id === selectedId) ?? sorted.find((p) => p.match.band !== "Low") ?? sorted[0];
-  if (!selected) return null;
   // A Match already applied to keeps the rating it had at Apply.
   const open = sorted.filter((p) => !p.application_id);
   const allTicked = open.length > 0 && open.every((p) => ticked.has(p.id));
@@ -339,9 +421,14 @@ export function Matches({
       else next.delete(id);
       return next;
     });
+  const inBand = (band: Band) => sorted.filter((p) => p.match.band === band);
+  const counts = (["High", "Medium"] as const)
+    .filter((band) => inBand(band).length)
+    .map((band) => `${inBand(band).length} ${band}`)
+    .join(" · ");
 
   const row = (posting: RatedPosting) => (
-    <div key={posting.id} style={{ ...card, outline: posting.id === selected.id ? "2px solid #1f5fbf" : undefined }}>
+    <div key={posting.id} className={posting.id === selected?.id ? "match-row selected" : "match-row"}>
       {!posting.application_id && (
         <input
           type="checkbox"
@@ -349,85 +436,101 @@ export function Matches({
           checked={ticked.has(posting.id)}
           onChange={(event) => tick(posting.id, event.target.checked)}
         />
-      )}{" "}
-      <b>{posting.title}</b>
-      {posting.rescoring && <span style={{ fontSize: 13 }}> Rescoring…</span>}
+      )}
+      <div className="match-body">
+        <button
+          className="match-title"
+          aria-label={`View ${posting.title}`}
+          aria-current={posting.id === selected?.id ? "true" : undefined}
+          onClick={() => setSelectedId(posting.id)}
+        >
+          {posting.title}
+        </button>
+        <Badges posting={posting} />
+        <span className="small muted">
+          <Origin posting={posting} /> · {age(posting)}
+        </span>
+      </div>
+      {posting.rescoring && <span className="small muted">Rescoring…</span>}
       {!posting.application_id && !posting.rescoring && (
-        <button aria-label={`Rescore ${posting.title}`} onClick={() => setDialogIds([posting.id])}>
+        <button className="btn btn-small" aria-label={`Rescore ${posting.title}`} onClick={() => setDialogIds([posting.id])}>
           Rescore
         </button>
       )}
-      <div>
-        <Badges posting={posting} />
-        <span style={{ fontSize: 13 }}>{age(posting)}</span>
-      </div>
-      <button aria-label={`View ${posting.title}`} onClick={() => setSelectedId(posting.id)}>
-        View
-      </button>
     </div>
   );
-  const inBand = (band: Band) => sorted.filter((p) => p.match.band === band);
 
   return (
-    <section>
-      {open.length > 0 && (
-        <p>
-          <label>
-            <input
-              type="checkbox"
-              checked={allTicked}
-              onChange={(event) => setTicked(event.target.checked ? new Set(open.map((p) => p.id)) : new Set())}
-            />{" "}
-            Select all you haven't applied to
-          </label>{" "}
-          <button disabled={ticked.size === 0} onClick={() => setDialogIds([...ticked])}>
-            Rescore selected ({ticked.size})
-          </button>{" "}
-          <span style={{ fontSize: 13 }}>Nothing rescores automatically.</span>
-        </p>
-      )}
-      {dialogIds && (
-        <RescoreDialog
-          ids={dialogIds}
-          onCancel={() => setDialogIds(null)}
-          onDone={() => {
-            setDialogIds(null);
-            setTicked(new Set());
-            onRescored?.();
-          }}
-        />
-      )}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(260px, 2fr) 3fr", gap: 12, alignItems: "start" }}>
-        <div>
-          {(["High", "Medium"] as const).map((band) => (
-            <div key={band}>
-              <h3>
-                {band} ({inBand(band).length})
-              </h3>
-              {inBand(band).map(row)}
+    <div className="postings-grid">
+      <div className="stack">
+        {watchlist}
+        <section aria-label="Matches" className="card matches">
+          <div className="card-head">
+            <h2>Matches</h2>
+            {counts && <span className="small muted mono">{counts}</span>}
+          </div>
+          {open.length > 0 && (
+            <div className="row bulk">
+              <label className="check small">
+                <input
+                  type="checkbox"
+                  checked={allTicked}
+                  onChange={(event) => setTicked(event.target.checked ? new Set(open.map((p) => p.id)) : new Set())}
+                />
+                Select all you haven't applied to
+              </label>
+              {ticked.size > 0 && (
+                <>
+                  <button className="btn btn-small btn-primary" onClick={() => setDialogIds([...ticked])}>
+                    Rescore selected ({ticked.size})
+                  </button>
+                  <span className="small muted">Nothing rescores automatically.</span>
+                </>
+              )}
             </div>
-          ))}
+          )}
+          {dialogIds && (
+            <RescoreDialog
+              ids={dialogIds}
+              onCancel={() => setDialogIds(null)}
+              onDone={() => {
+                setDialogIds(null);
+                setTicked(new Set());
+                onRescored?.();
+              }}
+            />
+          )}
+          {!sorted.length && <p className="small muted">No Matches yet.</p>}
+          {(["High", "Medium"] as const).map(
+            (band) =>
+              inBand(band).length > 0 && (
+                <div key={band}>
+                  <h3 className="band-heading">
+                    {band} ({inBand(band).length})
+                  </h3>
+                  {inBand(band).map(row)}
+                </div>
+              ),
+          )}
           {inBand("Low").length > 0 && (
             <>
-              <button aria-expanded={showLow} onClick={() => setShowLow(!showLow)}>
+              <button className="btn btn-small btn-ghost" aria-expanded={showLow} onClick={() => setShowLow(!showLow)}>
                 {showLow ? "Hide" : "Show"} Low ({inBand("Low").length})
               </button>
               {showLow && inBand("Low").map(row)}
             </>
           )}
-        </div>
-        <Detail
-          posting={selected}
-          onAddToProfile={onAddToProfile}
-          onApply={onApply}
-          onDelete={onDelete}
-          onRescore={setDialogIds}
-        />
+          {pending}
+        </section>
       </div>
-      <p style={{ fontSize: 13 }}>
-        Interview Likelihood is an estimate of how well your Evidence covers the posting. It doesn't predict the
-        employer's decision.
-      </p>
-    </section>
+      {selected ? (
+        <>
+          <Fit posting={selected} onApply={onApply} onRescore={setDialogIds} />
+          <RequirementResults posting={selected} onAddToProfile={onAddToProfile} onDelete={onDelete} />
+        </>
+      ) : (
+        <p className="card pick-match muted">Pick a Match to see why it fits</p>
+      )}
+    </div>
   );
 }

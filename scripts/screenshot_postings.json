@@ -1,14 +1,28 @@
 {
-  "search": { "runs_left": 3, "daily_limit": 5, "searching": false },
+  "search": {
+    "runs_left": 3,
+    "daily_limit": 5,
+    "searching": false
+  },
   "watchlist": [
-    { "id": "w1", "name": "Northwind Labs", "source": "Greenhouse", "failure": null },
+    {
+      "id": "w1",
+      "name": "Northwind Labs",
+      "source": "Greenhouse",
+      "failure": null
+    },
     {
       "id": "w2",
       "name": "Contoso",
       "source": "Lever",
       "failure": "We couldn't reach Contoso on Lever. We'll try again on the next search."
     },
-    { "id": "w3", "name": "Jobicy", "source": "Jobicy", "failure": null }
+    {
+      "id": "w3",
+      "name": "Jobicy",
+      "source": "Jobicy",
+      "failure": null
+    }
   ],
   "check_ins": [
     {
@@ -17,10 +31,294 @@
       "employer": "Northwind Labs",
       "submitted_at": "2026-10-20T10:00:00Z"
     },
-    { "application_id": "c2", "title": "ML Engineer", "employer": "Contoso", "submitted_at": "2026-10-24T10:00:00Z" },
-    { "application_id": "c3", "title": "Data Engineer", "employer": null, "submitted_at": "2026-10-27T10:00:00Z" }
+    {
+      "application_id": "c2",
+      "title": "ML Engineer",
+      "employer": "Contoso",
+      "submitted_at": "2026-10-24T10:00:00Z"
+    },
+    {
+      "application_id": "c3",
+      "title": "Data Engineer",
+      "employer": null,
+      "submitted_at": "2026-10-27T10:00:00Z"
+    }
   ],
   "postings": [
+    {
+      "source": "Greenhouse",
+      "employer": "Northwind Labs",
+      "status": "received",
+      "posting_type": "employment",
+      "filter_reason": null,
+      "salary_note": "Slightly below your minimum",
+      "created_at": "2026-12-10T00:00:00Z",
+      "rating_state": "rated",
+      "application_id": null,
+      "id": "m1",
+      "title": "Applied AI Engineer",
+      "nearby": true,
+      "match": {
+        "band": "High",
+        "nice_met": 2,
+        "reasons": [
+          "Your retrieval service matches their search platform work.",
+          "You run evaluation checks on every model release."
+        ],
+        "gaps": [
+          "Kubernetes: no Evidence found"
+        ],
+        "profile_prompts": [
+          "Add your work authorization to your Profile"
+        ],
+        "requirements": [
+          {
+            "requirement": "Python",
+            "kind": "must_have",
+            "quote": "5+ years of Python",
+            "result": "met",
+            "evidence": [
+              "Built a retrieval service in Python"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "LLM evaluation",
+            "kind": "must_have",
+            "quote": "experience evaluating LLM output",
+            "result": "met",
+            "evidence": [
+              "Added evaluation checks to model releases"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "Kubernetes",
+            "kind": "nice_to_have",
+            "quote": "Kubernetes in production",
+            "result": "missing",
+            "evidence": [],
+            "gap": null
+          },
+          {
+            "requirement": "English",
+            "kind": "hard_blocker",
+            "quote": null,
+            "result": "met",
+            "evidence": [
+              "Your Profile: English"
+            ],
+            "gap": null,
+            "profile_field": "languages"
+          },
+          {
+            "requirement": "Work in Canada",
+            "kind": "hard_blocker",
+            "quote": "authorised to work in Canada",
+            "result": "unknown",
+            "evidence": [],
+            "gap": null,
+            "profile_field": "work_authorization"
+          }
+        ]
+      }
+    },
+    {
+      "source": "Lever",
+      "employer": "Contoso",
+      "status": "received",
+      "posting_type": "employment",
+      "filter_reason": null,
+      "salary_note": null,
+      "created_at": "2026-12-10T00:00:00Z",
+      "rating_state": "rated",
+      "application_id": null,
+      "id": "m2",
+      "title": "Search Engineer",
+      "match": {
+        "band": "High",
+        "nice_met": 1,
+        "reasons": [
+          "Your retrieval service matches their search platform work.",
+          "You run evaluation checks on every model release."
+        ],
+        "gaps": [
+          "Kubernetes: no Evidence found"
+        ],
+        "profile_prompts": [
+          "Add your work authorization to your Profile"
+        ],
+        "requirements": [
+          {
+            "requirement": "Python",
+            "kind": "must_have",
+            "quote": "5+ years of Python",
+            "result": "met",
+            "evidence": [
+              "Built a retrieval service in Python"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "LLM evaluation",
+            "kind": "must_have",
+            "quote": "experience evaluating LLM output",
+            "result": "met",
+            "evidence": [
+              "Added evaluation checks to model releases"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "Kubernetes",
+            "kind": "nice_to_have",
+            "quote": "Kubernetes in production",
+            "result": "missing",
+            "evidence": [],
+            "gap": null
+          },
+          {
+            "requirement": "English",
+            "kind": "hard_blocker",
+            "quote": null,
+            "result": "met",
+            "evidence": [
+              "Your Profile: English"
+            ],
+            "gap": null,
+            "profile_field": "languages"
+          }
+        ],
+        "profile_changed": true,
+        "profile_change": "added"
+      }
+    },
+    {
+      "source": "Greenhouse",
+      "employer": "Northwind Labs",
+      "status": "received",
+      "posting_type": "freelance",
+      "filter_reason": null,
+      "salary_note": null,
+      "created_at": "2026-12-10T00:00:00Z",
+      "rating_state": "rated",
+      "application_id": "a1",
+      "id": "m3",
+      "title": "ML Platform Engineer",
+      "match": {
+        "band": "Medium",
+        "nice_met": 0,
+        "reasons": [
+          "Your retrieval service matches their search platform work.",
+          "You run evaluation checks on every model release."
+        ],
+        "gaps": [
+          "Kubernetes: no Evidence found"
+        ],
+        "profile_prompts": [
+          "Add your work authorization to your Profile"
+        ],
+        "requirements": [
+          {
+            "requirement": "Python",
+            "kind": "must_have",
+            "quote": "5+ years of Python",
+            "result": "met",
+            "evidence": [
+              "Built a retrieval service in Python"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "LLM evaluation",
+            "kind": "must_have",
+            "quote": "experience evaluating LLM output",
+            "result": "met",
+            "evidence": [
+              "Added evaluation checks to model releases"
+            ],
+            "gap": null
+          },
+          {
+            "requirement": "Kubernetes",
+            "kind": "nice_to_have",
+            "quote": "Kubernetes in production",
+            "result": "missing",
+            "evidence": [],
+            "gap": null
+          },
+          {
+            "requirement": "English",
+            "kind": "hard_blocker",
+            "quote": null,
+            "result": "met",
+            "evidence": [
+              "Your Profile: English"
+            ],
+            "gap": null,
+            "profile_field": "languages"
+          }
+        ],
+        "previous_band": "High"
+      }
+    },
+    {
+      "source": "Greenhouse",
+      "employer": "Northwind Labs",
+      "status": "received",
+      "posting_type": "employment",
+      "filter_reason": null,
+      "salary_note": null,
+      "created_at": "2026-12-10T00:00:00Z",
+      "rating_state": "rated",
+      "application_id": null,
+      "id": "m4",
+      "title": "Data Analyst",
+      "match": {
+        "band": "Low",
+        "nice_met": 0,
+        "reasons": [
+          "Your retrieval service matches their search platform work.",
+          "You run evaluation checks on every model release."
+        ],
+        "gaps": [
+          "Kubernetes: no Evidence found"
+        ],
+        "profile_prompts": [
+          "Add your work authorization to your Profile"
+        ],
+        "requirements": [
+          {
+            "requirement": "Kubernetes",
+            "kind": "nice_to_have",
+            "quote": "Kubernetes in production",
+            "result": "missing",
+            "evidence": [],
+            "gap": null
+          },
+          {
+            "requirement": "English",
+            "kind": "hard_blocker",
+            "quote": null,
+            "result": "met",
+            "evidence": [
+              "Your Profile: English"
+            ],
+            "gap": null,
+            "profile_field": "languages"
+          },
+          {
+            "requirement": "Work in Canada",
+            "kind": "hard_blocker",
+            "quote": "authorised to work in Canada",
+            "result": "unknown",
+            "evidence": [],
+            "gap": null,
+            "profile_field": "work_authorization"
+          }
+        ]
+      }
+    },
     {
       "id": "p1",
       "title": "Platform Engineer",
@@ -31,6 +329,29 @@
       "filter_reason": null,
       "salary_note": null,
       "created_at": "2026-11-02T00:00:00Z"
+    },
+    {
+      "id": "p2",
+      "title": "Backend Engineer",
+      "source": "Manual Source",
+      "status": "not_rated",
+      "rating_state": null,
+      "posting_type": null,
+      "filter_reason": null,
+      "salary_note": null,
+      "created_at": "2026-12-11T00:00:00Z"
+    },
+    {
+      "id": "p3",
+      "title": "Entwickler",
+      "source": "Greenhouse",
+      "status": "filtered",
+      "rating_state": null,
+      "posting_type": null,
+      "filter_reason": "Not written in English",
+      "deletes_on": "2027-01-09",
+      "salary_note": null,
+      "created_at": "2026-12-09T00:00:00Z"
     }
   ]
 }

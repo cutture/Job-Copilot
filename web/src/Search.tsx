@@ -198,12 +198,10 @@ export function SearchNow({ search }: { search: Search }) {
   );
 }
 
-// The search's notices, the first-run card and the Watchlist card. firstRun: the person has no
+// The search's notices and the first-run card, across the screen. firstRun: the person has no
 // Job Postings at all yet.
-export function Watchlist({ search, firstRun = false }: { search: Search; firstRun?: boolean }) {
-  const { status, watchlist, searching, adding, setAdding, url, setUrl, message, removing, copies } = search;
-  const failures = watchlist.filter((entry) => entry.failure);
-  const unwatchedFeeds = FEEDS.filter((feed) => !watchlist.some((entry) => entry.source === feed.source));
+export function SearchNotices({ search, firstRun = false }: { search: Search; firstRun?: boolean }) {
+  const { status, searching, adding, setAdding } = search;
   return (
     <>
       {searching && (
@@ -230,7 +228,17 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
           </div>
         </div>
       )}
-      <section aria-label="Watchlist" className="card">
+    </>
+  );
+}
+
+// The Watchlist card: its Sources, adding and removing them, and each one's failure.
+export function Watchlist({ search }: { search: Search }) {
+  const { status, watchlist, searching, adding, setAdding, url, setUrl, message, removing, copies } = search;
+  const failures = watchlist.filter((entry) => entry.failure);
+  const unwatchedFeeds = FEEDS.filter((feed) => !watchlist.some((entry) => entry.source === feed.source));
+  return (
+    <section aria-label="Watchlist" className="card">
         <div className="card-head">
           <h2>Watchlist</h2>
           {searching && <span className="pill pill-cyan">Searching…</span>}
@@ -330,7 +338,6 @@ export function Watchlist({ search, firstRun = false }: { search: Search; firstR
             />
           </div>
         )}
-      </section>
-    </>
+    </section>
   );
 }

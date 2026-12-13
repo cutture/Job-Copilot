@@ -88,7 +88,7 @@ describe("Matches", () => {
     const started = { ...rated("e", "Started High", "High", 3), application_id: "app-1" };
     render(<Matches postings={[...all, started]} onAddToProfile={() => {}} onApply={() => {}} onDelete={onDelete} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Posting" }));
     expect(screen.getByText(/Its Application and Application Pack go too/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
 
@@ -109,13 +109,16 @@ describe("Matches", () => {
     changed.match.profile_change = change;
     render(<Matches postings={[changed]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
 
-    const shown = screen.getByText(/^Profile changed/).textContent;
+    // The row and Fit card also tag it "Profile changed"; the note says how.
+    expect(screen.getAllByText("Profile changed")).toHaveLength(2);
+    const shown = screen.getByText(/^Profile changed:/).textContent;
     expect(shown).toBe(`${note} A Rescore judges it against your Profile now.`);
   });
 
   it("groups by Band, sorts by nice-to-haves met and collapses Low but counts it", () => {
     render(<Matches postings={all} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
 
+    expect(screen.getByRole("region", { name: "Matches" }).textContent).toContain("2 High · 1 Medium");
     expect(screen.getByRole("heading", { name: "High (2)" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Medium (1)" })).toBeTruthy();
     const titles = screen.getAllByRole("button", { name: /^View / }).map((b) => b.getAttribute("aria-label"));
@@ -162,9 +165,66 @@ describe("Matches", () => {
   it("switches the detail to the Match picked", () => {
     render(<Matches postings={all} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
 
+    expect(screen.getByRole("button", { name: "View Best High" }).getAttribute("aria-current")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "View Some Medium" }));
 
     expect(screen.getByRole("heading", { name: "Some Medium" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View Some Medium" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "View Best High" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("asks to pick a Match when there are none, and keeps the slots it's given", () => {
+    render(
+      <Matches
+        postings={[]}
+        watchlist={<p>The Watchlist card</p>}
+        pending={<p>Postings not rated yet</p>}
+        onAddToProfile={() => {}}
+        onApply={() => {}}
+        onDelete={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    expect(screen.getByText("The Watchlist card")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Matches" })).getByText("Postings not rated yet")).toBeTruthy();
+  });
+});
+
+describe("Fit", () => {
+  const fit = () => screen.getByRole("region", { name: "Fit" });
+  const show = (posting: RatedPosting) =>
+    render(<Matches postings={[posting]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+
+  it("counts Requirements met of all, never as a percentage, and names a Hard Blocker not met", () => {
+    const posting = { ...rated("a", "Applied AI Engineer", "Medium"), salary_note: "Slightly below your minimum" };
+    show(posting);
+
+    // Python and English are Met; Kubernetes is Missing and Work in Canada Unknown.
+    expect(within(fit()).getByRole("img", { name: "Requirements met: 2 of 4" })).toBeTruthy();
+    expect(within(fit()).getByText("2 of 4")).toBeTruthy();
+    expect(within(fit()).getByText("Hard Blocker not met: Work in Canada (Unknown)")).toBeTruthy();
+    expect(within(fit()).getByText("Slightly below your minimum")).toBeTruthy();
+    expect(fit().textContent).not.toMatch(/%/);
+    expect(screen.getByRole("heading", { name: "Why it fits" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Held back by" })).toBeTruthy();
+  });
+
+  it("counts a Partial as not met, and says when every Hard Blocker is met or there are none", () => {
+    const posting = rated("a", "Applied AI Engineer", "High");
+    posting.match.requirements = [
+      { requirement: "Python", kind: "must_have", quote: "Python", result: "partial", evidence: ["Some Python"], gap: null },
+      { requirement: "English", kind: "hard_blocker", quote: null, result: "met", evidence: ["Your Profile: English"], gap: null },
+    ];
+    show(posting);
+    expect(within(fit()).getByRole("img", { name: "Requirements met: 1 of 2" })).toBeTruthy();
+    expect(within(fit()).getByText("Hard Blockers met")).toBeTruthy();
+
+    cleanup();
+    posting.match.requirements = posting.match.requirements.slice(0, 1);
+    show(posting);
+    expect(within(fit()).getByRole("img", { name: "Requirements met: 0 of 1" })).toBeTruthy();
+    expect(within(fit()).getByText("No Hard Blockers")).toBeTruthy();
   });
 });
 
@@ -225,8 +285,9 @@ describe("Rescore", () => {
       />,
     );
 
-    // An applied Match keeps its rating, so it can't be ticked.
+    // An applied Match keeps its rating, so it can't be ticked; Rescore selected waits for a tick.
     expect(screen.queryByLabelText("Select Data Engineer")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Rescore selected/ })).toBeNull();
     fireEvent.click(screen.getByLabelText("Select all you haven't applied to"));
     fireEvent.click(screen.getByRole("button", { name: "Rescore selected (2)" }));
 

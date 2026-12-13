@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SearchNow, Watchlist, useSearch } from "./Search";
+import { SearchNotices, SearchNow, Watchlist, useSearch } from "./Search";
 import { POLL_MS } from "./usePolling";
 
 type Call = { url: string; method: string; body: string };
@@ -24,6 +24,7 @@ function Search({ onProgress, onSearching }: { onProgress: () => void; onSearchi
   return (
     <>
       <SearchNow search={search} />
+      <SearchNotices search={search} />
       <Watchlist search={search} />
     </>
   );

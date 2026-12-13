@@ -11,7 +11,7 @@ import { deletionNotice } from "./labels";
 import { Matches, Origin, deleteQuestion } from "./Matches";
 import type { Match, PostingOrigin, RatedPosting, RatingState } from "./Matches";
 import { Profile } from "./Profile";
-import { SearchNow, Watchlist, useSearch } from "./Search";
+import { SearchNotices, SearchNow, Watchlist, useSearch } from "./Search";
 import { ModelSettings } from "./ModelSettings";
 import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
@@ -34,8 +34,6 @@ type JobPosting = PostingOrigin & {
   // A Rescore of its Match is queued or running.
   rescoring?: boolean;
 };
-
-const stateCard = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0" };
 
 // A model step paused after its models kept failing; its work waits until it tries again.
 // It checks again whenever the postings refresh, so a Retry or the pause ending clears it.
@@ -77,34 +75,43 @@ function PostingRow({
     ". Filtered Postings are kept 30 days, so there's nothing to do.",
   );
   return (
-    <li>
-      <strong>{posting.title}</strong> <Origin posting={posting} />
-      {posting.posting_type && (
-        <>
-          {" · "}
-          <span>{posting.posting_type === "freelance" ? "Freelance" : "Employment"}</span>
-        </>
-      )}
-      {posting.salary_note && (
-        <>
-          {" · "}
-          <em>{posting.salary_note}</em>
-        </>
-      )}
-      {posting.status === "queued" && <em> Working on the title…</em>}
-      {posting.status === "model_unavailable" && <em> Our AI model couldn't read this posting. We'll try again on your next search.</em>}
-      {posting.status === "not_rated" && (
-        <>
-          <em> Our AI model couldn't rate this posting.</em>{" "}
-          {onRetry && <button onClick={() => onRetry(posting)}>Retry</button>}
-        </>
-      )}
-      {posting.rating_state === "rating" && <em> Rating…</em>}
-      {posting.filter_reason && <div style={{ fontSize: 13 }}>{posting.filter_reason}</div>}
-      {notice && <div style={{ fontSize: 13 }}>{notice}</div>}
+    <li className="posting-row">
       <div>
-        <ConfirmDelete question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
+        <b>{posting.title}</b>
+        <div className="small muted">
+          <Origin posting={posting} />
+          {posting.posting_type && (
+            <>
+              {" · "}
+              <span>{posting.posting_type === "freelance" ? "Freelance" : "Employment"}</span>
+            </>
+          )}
+          {posting.salary_note && (
+            <>
+              {" · "}
+              <em>{posting.salary_note}</em>
+            </>
+          )}
+        </div>
+        {posting.status === "queued" && <em className="small"> Working on the title…</em>}
+        {posting.status === "model_unavailable" && (
+          <em className="small"> Our AI model couldn't read this posting. We'll try again on your next search.</em>
+        )}
+        {posting.status === "not_rated" && (
+          <>
+            <em className="small"> Our AI model couldn't rate this posting.</em>{" "}
+            {onRetry && (
+              <button className="btn btn-small" onClick={() => onRetry(posting)}>
+                Retry
+              </button>
+            )}
+          </>
+        )}
+        {posting.rating_state === "rating" && <em className="small"> Rating…</em>}
+        {posting.filter_reason && <div className="small">{posting.filter_reason}</div>}
+        {notice && <div className="small muted">{notice}</div>}
       </div>
+      <ConfirmDelete question={deleteQuestion(posting)} onConfirm={() => onDelete(posting)} />
     </li>
   );
 }
@@ -120,6 +127,8 @@ export function App() {
   const [view, setView] = useState<View>("postings");
   const [profileName, setProfileName] = useState<string | null>(null);
   const [showFiltered, setShowFiltered] = useState(false);
+  // Postings not rated yet show open, so one just pasted stays in view.
+  const [showPending, setShowPending] = useState(true);
   const [evidenceDraft, setEvidenceDraft] = useState("");
   const [applicationId, setApplicationId] = useState<string | null>(null);
 
@@ -318,61 +327,84 @@ export function App() {
             </p>
           )}
           <PausedSteps refreshOn={postings} />
-          <Watchlist search={search} firstRun={postings?.length === 0} />
-          {!!postings?.length && (
-            <div className="legacy">
-              <h2>Your Job Postings</h2>
-              {!!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0 && (
-                <div style={stateCard}>
-                  <h3 style={{ marginTop: 0 }}>No Matches this time</h3>
-                  {filtered.length} {filtered.length === 1 ? "posting was" : "postings were"} filtered out. Widen your Location
-                  Preference or add employers to your Watchlist.{" "}
-                  <button onClick={() => setShowFiltered(true)}>View filtered postings</button>
-                </div>
-              )}
-              {profileChanged > 0 && (
-                <p role="status" style={{ ...stateCard, background: "#fff8e1" }}>
-                  <b>Your Profile changed.</b> {profileChanged} open {profileChanged === 1 ? "Match shows" : "Matches show"}{" "}
-                  Profile changed. Nothing rescores automatically: tick the ones to Rescore, and you'll see the cost first.
-                </p>
-              )}
-              <Matches
-                postings={rated}
-                onAddToProfile={(draft) => {
-                  setEvidenceDraft(draft);
-                  setView("profile");
-                }}
-                onApply={applyTo}
-                onDelete={deletePosting}
-                onRescored={refreshPostings}
-              />
-              {waiting > 0 && (
-                <p>
-                  {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
-                </p>
-              )}
-              <ul>
-                {shown.map((posting) => (
-                  <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} onRetry={retryRating} />
-                ))}
-              </ul>
-              {filtered.length > 0 && (
-                <>
-                  <button aria-expanded={showFiltered} onClick={() => setShowFiltered(!showFiltered)}>
-                    {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered{" "}
-                    {filtered.length === 1 ? "Posting" : "Postings"}
-                  </button>
-                  {showFiltered && (
-                    <ul>
-                      {filtered.map((posting) => (
-                        <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} />
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )}
+          <SearchNotices search={search} firstRun={postings?.length === 0} />
+          {!!postings?.length && !rated.length && !shown.length && !waiting && filtered.length > 0 && (
+            <div className="card">
+              <h2>No Matches this time</h2>
+              <p className="small muted">
+                {filtered.length} {filtered.length === 1 ? "posting was" : "postings were"} filtered out. Widen your
+                Location Preference or add employers to your Watchlist.
+              </p>
+              <button className="btn btn-small" onClick={() => setShowFiltered(true)}>
+                View filtered postings
+              </button>
             </div>
           )}
+          {profileChanged > 0 && (
+            <p role="status" className="banner banner-warning">
+              <b>Your Profile changed.</b> {profileChanged} open {profileChanged === 1 ? "Match shows" : "Matches show"}{" "}
+              Profile changed. Nothing rescores automatically: tick the ones to Rescore, and you'll see the cost first.
+            </p>
+          )}
+          <Matches
+            postings={rated}
+            watchlist={<Watchlist search={search} />}
+            pending={
+              <>
+                {(shown.length > 0 || waiting > 0) && (
+                  <div className="pending">
+                    <button
+                      className="btn btn-small btn-ghost"
+                      aria-expanded={showPending}
+                      onClick={() => setShowPending(!showPending)}
+                    >
+                      Not rated yet ({shown.length + waiting})
+                    </button>
+                    {showPending && (
+                      <>
+                        {waiting > 0 && (
+                          <p className="small muted">
+                            {waiting} {waiting === 1 ? "posting" : "postings"} waiting to be rated
+                          </p>
+                        )}
+                        <ul className="posting-rows">
+                          {shown.map((posting) => (
+                            <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} onRetry={retryRating} />
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </div>
+                )}
+                {filtered.length > 0 && (
+                  <div className="pending">
+                    <button
+                      className="btn btn-small btn-ghost"
+                      aria-expanded={showFiltered}
+                      onClick={() => setShowFiltered(!showFiltered)}
+                    >
+                      {showFiltered ? "Hide" : "Show"} {filtered.length} Filtered{" "}
+                      {filtered.length === 1 ? "Posting" : "Postings"}
+                    </button>
+                    {showFiltered && (
+                      <ul className="posting-rows">
+                        {filtered.map((posting) => (
+                          <PostingRow key={posting.id} posting={posting} onDelete={deletePosting} />
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </>
+            }
+            onAddToProfile={(draft) => {
+              setEvidenceDraft(draft);
+              setView("profile");
+            }}
+            onApply={applyTo}
+            onDelete={deletePosting}
+            onRescored={refreshPostings}
+          />
         </div>
       </Frame>
     );
