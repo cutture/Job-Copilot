@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import evidence_changes, jobs, pack_versions, sources
+from job_copilot import evidence_changes, jobs, pack_versions, postings, sources
 from job_copilot.applied import has_application
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.gateway import spenders
@@ -84,8 +84,7 @@ def delete_posting(posting_id: UUID, user_id: UserId) -> None:
     """Delete a Job Posting with its Match, and its Application and Pack if it has one."""
     with connect() as conn:
         posting: Any = conn.execute(
-            "SELECT source, external_id FROM job_postings WHERE id = %s AND user_id = %s",
-            (posting_id, user_id),
+            "SELECT 1 FROM job_postings WHERE id = %s AND user_id = %s", (posting_id, user_id)
         ).fetchone()
         if posting is None:
             raise HTTPException(
@@ -96,19 +95,7 @@ def delete_posting(posting_id: UUID, user_id: UserId) -> None:
             (posting_id, user_id),
         ).fetchall()
         _delete_applications(conn, user_id, [a["id"] for a in applications])
-        jobs.drop_for(conn, user_id, "job_posting_id", [posting_id])
-        conn.execute(
-            "DELETE FROM matches WHERE job_posting_id = %s AND user_id = %s", (posting_id, user_id)
-        )
-        if posting["external_id"]:
-            conn.execute(
-                """INSERT INTO deleted_postings (user_id, source, external_id)
-                   VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
-                (user_id, posting["source"], posting["external_id"]),
-            )
-        conn.execute(
-            "DELETE FROM job_postings WHERE id = %s AND user_id = %s", (posting_id, user_id)
-        )
+        postings.remove(conn, user_id, [posting_id], remember=True)
 
 
 class DeletedCopies(BaseModel):
@@ -154,16 +141,19 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
     """
     _licensed(source)
     with connect() as conn:
-        postings = conn.execute(
+        found = conn.execute(
             f"""SELECT p.id, {has_application("p.id", "p.user_id")} AS applied
                FROM job_postings p WHERE p.user_id = %s AND p.source = %s FOR UPDATE""",
             (user_id, source),
         ).fetchall()
-        every = [p["id"] for p in postings]
-        applied = [p["id"] for p in postings if p["applied"]]
-        jobs.drop_for(conn, user_id, "job_posting_id", every)
+        every = [p["id"] for p in found]
+        applied = [p["id"] for p in found if p["applied"]]
+        # A posting with an Application stays, stripped, so it isn't removed; its queued work
+        # and Match still go, as for the others.
+        jobs.drop_for(conn, user_id, "job_posting_id", applied)
         conn.execute(
-            "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)", (user_id, every)
+            "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)",
+            (user_id, applied),
         )
         conn.execute(
             """UPDATE job_postings
@@ -172,11 +162,8 @@ def delete_source_copies(source: str, user_id: UserId) -> DeletedCopies:
                WHERE user_id = %s AND id = ANY(%s)""",
             (_removed_note(source), user_id, applied),
         )
-        # The deleted postings' IDs aren't kept in deleted_postings either.
-        conn.execute(
-            "DELETE FROM job_postings WHERE user_id = %s AND id = ANY(%s) AND NOT (id = ANY(%s))",
-            (user_id, every, applied),
-        )
+        # The deleted postings' IDs aren't remembered either.
+        postings.remove(conn, user_id, [i for i in every if i not in applied], remember=False)
     return DeletedCopies(deleted=len(every) - len(applied), kept_for_applications=len(applied))
 
 

@@ -72,6 +72,20 @@ def test_a_deleted_source_posting_isnt_added_back(client: TestClient, boards: Fa
     assert set(listed(client)) == {"Applied AI Engineer"}
 
 
+def test_deleting_a_posting_while_its_work_is_queued_leaves_none_behind(
+    client: TestClient,
+) -> None:
+    # Pasting queues the Filter; it hasn't run yet.
+    posting_id = client.post("/api/job-postings", json={"text": POSTING}).json()["id"]
+    assert rows("jobs") == 1
+
+    assert client.delete(f"/api/job-postings/{posting_id}").status_code == 204
+
+    assert rows("jobs") == 0
+    run_worker()
+    assert rows("job_postings") == 0
+
+
 def test_deleting_an_application_keeps_the_posting_and_the_spending_ledger(
     client: TestClient, provider: FakeProvider
 ) -> None:

@@ -10,7 +10,7 @@ from uuid import UUID
 
 import httpx
 
-from job_copilot import eval_runs, gateway, jobs, pack_versions
+from job_copilot import eval_runs, gateway, pack_versions, postings
 from job_copilot.applied import has_application
 from job_copilot.db import connect
 
@@ -40,25 +40,13 @@ def _delete_postings(conn: Any, user_id: UUID, deletes_on: str) -> None:
     A sourced posting's ID is kept, as when the person deletes one, so a search doesn't add it
     back. Postings with an Application are never deleted here: they stay with it.
     """
-    postings = conn.execute(
-        f"""SELECT id, source, external_id FROM job_postings p
+    found = conn.execute(
+        f"""SELECT id FROM job_postings p
             WHERE p.user_id = %s AND {deletes_on} <= current_date
               AND NOT {has_application("p.id", "p.user_id")}""",
         (user_id,),
     ).fetchall()
-    ids = [p["id"] for p in postings]
-    jobs.drop_for(conn, user_id, "job_posting_id", ids)
-    conn.execute(
-        "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)", (user_id, ids)
-    )
-    for posting in postings:
-        if posting["external_id"]:
-            conn.execute(
-                """INSERT INTO deleted_postings (user_id, source, external_id)
-                   VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
-                (user_id, posting["source"], posting["external_id"]),
-            )
-    conn.execute("DELETE FROM job_postings WHERE user_id = %s AND id = ANY(%s)", (user_id, ids))
+    postings.remove(conn, user_id, [p["id"] for p in found], remember=True)
 
 
 def _clean_up_user(conn: Any, user_id: UUID) -> None:

@@ -37,6 +37,28 @@ def queue_processing(conn: Any, user_id: UUID, *posting_ids: Any) -> None:
     jobs.queue(conn, user_id, "process_posting", *({"job_posting_id": str(p)} for p in posting_ids))
 
 
+def remove(conn: Any, user_id: UUID, posting_ids: list[Any], *, remember: bool) -> None:
+    """Remove Job Postings, in the caller's transaction and in this order: drop their queued
+    work so a worker never writes them back, delete their Matches, remember those a Source listed
+    when asked so a search doesn't add them back, then delete them."""
+    jobs.drop_for(conn, user_id, "job_posting_id", posting_ids)
+    conn.execute(
+        "DELETE FROM matches WHERE user_id = %s AND job_posting_id = ANY(%s)",
+        (user_id, posting_ids),
+    )
+    if remember:
+        conn.execute(
+            """INSERT INTO deleted_postings (user_id, source, external_id)
+               SELECT p.user_id, p.source, p.external_id FROM job_postings p
+               WHERE p.user_id = %s AND p.id = ANY(%s) AND p.external_id IS NOT NULL
+               ON CONFLICT DO NOTHING""",
+            (user_id, posting_ids),
+        )
+    conn.execute(
+        "DELETE FROM job_postings WHERE user_id = %s AND id = ANY(%s)", (user_id, posting_ids)
+    )
+
+
 def filter_again(conn: Any, user_id: UUID, window: int, statuses: list[str]) -> None:
     """Run Filter again on postings with these statuses still in the Search Window."""
     # A posting the person has applied to keeps its rating.

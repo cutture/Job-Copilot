@@ -13,8 +13,11 @@ from job_copilot import retention, worker
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_evals import OWNER, cases_file
-from tests.test_filter import facts, filter_posting
+from tests.test_filter import facts, filter_posting, prefer
 from tests.test_my_sections import ready_pack
+from tests.test_search import FakeBoards, boards, job, listed, search, watch
+
+__all__ = ["boards"]  # A fixture the Source journey below uses.
 
 
 def today() -> date:
@@ -95,6 +98,44 @@ def test_a_posting_with_no_application_goes_90_days_after_it_expires(
 
     assert count("SELECT count(*) FROM job_postings WHERE id = %s", (gone["id"],)) == 0
     assert client.get(f"/api/applications/{with_application['id']}").status_code == 200
+
+
+def test_a_source_posting_retention_deletes_isnt_added_back(
+    client: TestClient, boards: FakeBoards
+) -> None:
+    prefer(client)
+    watch(client, boards, "northwindlabs", "Northwind Labs")
+    boards.jobs["northwindlabs"] = [job(1, 2), job(2, 3, "Data Engineer")]
+    search(client)
+    gone = listed(client)["Data Engineer"]["id"]
+    age("job_postings", "expired_at", 91, "id = %s", (gone,))
+
+    retention.clean_up()
+    search(client)
+
+    assert set(listed(client)) == {"Applied AI Engineer"}
+
+
+def test_retention_leaves_no_queued_work_for_what_it_deletes(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    gone = filter_posting(client, provider, facts())
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute(
+            """INSERT INTO jobs (user_id, kind, payload)
+               SELECT user_id, 'rate_match', jsonb_build_object('job_posting_id', id::text)
+               FROM job_postings WHERE id = %s""",
+            (gone["id"],),
+        )
+    age("job_postings", "expired_at", 91)
+
+    retention.clean_up()
+
+    assert count("SELECT count(*) FROM job_postings WHERE id = %s", (gone["id"],)) == 0
+    assert (
+        count("SELECT count(*) FROM jobs WHERE payload ->> 'job_posting_id' = %s", (gone["id"],))
+        == 0
+    )
 
 
 def test_a_pack_never_submitted_goes_90_days_after_it_was_last_opened(
