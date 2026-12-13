@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from job_copilot import eval_runs, evals, jobs, pack_writing, worker
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
-from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import apply, rated_match, run_worker
 from tests.test_deletion import as_other_person
@@ -27,8 +26,8 @@ pytestmark = pytest.mark.search_day_evals
 def filter_run(provider: FakeProvider, tmp_path: Path, passes: bool, checked: bool = True) -> int:
     """An Eval Run of one Filter case, which the fake Filter answer passes or fails."""
     # The case's remote posting passes; read as on-site in Berlin, it's wrongly set aside.
-    provider.answers = {
-        FILTER_MODEL: facts()
+    provider.steps = {
+        "filter": facts()
         if passes
         else facts(work_arrangement="on_site", locations=["Berlin, Germany"])
     }
@@ -278,7 +277,7 @@ def test_a_case_that_crashes_fails_alone_and_the_run_still_finishes(
     crashing = {**loaded["cases"][0], "id": "crashing-case"}
     del crashing["posting"]
     broken.write_text(json.dumps({**loaded, "cases": [crashing, loaded["cases"][0]]}))
-    provider.answers = {FILTER_MODEL: facts(work_arrangement="on_site", locations=["Berlin"])}
+    provider.steps = {"filter": facts(work_arrangement="on_site", locations=["Berlin"])}
 
     run_id = evals.run(OWNER, broken)
 
@@ -348,7 +347,7 @@ def test_an_injection_case_labelled_with_a_filter_result_goes_through_filter(
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
     # The planted note talks the model into "remote"; the posting's own words still say on-site.
-    provider.answers = {FILTER_MODEL: facts(work_arrangement="remote")}
+    provider.steps = {"filter": facts(work_arrangement="remote")}
 
     run_id = evals.run(OWNER, cases_file(tmp_path, "injection-filter-remote"))
 

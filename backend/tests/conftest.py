@@ -86,8 +86,10 @@ class FakeProvider:
     # Errors for particular models only.
     errors: dict[str, Exception] = field(default_factory=dict)
     received: list[dict[str, Any]] = field(default_factory=list)
-    # Answers for particular models; any other model gets `text`.
+    # Answers for particular models, when a test is about which model answers.
     answers: dict[str, str] = field(default_factory=dict)
+    # Answers by Model step, such as "rating", for any model on its Fallback List.
+    steps: dict[str, str] = field(default_factory=dict)
     # Answers for a request whose user message is JSON naming this "task".
     tasks: dict[str, str] = field(default_factory=dict)
     # Run inside each model call, for what happens while a model is answering.
@@ -98,15 +100,19 @@ class FakeProvider:
 def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
     fake = FakeProvider()
 
-    def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> gateway.ProviderAnswer:
-        fake.received.append({"model": model, "messages": messages, "max_tokens": max_tokens})
+    def call(
+        model: str, messages: list[dict[str, str]], max_tokens: int, step: str
+    ) -> gateway.ProviderAnswer:
+        fake.received.append(
+            {"model": model, "step": step, "messages": messages, "max_tokens": max_tokens}
+        )
         if fake.during:
             fake.during()
         if fake.error:
             raise fake.error
         if model in fake.errors:
             raise fake.errors[model]
-        text = fake.answers.get(model, fake.text)
+        text = fake.answers.get(model, fake.steps.get(step, fake.text))
         task = task_of(messages)
         text = fake.tasks.get(task, text) if task else text
         return gateway.ProviderAnswer(text, fake.input_tokens, fake.output_tokens)

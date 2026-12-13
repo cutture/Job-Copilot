@@ -56,7 +56,6 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 log = logging.getLogger(__name__)
 
-PACK_MODEL = gateway.STEPS["pack"].models[0]
 WRITE_MAX_OUTPUT_TOKENS = 8000
 VERIFY_MAX_OUTPUT_TOKENS = 8000
 # A longer Claim is listed as too long to check, never cut, since a cut can change its meaning.

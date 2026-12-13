@@ -431,10 +431,10 @@ def test_the_resume_and_cover_letter_are_written_at_the_same_time(
     both_writing = threading.Barrier(2, timeout=10)
     answer = gateway.call_provider
 
-    def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> Any:
+    def call(model: str, messages: list[dict[str, str]], max_tokens: int, step: str) -> Any:
         if task_of(messages) in ("resume", "cover_letter"):
             both_writing.wait()
-        return answer(model, messages, max_tokens)
+        return answer(model, messages, max_tokens, step)
 
     monkeypatch.setattr(gateway, "call_provider", call)
     started = apply(client, posting_id)

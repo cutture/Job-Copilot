@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from job_copilot import gateway, worker
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
-from job_copilot.filter import FILTER_MODEL
 from job_copilot.gateway import CapReached, DataClass, ModelUnavailable, NotEligible
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
@@ -222,7 +221,8 @@ def test_a_match_is_rated_by_the_free_model_without_a_paid_key(
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     confirm_groq_zdr(client)
-    provider.answers = {FILTER_MODEL: facts(), GROQ_PERSONAL: json.dumps(answer())}
+    provider.steps = {"filter": facts()}
+    provider.answers = {GROQ_PERSONAL: json.dumps(answer())}
 
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
     while worker.run_once():
@@ -263,7 +263,9 @@ def test_a_rate_limited_free_model_is_waited_for_and_asked_again(
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     limited = iter([RateLimitError(), RateLimitError()])
 
-    def limited_then_answer(model: str, messages: Any, max_tokens: int) -> gateway.ProviderAnswer:
+    def limited_then_answer(
+        model: str, messages: Any, max_tokens: int, step: str
+    ) -> gateway.ProviderAnswer:
         provider.received.append({"model": model})
         error = next(limited, None)
         if error:

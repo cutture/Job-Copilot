@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, gateway, pack_writing, rating
+from job_copilot import eval_runs, evals, gateway, pack_writing
 from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import DataClass
 from tests.conftest import TEST_DB, FakeProvider, task_of
@@ -236,9 +236,7 @@ def test_a_failing_challenger_run_never_turns_on_the_banner(
 def test_a_verification_challenger_run_keeps_rating_and_writing_on_their_models(
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
-    provider.answers = {
-        rating.RATING_MODEL: json.dumps(answer(seniority={"level": None, "quote": None}))
-    }
+    provider.steps = {"rating": json.dumps(answer(seniority={"level": None, "quote": None}))}
     provider.tasks = {
         "resume": json.dumps({"skills": [{"text": "Python", "evidence": [1]}], "experience": []}),
         "cover_letter": json.dumps(

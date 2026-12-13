@@ -9,6 +9,7 @@ import psycopg
 import pytest
 
 from job_copilot import gateway
+from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import CapReached, DataClass, ModelUnavailable, NotEligible
 from tests.conftest import TEST_DB, FakeProvider, real_call_provider, real_send_trace
 
@@ -237,7 +238,9 @@ def test_the_provider_adapter_reads_litellm_responses(monkeypatch: pytest.Monkey
         litellm, "completion", lambda **kw: real(**kw, mock_response="Adapter answer")
     )
 
-    answer = real_call_provider(GROQ_POSTING_MODEL, [{"role": "user", "content": "hi"}], 10)
+    answer = real_call_provider(
+        GROQ_POSTING_MODEL, [{"role": "user", "content": "hi"}], 10, "filter"
+    )
 
     assert answer.text == "Adapter answer"
     assert answer.input_tokens > 0
@@ -319,3 +322,20 @@ def test_stored_trace_ids_are_opentelemetry_trace_ids(
 
     stored = calls()[0][4]
     assert len(stored) == 32 and int(stored, 16) >= 0
+
+
+def test_the_provider_is_told_the_model_step_so_the_fake_answers_by_it(
+    provider: FakeProvider,
+) -> None:
+    provider.steps = {"rating": "rated"}
+
+    # A Rescore is called on the rating's Model step.
+    found = gateway.complete_first(
+        user_id=SEEDED_USER_ID,
+        step="rescore",
+        messages=[{"role": "user", "content": "hello"}],
+        max_output_tokens=100,
+    )
+
+    assert found.text == "rated"
+    assert provider.received[-1]["step"] == "rating"

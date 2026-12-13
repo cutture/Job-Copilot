@@ -416,7 +416,10 @@ def load_provider_library() -> None:
     import litellm  # noqa: F401
 
 
-def call_provider(model: str, messages: list[dict[str, str]], max_tokens: int) -> ProviderAnswer:
+def call_provider(
+    model: str, messages: list[dict[str, str]], max_tokens: int, step: str
+) -> ProviderAnswer:
+    """Ask a provider's model. The Model step is for test providers; a real one ignores it."""
     import litellm
 
     litellm.suppress_debug_info = True
@@ -572,7 +575,7 @@ def complete(
     failure = ""
     out_of_credit = False
     try:
-        answer = call_provider(model, messages, max_output_tokens)
+        answer = call_provider(model, messages, max_output_tokens, STEP_OF.get(step, step))
     except Exception as error:
         failure = type(error).__name__
         out_of_credit = _out_of_credit(failure, error)

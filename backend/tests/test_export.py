@@ -10,8 +10,6 @@ from job_copilot import worker
 from job_copilot.api import app
 from job_copilot.applications import Claim, CoverLetter, Group, Resume, Section
 from job_copilot.export import Signature, cover_letter_text, resume_text
-from job_copilot.filter import FILTER_MODEL
-from job_copilot.rating import RATING_MODEL
 from tests.conftest import FakeProvider
 from tests.test_application_pack import PYTHON, apply
 from tests.test_deletion import as_other_person, ready_application
@@ -72,9 +70,9 @@ def test_file_names_come_only_from_safe_characters(
     # A posting's title is untrusted: whatever it says, it can't name a path in the zip.
     set_profile(client)
     evidence_id = add_evidence(client)
-    provider.answers = {
-        FILTER_MODEL: facts(title=PLANTED_TITLE),
-        RATING_MODEL: json.dumps(answer(*three_met(evidence_id))),
+    provider.steps = {
+        "filter": facts(title=PLANTED_TITLE),
+        "rating": json.dumps(answer(*three_met(evidence_id))),
     }
     posting = client.post("/api/job-postings", json={"text": POSTING}).json()
     while worker.run_once():

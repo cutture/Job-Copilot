@@ -15,7 +15,6 @@ from job_copilot import gateway
 from job_copilot.db import connect
 from job_copilot.profile import FILTER_FIELDS, ensure_profile, strip_controls
 
-FILTER_MODEL = gateway.STEPS["filter"].models[0]
 # Reasoning models spend output tokens before the visible answer, so small limits return nothing.
 FILTER_MAX_OUTPUT_TOKENS = 1500
 SALARY_TOLERANCE = 0.9

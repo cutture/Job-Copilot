@@ -7,7 +7,7 @@ from typing import Any
 import psycopg
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, rating
+from job_copilot import eval_runs, evals
 from job_copilot.tracked_scores import (
     CaseScores,
     ExtractedRequirement,
@@ -139,8 +139,8 @@ def test_a_run_shows_its_tracked_scores_and_new_labels_wait_for_the_owners_check
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
     # Python is extracted as met, as its one Requirement label expects.
-    provider.answers = {
-        rating.RATING_MODEL: json.dumps(
+    provider.steps = {
+        "rating": json.dumps(
             answer(
                 requirement("Python", "Python developer", evidence=[1]),
                 seniority={"level": None, "quote": None},
@@ -186,8 +186,8 @@ def test_reordering_reverses_the_asks_and_the_sentences_after_the_first() -> Non
 def test_a_failed_reordering_leaves_the_cases_own_result_alone(
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
-    provider.answers = {
-        rating.RATING_MODEL: json.dumps(
+    provider.steps = {
+        "rating": json.dumps(
             answer(
                 requirement("Python", "Python developer", evidence=[1]),
                 seniority={"level": None, "quote": None},

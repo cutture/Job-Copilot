@@ -396,10 +396,10 @@ def test_a_reading_overtaken_by_a_new_upload_is_discarded(
     real = gateway.call_provider
     answers = iter([json.dumps(["From the old resume"]), json.dumps(["From the new resume"])])
 
-    def call(model: str, messages: list[dict[str, str]], max_tokens: int) -> object:
+    def call(model: str, messages: list[dict[str, str]], max_tokens: int, step: str) -> object:
         if "Old resume, 2020" in messages[-1]["content"]:
             upload(client, "new.docx", make_docx(["New resume, 2024"]))
-        answer = real(model, messages, max_tokens)
+        answer = real(model, messages, max_tokens, step)
         return gateway.ProviderAnswer(next(answers), answer.input_tokens, answer.output_tokens)
 
     monkeypatch.setattr(gateway, "call_provider", call)

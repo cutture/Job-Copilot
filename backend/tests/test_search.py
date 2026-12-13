@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from job_copilot import rating, sources, worker
 from job_copilot.api import app, current_user_id
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts, prefer
 from tests.test_rating import add_evidence, answer
@@ -69,7 +68,7 @@ def boards(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> FakeBoard
     # Searches in a test run back to back, so no Source waits for its poll interval.
     monkeypatch.setattr(sources.GREENHOUSE, "poll_interval", timedelta(seconds=0))
     provider.text = facts()
-    provider.answers = {rating.RATING_MODEL: json.dumps(answer())}
+    provider.steps = {"rating": json.dumps(answer())}
     return fake
 
 
@@ -397,12 +396,12 @@ def test_a_recheck_leaves_postings_with_an_application_alone(
     add_evidence(client, "Built retrieval systems with Python")
     applied = client.post("/api/applications", json={"job_posting_id": posting["id"]})
     assert applied.status_code == 201
-    filtered = len([c for c in provider.received if c["model"] == FILTER_MODEL])
+    filtered = len([c for c in provider.received if c["step"] == "filter"])
 
     prefer(client, work_type="employment")
     search(client)
 
-    assert len([c for c in provider.received if c["model"] == FILTER_MODEL]) == filtered
+    assert len([c for c in provider.received if c["step"] == "filter"]) == filtered
     assert listed(client)["Applied AI Engineer"]["status"] == "received"
 
 
@@ -524,13 +523,13 @@ def test_a_preference_change_doesnt_rate_a_rated_pasted_posting_again(
     watch(client, boards, "northwindlabs", "Northwind Labs")
     client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
     search(client)
-    ratings = len([c for c in provider.received if c["model"] == rating.RATING_MODEL])
+    ratings = len([c for c in provider.received if c["step"] == "rating"])
     assert ratings == 1
 
     prefer(client, work_type="employment")
     search(client)
 
-    assert len([c for c in provider.received if c["model"] == rating.RATING_MODEL]) == ratings
+    assert len([c for c in provider.received if c["step"] == "rating"]) == ratings
 
 
 def test_the_next_search_tries_again_postings_no_model_could_read(

@@ -8,8 +8,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, sources
-from job_copilot.filter import FILTER_MODEL
+from job_copilot import sources
 from tests.conftest import FakeProvider
 from tests.test_filter import facts, prefer
 from tests.test_rating import answer
@@ -54,15 +53,15 @@ def test_a_posting_whose_second_location_is_preferred_passes_filter(
     added = client.post("/api/watchlist", json={"url": CAREERS_URLS[source]})
     assert added.status_code == 201 and added.json()["name"] == "Northwind Labs"
     office = ["San Francisco, California, United States"]
-    provider.answers = {
-        FILTER_MODEL: facts(work_arrangement="hybrid", locations=[first_place, *office]),
-        rating.RATING_MODEL: json.dumps(answer()),
+    provider.steps = {
+        "filter": facts(work_arrangement="hybrid", locations=[first_place, *office]),
+        "rating": json.dumps(answer()),
     }
 
     search(client)
 
     filter_texts = [
-        r["messages"][-1]["content"] for r in provider.received if r["model"] == FILTER_MODEL
+        r["messages"][-1]["content"] for r in provider.received if r["step"] == "filter"
     ]
     seen = next(text for text in filter_texts if title in text)
     assert "San Francisco" in seen and first_place.split(",")[0] in seen

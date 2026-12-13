@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from job_copilot import rating, worker
-from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 
@@ -68,7 +67,7 @@ def add_evidence(client: TestClient, text: str = "Shipped Python retrieval syste
 def rate_posting(
     client: TestClient, provider: FakeProvider, rated: dict[str, Any], text: str = POSTING
 ) -> dict[str, Any]:
-    provider.answers = {FILTER_MODEL: facts(), rating.RATING_MODEL: json.dumps(rated)}
+    provider.steps = {"filter": facts(), "rating": json.dumps(rated)}
     created = client.post("/api/job-postings", json={"text": text}).json()
     while worker.run_once():
         pass
@@ -79,9 +78,7 @@ def rate_posting(
 
 
 def rating_messages(provider: FakeProvider) -> str:
-    return json.dumps(
-        [r["messages"] for r in provider.received if r["model"] == rating.RATING_MODEL]
-    )
+    return json.dumps([r["messages"] for r in provider.received if r["step"] == "rating"])
 
 
 def test_a_passing_posting_is_rated_with_quotes_and_evidence(
@@ -248,7 +245,7 @@ def test_seniority_is_compared_in_code(
 def test_a_rating_the_model_couldnt_give_is_marked(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    provider.answers = {FILTER_MODEL: facts(), rating.RATING_MODEL: "I think it's a good fit!"}
+    provider.steps = {"filter": facts(), "rating": "I think it's a good fit!"}
     client.post("/api/job-postings", json={"text": POSTING})
     while worker.run_once():
         pass

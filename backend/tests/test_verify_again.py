@@ -24,8 +24,8 @@ def verification_skipping(
     answer = gateway.call_provider
     full = {s["id"]: s for s in json.loads(provider.tasks["verify"])["statements"]}
 
-    def skipping(model: str, messages: list[dict[str, str]], max_tokens: int) -> Any:
-        given = answer(model, messages, max_tokens)
+    def skipping(model: str, messages: list[dict[str, str]], max_tokens: int, step: str) -> Any:
+        given = answer(model, messages, max_tokens, step)
         task = json.loads(messages[-1]["content"])
         if task.get("task") != "verify":
             return given

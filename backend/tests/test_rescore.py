@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, worker
+from job_copilot import worker
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import apply
 from tests.test_rating import POSTING, add_evidence, answer, rate_posting, set_profile, three_met
@@ -59,7 +59,7 @@ def test_a_rescore_judges_the_saved_requirements_again_without_reading_the_posti
         assert conn.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
 
     provider.received.clear()
-    provider.answers[rating.RATING_MODEL] = judged("missing", "missing", "missing")
+    provider.steps["rating"] = judged("missing", "missing", "missing")
     response = client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     assert response.status_code == 202
     assert listed(client, posting["id"])["rescoring"] is True
@@ -121,7 +121,7 @@ def test_a_match_rated_before_seniority_was_kept_is_rated_in_full_once(
     assert estimate.json()["full_ratings"] == 1
 
     provider.received.clear()
-    provider.answers[rating.RATING_MODEL] = json.dumps(answer(*three_met(evidence_id)))
+    provider.steps["rating"] = json.dumps(answer(*three_met(evidence_id)))
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     run_worker()
 
@@ -137,7 +137,7 @@ def test_several_matches_rescore_together(client: TestClient, provider: FakeProv
     ids = [first["id"], second["id"]]
     assert client.post("/api/rescore/estimate", json={"job_posting_ids": ids}).json()["count"] == 2
 
-    provider.answers[rating.RATING_MODEL] = judged("met", "met", "met", evidence=evidence_id)
+    provider.steps["rating"] = judged("met", "met", "met", evidence=evidence_id)
     client.post("/api/rescore", json={"job_posting_ids": ids})
     run_worker()
 
@@ -155,7 +155,7 @@ def test_a_rescore_shows_as_running_until_its_saved_not_just_while_queued(
     # While the model judges, the worker has taken the job off the queue; the Match still says
     # Rescoring.
     provider.during = lambda: seen.append(listed(client, posting["id"])["rescoring"])
-    provider.answers[rating.RATING_MODEL] = judged("met", "met", "met")
+    provider.steps["rating"] = judged("met", "met", "met")
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     # Asking again while it's running queues nothing more.
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
@@ -171,7 +171,7 @@ def test_a_failed_rescore_leaves_the_rating_and_stops_showing_as_running(
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting, _ = rated(client, provider)
-    provider.answers[rating.RATING_MODEL] = "not JSON"
+    provider.steps["rating"] = "not JSON"
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     run_worker()
 
@@ -211,7 +211,7 @@ def test_a_rescore_judges_against_the_years_kept_with_the_requirement(
     assert posting["match"]["requirements"][0]["years_required"] == 5
 
     # The judging answer shows 2 years and gives no years asked: the kept 5 still applies.
-    provider.answers[rating.RATING_MODEL] = json.dumps(
+    provider.steps["rating"] = json.dumps(
         {
             "requirements": [
                 {"id": 0, "result": "met", "evidence": [evidence_id], "years_in_evidence": 2}
@@ -228,7 +228,7 @@ def test_an_apply_between_asking_and_running_keeps_the_rating_and_clears_rescori
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting, _ = rated(client, provider)
-    provider.answers[rating.RATING_MODEL] = judged("missing", "missing", "missing")
+    provider.steps["rating"] = judged("missing", "missing", "missing")
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     client.post("/api/applications", json={"job_posting_id": posting["id"]})
 
@@ -284,7 +284,7 @@ def test_profile_changed_says_whether_evidence_was_added_deleted_or_both(
     add_evidence(client, "Ran Kubernetes clusters for Example Co")
     assert profile_change_of(client, posting_id) == "both"
 
-    provider.answers[rating.RATING_MODEL] = judged("missing", "missing", "met")
+    provider.steps["rating"] = judged("missing", "missing", "met")
     client.post("/api/rescore", json={"job_posting_ids": [posting_id]})
     run_worker()
     assert profile_change_of(client, posting_id) is None

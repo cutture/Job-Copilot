@@ -26,7 +26,6 @@ from job_copilot.profile import (
     strip_controls,
 )
 
-RATING_MODEL = gateway.STEPS["rating"].models[0]
 # Long postings with many Requirements need over 6000 tokens of answer.
 RATING_MAX_OUTPUT_TOKENS = 16000
 # ponytail: a starting judgement on cost; revisit once real costs are measured.

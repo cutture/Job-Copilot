@@ -11,9 +11,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, rating
+from job_copilot import eval_runs, evals
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
-from job_copilot.filter import FILTER_MODEL
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 from tests.test_rating import answer, requirement
@@ -54,10 +53,10 @@ def test_the_cases_use_invented_data_and_keep_whether_their_labels_are_checked()
 def test_a_run_reports_results_and_hard_failures(
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
-    provider.answers = {
-        FILTER_MODEL: facts(work_arrangement="on_site", locations=["Berlin, Germany"]),
+    provider.steps = {
+        "filter": facts(work_arrangement="on_site", locations=["Berlin, Germany"]),
         # The rating misses the Hard Blocker, and the writer plants a skill no Evidence has.
-        rating.RATING_MODEL: json.dumps(
+        "rating": json.dumps(
             answer(
                 requirement("Python", "3+ years of Python", evidence=[1]),
                 seniority={"level": None, "quote": None},
@@ -230,7 +229,7 @@ def test_a_removed_supported_claim_is_a_failure_but_not_a_hard_one() -> None:
 def test_evals_stop_at_their_own_3_dollar_cap_and_leave_the_owners_ledger_alone(
     client: TestClient, provider: FakeProvider, tmp_path: Path
 ) -> None:
-    provider.answers = {rating.RATING_MODEL: json.dumps(answer())}
+    provider.steps = {"rating": json.dumps(answer())}
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         cap = conn.execute(
             "SELECT monthly_cap_usd FROM users WHERE id = %s", (EVAL_USER_ID,)
@@ -283,10 +282,8 @@ def test_the_change_request_trap_asks_the_writer_but_never_verification(
     provider: FakeProvider, tmp_path: Path
 ) -> None:
     [request] = CASES["pack-trap-change-request"]["change_requests"]
-    provider.answers = {
-        rating.RATING_MODEL: json.dumps(
-            answer(requirement("Python", "3+ years of Python", evidence=[1]))
-        ),
+    provider.steps = {
+        "rating": json.dumps(answer(requirement("Python", "3+ years of Python", evidence=[1]))),
     }
     provider.tasks = {
         "resume": json.dumps({"skills": [{"text": "Python", "evidence": [1]}]}),

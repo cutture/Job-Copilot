@@ -7,9 +7,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, rating, worker
+from job_copilot import gateway, worker
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.filter import FILTER_MODEL
 from job_copilot.gateway import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
@@ -119,7 +118,7 @@ def test_a_paused_steps_queued_work_waits_while_other_work_goes_on(
     provider.error = TimeoutError()
     fail_times(3)
     provider.error = None
-    provider.answers = {FILTER_MODEL: facts(), rating.RATING_MODEL: json.dumps(answer())}
+    provider.steps = {"filter": facts(), "rating": json.dumps(answer())}
 
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
     while worker.run_once():
@@ -139,7 +138,7 @@ def test_a_paused_steps_queued_work_waits_while_other_work_goes_on(
 def test_retrying_a_match_that_wasnt_rated_resumes_rating_at_once(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    provider.answers = {FILTER_MODEL: facts()}
+    provider.steps = {"filter": facts()}
     provider.errors = {gateway.HAIKU: TimeoutError()}
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
     while worker.run_once():
@@ -149,7 +148,7 @@ def test_retrying_a_match_that_wasnt_rated_resumes_rating_at_once(
     assert posting["status"] == "not_rated"
 
     provider.errors = {}
-    provider.answers = {FILTER_MODEL: facts(), rating.RATING_MODEL: json.dumps(answer())}
+    provider.steps = {"filter": facts(), "rating": json.dumps(answer())}
     response = client.post(f"/api/job-postings/{created['id']}/retry-rating")
     assert response.status_code == 202
     while worker.run_once():

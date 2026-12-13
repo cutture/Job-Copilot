@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from job_copilot import jobs, rating, worker
 from job_copilot.db import SEEDED_USER_ID, connect
-from job_copilot.filter import FILTER_MODEL
 from tests.conftest import FakeProvider
 from tests.test_rating import add_evidence, set_profile
 from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
@@ -44,11 +43,11 @@ def test_three_threads_filter_every_posting_once_and_rate_each_at_most_once(
         matches: Any = conn.execute(
             "SELECT count(*) AS n FROM matches WHERE user_id = %s", (OWNER,)
         ).fetchone()
-    calls = Counter(call["model"] for call in provider.received)
+    calls = Counter(call["step"] for call in provider.received)
     assert postings["n"] == 17
-    assert calls[FILTER_MODEL] == 17
+    assert calls["filter"] == 17
     assert matches["n"] > 0
-    assert calls[rating.RATING_MODEL] == matches["n"]
+    assert calls["rating"] == matches["n"]
 
 
 def test_a_searchs_ratings_wait_while_another_thread_still_filters_a_posting() -> None:

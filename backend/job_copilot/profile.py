@@ -23,7 +23,6 @@ from job_copilot.photo import MAX_PHOTO_BYTES, checked_photo, photo_in_resume
 MAX_UPLOAD_BYTES = 5_000_000
 MAX_DOCX_UNPACKED_BYTES = 20_000_000
 MAX_RESUME_CHARS = 100_000
-EXTRACTION_MODEL = gateway.STEPS["evidence"].models[0]
 MAX_ITEMS = 150
 MAX_ITEM_LENGTH = 300
 EXTRACTION_PROMPT = (

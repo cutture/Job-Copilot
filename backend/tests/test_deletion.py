@@ -208,10 +208,12 @@ def test_evidence_deleted_while_a_pack_is_written_is_taken_out(
     application_id = apply(client, posting_id)["id"]
     answer_model = gateway.call_provider
 
-    def delete_while_verifying(model: str, messages: list[dict[str, str]], tokens: int) -> Any:
+    def delete_while_verifying(
+        model: str, messages: list[dict[str, str]], tokens: int, step: str
+    ) -> Any:
         if '"task": "verify"' in messages[-1]["content"]:
             client.delete(f"/api/evidence/{ids['retrieval']}")
-        return answer_model(model, messages, tokens)
+        return answer_model(model, messages, tokens, step)
 
     monkeypatch.setattr(gateway, "call_provider", delete_while_verifying)
     run_worker()

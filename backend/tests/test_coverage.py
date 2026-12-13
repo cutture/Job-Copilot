@@ -139,8 +139,10 @@ def test_a_writer_answer_that_isnt_json_is_asked_for_again(
     answer = gateway.call_provider
     broken = ['{"paragraphs": [{"sentences": [{"text": "I "love" Python"}]}]}']
 
-    def once_unescaped(model: str, messages: list[dict[str, str]], max_tokens: int) -> Any:
-        given = answer(model, messages, max_tokens)
+    def once_unescaped(
+        model: str, messages: list[dict[str, str]], max_tokens: int, step: str
+    ) -> Any:
+        given = answer(model, messages, max_tokens, step)
         if json.loads(messages[-1]["content"]).get("task") == "cover_letter" and broken:
             return gateway.ProviderAnswer(broken.pop(), given.input_tokens, given.output_tokens)
         return given
