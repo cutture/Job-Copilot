@@ -99,7 +99,7 @@ describe("EvalRuns", () => {
     serve({ "/api/eval-runs": [running], "/api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
-    const row = (await screen.findByRole("button", { name: /^Run 3 / })).closest("li")!;
+    const row = (await screen.findByRole("button", { name: /^Run 3 / })).closest("tr")!;
     expect(within(row).getByText(/Running/)).toBeTruthy();
     expect(await screen.findByText(/Running: no case has finished yet/)).toBeTruthy();
   });
@@ -113,7 +113,7 @@ describe("EvalRuns", () => {
     });
     render(<EvalRuns />);
 
-    const row = (await screen.findByRole("button", { name: /^Run 4 / })).closest("li")!;
+    const row = (await screen.findByRole("button", { name: /^Run 4 / })).closest("tr")!;
     expect(within(row).getByText(/Challenger: Groq gpt-oss-120b \(free\) for Rating Matches/)).toBeTruthy();
     const cells = (await screen.findByText("scoring-thin-posting")).closest("tr")!;
     expect(within(cells).getByText(/Rating Matches: Groq gpt-oss-120b \(free\)/)).toBeTruthy();
@@ -127,9 +127,34 @@ describe("EvalRuns", () => {
     });
     render(<EvalRuns />);
 
-    const figure = await screen.findByText(/Kept Claims: 0\.8 per Application/);
-    expect(figure.parentElement!.textContent).toContain("3 kept across 4 Applications");
-    expect(figure.parentElement!.textContent).toContain("it has no pass or fail");
+    // A card of its own now, the figure over its explanation.
+    const card = (await screen.findByText("Kept Claims")).closest(".card")!;
+    await within(card as HTMLElement).findByText("0.8");
+    expect(card.textContent).toContain("per Application: 3 kept across 4 Applications");
+    expect(card.textContent).toContain("it has no pass or fail");
+  });
+
+  it("sums up the latest run, Kept Claims and the evals' budget in cards", async () => {
+    serve({
+      "/api/eval-runs": runs,
+      "/api/eval-runs/2": run2,
+      "/api/kept-claims": { kept: 3, applications: 4 },
+      "/api/eval-plan": { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.75", next_run: "Tomorrow, with your first search." },
+    });
+    render(<EvalRuns />);
+
+    const summary = await screen.findByRole("region", { name: "Summary" });
+    const card = (label: string) => within(summary).getByText(label).closest(".card")!;
+    await within(summary).findByText("Eval budget");
+    // Every case counts towards the total, including the one that didn't run.
+    expect(card("Latest run").textContent).toContain("22 of 24 passed");
+    expect(card("Latest run").textContent).toContain("$0.0312");
+    expect(within(card("Latest run") as HTMLElement).getByText("1 Hard Failures").className).toBe("pill pill-red");
+    expect(card("Kept Claims").textContent).toContain("0.8");
+    expect(card("Kept Claims").textContent).toContain("3 kept across 4 Applications");
+    expect(card("Eval budget").textContent).toContain("$0.75 of $3.00");
+    expect(card("Eval budget").textContent).toContain("Tomorrow, with your first search.");
+    expect((card("Eval budget").querySelector(".bar span") as HTMLElement).style.width).toBe("25%");
   });
 
   it("says when there are no runs yet", async () => {

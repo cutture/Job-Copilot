@@ -8,7 +8,9 @@ and no real name appears in the screenshots, and an invented Application, from s
 whose Pack is shown ready, being written, waiting and with no Pack. Job Postings is also shown with
 an invented Watchlist, Check-ins, runs left and Matches, from screenshot_postings.json, and on first run.
 Applications and the Funnel are shown with invented records, from screenshot_tracking.json, and
-the Profile filled in with an invented one, from screenshot_profile.json. Run it
+the Profile filled in with an invented one, from screenshot_profile.json. Eval Runs and Settings are
+shown with invented runs and settings, from screenshot_settings.json, and the unsubscribe page with
+its request answered here, so the link turns nothing off. Run it
 against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
@@ -36,6 +38,9 @@ for row in TRACKING["applications"]:
         row["deletes_on"] = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 TRACKING_SCREENS = ["Applications", "Funnel"]
 PROFILE = json.loads((pathlib.Path(__file__).parent / "screenshot_profile.json").read_text(encoding="utf-8"))
+SETTINGS = json.loads((pathlib.Path(__file__).parent / "screenshot_settings.json").read_text(encoding="utf-8"))
+# Each screen, with the region it waits for before the screenshot.
+CONFIG_SCREENS = {"Eval Runs": "Summary", "Settings": "Check-in Email"}
 # Job Postings with invented Matches, the best one selected; with its paste box and Check-ins open;
 # then on first run. Each: the postings listed, and whether the header's boxes are opened.
 POSTINGS_STATES = {
@@ -144,6 +149,43 @@ def screenshot_profile(page, out: pathlib.Path, size: str):
     page.unroute("**/api/profile", invented)  # Only this one: the invented name stays.
 
 
+# Eval Runs and Settings with invented runs and settings, then the unsubscribe page.
+def screenshot_config(page, out: pathlib.Path, size: str):
+    data = {
+        "**/api/eval-runs": SETTINGS["eval_runs"],
+        f"**/api/eval-runs/{SETTINGS['eval_run']['id']}": SETTINGS["eval_run"],
+        "**/api/kept-claims": SETTINGS["kept_claims"],
+        "**/api/eval-plan": SETTINGS["eval_plan"],
+        "**/api/model-recommendations": SETTINGS["recommendations"],
+        "**/api/spending": SETTINGS["spending"],
+        "**/api/model-settings": SETTINGS["model_settings"],
+        "**/api/step-models": SETTINGS["step_models"],
+        "**/api/check-in-email": SETTINGS["check_in_email"],
+        # The unsubscribe page's request is answered here, so nothing is turned off.
+        "**/api/check-in-email/unsubscribe/*": {},
+    }
+    routes = {pattern: (lambda body: lambda route: route.fulfill(json=body))(body) for pattern, body in data.items()}
+    for pattern, handler in routes.items():
+        page.route(pattern, handler)
+    page.reload()  # The spending banner reads its figures again too.
+    for name, region in CONFIG_SCREENS.items():
+        page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
+        page.get_by_role("region", name=region).wait_for()
+        page.wait_for_load_state("networkidle")
+        # Off the icon bar and out of its focus, so its tooltip doesn't cover the cards.
+        page.mouse.move(400, 0)
+        page.evaluate("document.activeElement.blur()")
+        slug = name.lower().replace(" ", "-")
+        page.screenshot(path=str(out / f"{size}-config-{slug}.png"), full_page=True)
+    page.goto(f"{BASE}/unsubscribe/invented-token")
+    page.get_by_text("Check-in emails are off").wait_for()
+    page.screenshot(path=str(out / f"{size}-unsubscribe.png"), full_page=True)
+    for pattern, handler in routes.items():
+        page.unroute(pattern, handler)
+    page.goto(BASE)
+    page.wait_for_load_state("networkidle")
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -168,6 +210,7 @@ def main():
             screenshot_pack(page, out, size)
             screenshot_tracking(page, out, size)
             screenshot_profile(page, out, size)
+            screenshot_config(page, out, size)
             screenshot_postings(page, out, size)
             if page.get_by_role("button", name="Your Profile").inner_text().strip() != INITIALS:
                 errors.append(f"{size}: the avatar doesn't show the Profile name's initials")
@@ -175,7 +218,7 @@ def main():
         browser.close()
     for error in errors:
         print(error, file=sys.stderr)
-    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states, {len(TRACKING_SCREENS)} tracking screens and the filled-in Profile at {len(WIDTHS)} widths"
+    shown = f"{len(PAGES)} screens, {len(PACK_STATES)} Pack states, {len(POSTINGS_STATES)} Job Postings states, {len(TRACKING_SCREENS)} tracking screens, the filled-in Profile, {len(CONFIG_SCREENS)} configuration screens and the unsubscribe page at {len(WIDTHS)} widths"
     print(f"{'FAILED' if errors else 'passed'}: {shown}, saved to {out}")
     return 1 if errors else 0
 

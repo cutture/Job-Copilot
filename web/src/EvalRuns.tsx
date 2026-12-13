@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
 import { load, send } from "./api";
+import { PageHeader } from "./Frame";
 import { dollars } from "./labels";
 import { Recommendations } from "./Recommendations";
 
@@ -42,8 +42,6 @@ type TrackedScore = {
 type EvalRun = EvalRunSummary & { deepeval_version: string; results: EvalCaseResult[]; tracked_scores: TrackedScore[] };
 
 const STATUS = { passed: "Passed", failed: "Failed", did_not_run: "Did not run" };
-const cell: CSSProperties = { borderBottom: "1px solid #ddd", padding: "4px 8px", textAlign: "left", verticalAlign: "top" };
-
 
 // A red banner while evals are failing, and a note while changed prompts are unchecked; they block nothing.
 export function EvalBanner() {
@@ -74,25 +72,7 @@ export function EvalBanner() {
 }
 
 // How often the person keeps a Claim without Evidence: a usage figure, never a pass or fail.
-function KeptClaims() {
-  const [counts, setCounts] = useState<{ kept: number; applications: number } | null>(null);
-  useEffect(() => {
-    load<{ kept: number; applications: number }>("/api/kept-claims", "We couldn't count kept Claims.").then(
-      (result) => {
-        if (result.ok) setCounts(result.data);
-      },
-    );
-  }, []);
-  if (!counts?.applications) return null;
-  const perApplication = (counts.kept / counts.applications).toFixed(1);
-  return (
-    <p style={{ fontSize: 13 }}>
-      <b>Kept Claims: {perApplication} per Application</b> ({counts.kept} kept across {counts.applications}{" "}
-      {counts.applications === 1 ? "Application" : "Applications"}). It shows how often you keep a Claim without
-      Evidence, from your real Applications; it has no pass or fail.
-    </p>
-  );
-}
+type KeptCounts = { kept: number; applications: number };
 
 type EvalPlan = {
   running: boolean;
@@ -104,50 +84,172 @@ type EvalPlan = {
   next_run: string;
 };
 
-// Nothing runs on its own: a run starts with the first search of a day, or here.
-// `loads` counts the page's loads, so the plan is read again whenever the runs are.
-function RunEvalsNow({ loads, onStarted }: { loads: number; onStarted: () => void }) {
-  const [plan, setPlan] = useState<EvalPlan | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    load<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.").then(
-      (result) => (result.ok ? setPlan(result.data) : setError(result.message)),
-    );
-  }, [loads]);
+// What a finished run found, as a pill: Hard Failures first, since they turn on the warning.
+function RunPill({ run }: { run: EvalRunSummary }) {
+  if (run.finished_at === null) return <span className="pill pill-cyan">Running</span>;
+  if (run.hard_failures > 0) return <span className="pill pill-red">{run.hard_failures} Hard Failures</span>;
+  if (run.failed > 0) return <span className="pill pill-amber">Failed</span>;
+  return <span className="pill pill-green">Passed</span>;
+}
 
-  async function start() {
-    setError("");
-    const result = await send<EvalPlan>("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again.");
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setPlan(result.data);
-    onStarted();
-  }
+const CASE_PILLS = { passed: "pill pill-green", failed: "pill pill-amber", did_not_run: "pill" };
 
-  if (!plan) return error ? <p style={{ fontSize: 13 }}>{error}</p> : null;
+// The three cards over the history: the latest run, Kept Claims, and the evals' own budget.
+function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCounts | null; plan: EvalPlan | null }) {
+  const total = latest.passed + latest.failed + latest.did_not_run;
+  const share = plan ? Math.min(100, Math.round((100 * Number(plan.spent_usd)) / Number(plan.cap_usd))) : 0;
   return (
-    <div style={{ fontSize: 13, margin: "8px 0" }}>
-      <b>Next run:</b> {plan.next_run} Nothing runs on a day you don't use the app.{" "}
-      <button disabled={plan.running} onClick={start}>
-        {plan.running ? "A run is under way" : "Run evals now"}
-      </button>{" "}
-      {plan.estimate_usd
-        ? `A run costs about ${dollars(plan.estimate_usd)}`
-        : "The cost isn't known until the first run finishes"}
-      , counted against the evals' own monthly cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)} spent so
-      far).
-      {error && <p role="alert">{error}</p>}
-    </div>
+    <section aria-label="Summary" className="stats">
+      <div className="card">
+        <p className="card-label">Latest run</p>
+        <p className="stat-value mono">
+          {latest.passed} of {total} passed
+        </p>
+        <p className="small muted">
+          {new Date(latest.started_at).toLocaleDateString()} ·{" "}
+          {latest.finished_at === null ? "Running" : latest.cost_usd ? dollars(latest.cost_usd) : "No cost recorded"}
+        </p>
+        {latest.hard_failures > 0 && <span className="pill pill-red">{latest.hard_failures} Hard Failures</span>}
+      </div>
+      <div className="card">
+        <p className="card-label">Kept Claims</p>
+        {kept?.applications ? (
+          <>
+            <p className="stat-value mono">{(kept.kept / kept.applications).toFixed(1)}</p>
+            <p className="small muted">
+              per Application: {kept.kept} kept across {kept.applications}{" "}
+              {kept.applications === 1 ? "Application" : "Applications"}. It shows how often you keep a Claim without
+              Evidence, from your real Applications; it has no pass or fail.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="stat-value mono">—</p>
+            <p className="small muted">No Applications yet.</p>
+          </>
+        )}
+      </div>
+      {plan && (
+        <div className="card">
+          <p className="card-label">Eval budget</p>
+          <p className="stat-value mono">
+            {dollars(plan.spent_usd, 2)} of {dollars(plan.cap_usd, 2)}
+          </p>
+          <div className="bar" aria-hidden="true">
+            <span style={{ width: `${share}%` }} />
+          </div>
+          <NextRun plan={plan} />
+        </div>
+      )}
+    </section>
   );
 }
 
+// When the next run happens without Run evals now.
+function NextRun({ plan }: { plan: EvalPlan }) {
+  return (
+    <p className="small muted">
+      <b>Next run:</b> {plan.next_run} Nothing runs on a day you don't use the app.
+    </p>
+  );
+}
+
+// The run's Tracked Scores and each case's result, under the history.
+function RunDetail({ run }: { run: EvalRun }) {
+  return (
+    <section aria-labelledby="run-heading" className="card table-card stack">
+      <h2 id="run-heading">
+        Run {run.id}, DeepEval {run.deepeval_version}
+      </h2>
+      {run.tracked_scores.length > 0 && (
+        <table className="table">
+          <caption>Tracked Scores. A missed target is worth a look; it isn't a Hard Failure.</caption>
+          <thead>
+            <tr>
+              {["Score", "This run", "Target", "Result"].map((heading) => (
+                <th key={heading} scope="col">
+                  {heading}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {run.tracked_scores.map((score) => (
+              <tr key={score.name}>
+                <th scope="row">{score.name}</th>
+                <td>
+                  {score.value === null ? "No checked cases yet: check its labels in evals/cases.json" : `${score.value}%`}
+                </td>
+                <td className="muted">{score.target}</td>
+                <td>
+                  {score.met !== null && (
+                    <span className={score.met ? "pill pill-green" : "pill pill-amber"}>
+                      {score.met ? "Met" : "Missed"}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {run.results.length === 0 ? (
+        run.finished_at === null ? (
+          <p>Running: no case has finished yet. Cases run after your own work, so this can take a while.</p>
+        ) : (
+          <p>No case results: the run stopped before any case finished. The next daily run tries again.</p>
+        )
+      ) : (
+        <table className="table">
+          <caption>Case results</caption>
+          <thead>
+            <tr>
+              {["Case", "Area", "Result", "Labels", "Reason", "Look first at", "Models"].map((heading) => (
+                <th key={heading} scope="col">
+                  {heading}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {run.results.map((result) => (
+              <tr key={result.case_id}>
+                <th scope="row" className="mono">
+                  {result.case_id}
+                </th>
+                <td>{result.area}</td>
+                <td>
+                  {result.hard_failure ? (
+                    <span className="pill pill-red">Hard Failure</span>
+                  ) : (
+                    <span className={CASE_PILLS[result.status]}>{STATUS[result.status]}</span>
+                  )}
+                </td>
+                <td className="muted">{result.labels_checked ? "Checked" : "Labels not checked"}</td>
+                <td>{result.reason}</td>
+                <td>{result.fix_area ?? ""}</td>
+                <td className="small">
+                  {Object.entries(result.models ?? {})
+                    .map(([step, model]) => `${step}: ${model}`)
+                    .join("; ")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+// Nothing runs on its own: a run starts with the first search of a day, or from this screen's header.
 export function EvalRuns() {
   const [runs, setRuns] = useState<EvalRunSummary[] | null>(null);
   const [run, setRun] = useState<EvalRun | null>(null);
   const [error, setError] = useState("");
-  const [loads, setLoads] = useState(0);
+  const [plan, setPlan] = useState<EvalPlan | null>(null);
+  const [planError, setPlanError] = useState("");
+  const [kept, setKept] = useState<KeptCounts | null>(null);
 
   function open(id: number) {
     load<EvalRun>(`/api/eval-runs/${id}`, "We couldn't load this Eval Run. Try again.").then((result) =>
@@ -156,7 +258,6 @@ export function EvalRuns() {
   }
 
   function loadRuns() {
-    setLoads((n) => n + 1);
     load<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.").then(
       (result) => {
         if (!result.ok) return setError(result.message);
@@ -166,114 +267,147 @@ export function EvalRuns() {
     );
   }
 
-  useEffect(loadRuns, []);
+  useEffect(() => {
+    loadRuns();
+    // A start answers with the plan as it stands, so it's read from here only once.
+    load<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.").then(
+      (result) => (result.ok ? setPlan(result.data) : setPlanError(result.message)),
+    );
+    load<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.").then((result) => {
+      if (result.ok) setKept(result.data);
+    });
+  }, []);
 
-  if (error) return <p role="alert">{error}</p>;
-  if (!runs) return <p>Loading Eval Runs…</p>;
+  async function start() {
+    setPlanError("");
+    const result = await send<EvalPlan>("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again.");
+    if (!result.ok) {
+      setPlanError(result.message);
+      return;
+    }
+    setPlan(result.data);
+    loadRuns();
+  }
+
+  const header = (
+    <PageHeader
+      view="evals"
+      actions={
+        <div className="run-now">
+          {plan && (
+            <>
+              <button className="btn btn-primary" disabled={plan.running} onClick={start}>
+                {plan.running ? "A run is under way" : "Run evals now"}
+              </button>
+              <p className="small muted">
+                {plan.estimate_usd
+                  ? `A run costs about ${dollars(plan.estimate_usd)}`
+                  : "The cost isn't known until the first run finishes"}
+                , counted against the evals' own monthly cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)}{" "}
+                spent so far).
+              </p>
+            </>
+          )}
+          {planError && (plan ? <p role="alert">{planError}</p> : <p className="small muted">{planError}</p>)}
+        </div>
+      }
+    />
+  );
+
+  if (error)
+    return (
+      <>
+        {header}
+        <p role="alert">{error}</p>
+      </>
+    );
+  if (!runs)
+    return (
+      <>
+        {header}
+        <p className="muted">Loading Eval Runs…</p>
+      </>
+    );
   if (!runs.length)
     return (
-      <section>
-        <p>No Eval Runs yet. One runs with your first search on a day, or now.</p>
-        <RunEvalsNow loads={loads} onStarted={loadRuns} />
-      </section>
+      <>
+        {header}
+        <section className="card stack">
+          <p>No Eval Runs yet. One runs with your first search on a day, or now.</p>
+          {plan && <NextRun plan={plan} />}
+        </section>
+      </>
     );
   return (
-    <section>
-      <h2>Eval Runs</h2>
-      <RunEvalsNow loads={loads} onStarted={loadRuns} />
-      <Recommendations />
-      <KeptClaims />
-      <p style={{ fontSize: 13 }}>
-        Every Eval Case runs on invented data. Results of cases whose labels you haven't checked aren't trusted yet,
-        and don't turn on the warning.
-      </p>
-      <ul style={{ listStyle: "none", padding: 0 }}>
-        {runs.map((summary) => (
-          <li key={summary.id}>
-            <button aria-pressed={run?.id === summary.id} onClick={() => open(summary.id)}>
-              Run {summary.id} · {new Date(summary.started_at).toLocaleString()}
-            </button>{" "}
-            {summary.challenger_name && (
-              <em>
-                Challenger: {summary.challenger_name} for {summary.challenger_label} ·{" "}
-              </em>
-            )}
-            {summary.finished_at === null && <>Running · </>}
-            {summary.passed} passed, {summary.failed} failed, {summary.did_not_run} did not run
-            {summary.hard_failures > 0 && <strong style={{ color: "#8a1c12" }}> · {summary.hard_failures} Hard Failures</strong>}
-            {summary.cost_usd && <> · {dollars(summary.cost_usd)}</>}
-          </li>
-        ))}
-      </ul>
-      {run && (
-        <>
-          <h3>
-            Run {run.id}, DeepEval {run.deepeval_version}
-          </h3>
-          {run.tracked_scores.length > 0 && (
-            <table style={{ borderCollapse: "collapse", marginBottom: 12, fontSize: 13 }}>
-              <caption style={{ textAlign: "left", fontWeight: "bold" }}>
-                Tracked Scores. A missed target is worth a look; it isn't a Hard Failure.
-              </caption>
-              <thead>
-                <tr>
-                  {["Score", "This run", "Target", "Result"].map((heading) => (
-                    <th key={heading} style={cell}>
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {run.tracked_scores.map((score) => (
-                  <tr key={score.name}>
-                    <td style={cell}>{score.name}</td>
-                    <td style={cell}>{score.value === null ? "No checked cases yet: check its labels in evals/cases.json" : `${score.value}%`}</td>
-                    <td style={cell}>{score.target}</td>
-                    <td style={cell}>{score.met === null ? "" : score.met ? "Met" : "Missed"}</td>
-                  </tr>
+    <>
+      {header}
+      <div className="stack">
+        <Summary latest={runs[0]} kept={kept} plan={plan} />
+        <Recommendations />
+        <section aria-labelledby="history-heading" className="card table-card">
+          <h2 id="history-heading">Run History</h2>
+          <p className="small muted">
+            Every Eval Case runs on invented data. Results of cases whose labels you haven't checked aren't trusted yet,
+            and don't turn on the warning.
+          </p>
+          <table className="table" aria-labelledby="history-heading">
+            <thead>
+              <tr>
+                {["Run", "Time", "Configuration", "Result", "Cost"].map((heading) => (
+                  <th key={heading} scope="col" className={heading === "Cost" ? "num" : undefined}>
+                    {heading}
+                  </th>
                 ))}
-              </tbody>
-            </table>
-          )}
-          {run.results.length === 0 ? (
-            run.finished_at === null ? (
-              <p>Running: no case has finished yet. Cases run after your own work, so this can take a while.</p>
-            ) : (
-              <p>No case results: the run stopped before any case finished. The next daily run tries again.</p>
-            )
-          ) : (
-            <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
-              <thead>
-                <tr>
-                  {["Case", "Area", "Result", "Labels", "Reason", "Look first at", "Models"].map((heading) => (
-                    <th key={heading} style={cell}>
-                      {heading}
-                    </th>
-                  ))}
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((summary) => (
+                // The run's button is the way in by keyboard; a click anywhere else on the row opens it too.
+                <tr
+                  key={summary.id}
+                  className={run?.id === summary.id ? "clickable selected" : "clickable"}
+                  onClick={() => open(summary.id)}
+                >
+                  <th scope="row">
+                    <button
+                      className="link-button"
+                      aria-pressed={run?.id === summary.id}
+                      onClick={(event) => {
+                        // The row would open it a second time.
+                        event.stopPropagation();
+                        open(summary.id);
+                      }}
+                    >
+                      Run {summary.id}
+                      <span className="sr-only"> · {new Date(summary.started_at).toLocaleString()}</span>
+                    </button>
+                  </th>
+                  <td className="muted">{new Date(summary.started_at).toLocaleString()}</td>
+                  <td>
+                    {summary.challenger_name ? (
+                      <>
+                        Challenger: {summary.challenger_name} for {summary.challenger_label}
+                      </>
+                    ) : (
+                      <span className="muted">Default suite</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className="row">
+                      <RunPill run={summary} />
+                      <span className="small muted">
+                        {summary.passed} passed, {summary.failed} failed, {summary.did_not_run} did not run
+                      </span>
+                    </span>
+                  </td>
+                  <td className="num">{summary.cost_usd ? dollars(summary.cost_usd) : "—"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {run.results.map((result) => (
-                  <tr key={result.case_id}>
-                    <td style={cell}>{result.case_id}</td>
-                    <td style={cell}>{result.area}</td>
-                    <td style={cell}>{result.hard_failure ? "Hard Failure" : STATUS[result.status]}</td>
-                    <td style={cell}>{result.labels_checked ? "Checked" : "Labels not checked"}</td>
-                    <td style={cell}>{result.reason}</td>
-                    <td style={cell}>{result.fix_area ?? ""}</td>
-                    <td style={cell}>
-                      {Object.entries(result.models ?? {})
-                        .map(([step, model]) => `${step}: ${model}`)
-                        .join("; ")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
-      )}
-    </section>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        {run && <RunDetail run={run} />}
+      </div>
+    </>
   );
 }

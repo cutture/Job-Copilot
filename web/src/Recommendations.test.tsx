@@ -94,11 +94,14 @@ describe("StepModels", () => {
     });
     render(<StepModels />);
 
-    expect(await screen.findByText(/Rating Matches: Groq gpt-oss-120b \(free\), which you approved/)).toBeTruthy();
-    expect(screen.getByText(/Writing Application Packs: Claude Haiku 5.5/)).toBeTruthy();
+    // Each step is a tile: its name, its model, and whether you approved it.
+    const tile = (step: string) => screen.getByText(step).closest("li")!.textContent;
+    await screen.findByText("Rating Matches");
+    expect(tile("Rating Matches")).toBe("Rating MatchesGroq gpt-oss-120b (free)Which you approvedSwitch Rating Matches back");
+    expect(tile("Writing Application Packs")).toBe("Writing Application PacksClaude Haiku 5.5");
     fireEvent.click(screen.getByRole("button", { name: "Switch Rating Matches back" }));
 
-    expect(await screen.findByText(/Rating Matches: Claude Haiku 5.5/)).toBeTruthy();
+    await vi.waitFor(() => expect(tile("Rating Matches")).toBe("Rating MatchesClaude Haiku 5.5"));
     expect(calls.at(-1)?.method).toBe("DELETE");
   });
 });

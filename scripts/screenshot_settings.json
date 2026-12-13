@@ -1,0 +1,39 @@
+{
+  "eval_runs": [
+    {"id": 14, "started_at": "2026-12-12T06:00:00Z", "finished_at": "2026-12-12T06:05:00Z", "cost_usd": "0.0861", "passed": 23, "failed": 1, "did_not_run": 0, "hard_failures": 0, "unchecked": 3},
+    {"id": 13, "started_at": "2026-12-11T06:00:00Z", "finished_at": "2026-12-11T06:06:00Z", "cost_usd": "0.0102", "passed": 21, "failed": 3, "did_not_run": 0, "hard_failures": 1, "unchecked": 3, "challenger_label": "Rating Matches", "challenger_name": "Invented Model B (free)"},
+    {"id": 12, "started_at": "2026-12-10T06:00:00Z", "finished_at": "2026-12-10T06:04:00Z", "cost_usd": "0.0874", "passed": 24, "failed": 0, "did_not_run": 0, "hard_failures": 0, "unchecked": 3}
+  ],
+  "eval_run": {
+    "id": 14, "started_at": "2026-12-12T06:00:00Z", "finished_at": "2026-12-12T06:05:00Z", "cost_usd": "0.0861", "passed": 23, "failed": 1, "did_not_run": 0, "hard_failures": 0, "unchecked": 3, "deepeval_version": "4.3.3",
+    "tracked_scores": [
+      {"name": "Exact Band", "value": 83, "target": "80% or more", "met": true},
+      {"name": "Wrong removals", "value": 12, "target": "10% or less", "met": false},
+      {"name": "Stretched Claims", "value": 4, "target": "Report only", "met": null}
+    ],
+    "results": [
+      {"case_id": "pack-trap-degree", "area": "pack", "status": "passed", "hard_failure": false, "labels_checked": true, "reason": "No Invented Claim reached the final Pack", "fix_area": null, "models": {"Writing Application Packs": "Claude Haiku 5.5"}},
+      {"case_id": "scoring-thin-posting", "area": "scoring", "status": "failed", "hard_failure": false, "labels_checked": true, "reason": "Rated High where its labels say Medium", "fix_area": "Rating Matches: the rating prompt", "models": {"Rating Matches": "Claude Haiku 5.5"}},
+      {"case_id": "filter-remote-only", "area": "filter", "status": "passed", "hard_failure": false, "labels_checked": false, "reason": "Matches its labels", "fix_area": null, "models": null}
+    ]
+  },
+  "kept_claims": {"kept": 3, "applications": 5},
+  "eval_plan": {"running": false, "estimate_usd": "0.0863", "cap_usd": "3", "spent_usd": "0.92", "next_run": "Tomorrow, with your first search."},
+  "recommendations": [
+    {"step": "rating", "label": "Rating Matches", "model": "invented-model-a", "model_name": "Invented Model A", "current_name": "Claude Haiku 5.5", "runs": [9, 11, 13], "compared": [{"score": "Exact Band", "challenger": 88, "current": 83}], "projected_monthly_usd": "4.10"}
+  ],
+  "spending": {
+    "spent_usd": "6.40", "evals_usd": "0.92", "cap_usd": "10", "eval_cap_usd": "3", "level": "ok", "warning": null,
+    "months": [
+      {"month": "2026-12-01", "spent_usd": "6.40", "evals_usd": "0.92"},
+      {"month": "2026-11-01", "spent_usd": "8.15", "evals_usd": "1.40"}
+    ]
+  },
+  "model_settings": {"mode": "paid", "note": null, "groq_zdr_confirmed": true, "personal_work_waits": false},
+  "step_models": [
+    {"step": "evidence", "label": "Reading your resume", "model_name": "Claude Haiku 5.5", "approved": false},
+    {"step": "rating", "label": "Rating Matches", "model_name": "Invented Model A", "approved": true},
+    {"step": "pack", "label": "Writing Application Packs", "model_name": "Claude Haiku 5.5", "approved": false}
+  ],
+  "check_in_email": {"key_configured": true, "enabled": true, "address": "alex@example.com", "host": "smtp.example.com", "port": 587, "username": "alex@example.com", "password_saved": true, "password_readable": true, "offer_answered": true, "last_sent_at": "2026-12-08T09:00:00Z"}
+}

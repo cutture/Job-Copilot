@@ -48,23 +48,30 @@ export function Recommendations() {
 
   if (!found.length && !done) return null;
   return (
-    <section aria-label="Model recommendations">
+    <section aria-label="Model recommendations" className="card stack recommendations">
+      <h2>Model recommendations</h2>
       {found.map((recommendation) => (
-        <div key={`${recommendation.step} ${recommendation.model}`} style={{ border: "1px solid #b7d3f2", padding: "8px 12px", marginBottom: 8 }}>
-          <p style={{ margin: 0 }}>
+        <div key={`${recommendation.step} ${recommendation.model}`} className="recommendation">
+          <p>
             {recommendation.model_name} did better than {recommendation.current_name} at {recommendation.label} in
             its last {recommendation.runs.length} Challenger runs, with no Hard Failures. With it, last month's
             spending would have come to ${Number(recommendation.projected_monthly_usd).toFixed(2)} in all.
           </p>
-          <ul style={{ margin: "4px 0" }}>
+          <ul className="small">
             {recommendation.compared.map((e) => (
               <li key={e.score}>
                 {e.score}: {Math.round(e.challenger)}% against {Math.round(e.current)}%
               </li>
             ))}
           </ul>
-          <button onClick={() => decide(recommendation, true)}>Approve</button>{" "}
-          <button onClick={() => decide(recommendation, false)}>Dismiss</button>
+          <div className="row">
+            <button className="btn btn-primary btn-small" onClick={() => decide(recommendation, true)}>
+              Approve
+            </button>
+            <button className="btn btn-small" onClick={() => decide(recommendation, false)}>
+              Dismiss
+            </button>
+          </div>
         </div>
       ))}
       {done && <p role="status">{done}</p>}
@@ -72,7 +79,7 @@ export function Recommendations() {
   );
 }
 
-// Each step's model, for the Settings page, with a way back to the default.
+// Each step's model, as tiles on the Settings page, with a way back to the default.
 export function StepModels() {
   const [steps, setSteps] = useState<StepModel[] | null>(null);
   const [error, setError] = useState("");
@@ -97,14 +104,17 @@ export function StepModels() {
   if (error) return <p role="alert">{error}</p>;
   if (!steps) return null;
   return (
-    <ul>
+    <ul className="step-models">
       {steps.map((step) => (
-        <li key={step.step}>
-          {step.label}: {step.model_name}
+        <li key={step.step} className="step-model">
+          <span className="card-label">{step.label}</span>
+          <b>{step.model_name}</b>
           {step.approved && (
             <>
-              , which you approved{" "}
-              <button onClick={() => switchBack(step)}>Switch {step.label} back</button>
+              <span className="small muted">Which you approved</span>
+              <button className="btn btn-small" onClick={() => switchBack(step)}>
+                Switch {step.label} back
+              </button>
             </>
           )}
         </li>

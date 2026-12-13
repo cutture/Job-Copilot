@@ -48,6 +48,16 @@ describe("ModelSettings", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("shows the Zero Data Retention pill only while the box is ticked", async () => {
+    serve(free);
+    render(<ModelSettings />);
+
+    const box = await screen.findByRole("checkbox", { name: /Zero Data Retention/ });
+    expect(screen.queryByText("Groq Zero Data Retention on")).toBeNull();
+    fireEvent.click(box);
+    expect((await screen.findByText("Groq Zero Data Retention on")).className).toBe("pill pill-green");
+  });
+
   it("says paid models are in use when there is a key with credit", async () => {
     serve({ ...free, mode: "paid", note: null, personal_work_waits: false });
     render(<ModelSettings />);

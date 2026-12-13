@@ -20,8 +20,6 @@ type EmailSettings = {
 const loadSettings = (): Promise<EmailSettings> =>
   load<EmailSettings>("/api/check-in-email", "We couldn't load your Check-in email settings. Try refreshing the page.").then((result) => (result.ok ? result.data : Promise.reject()));
 
-const card = { border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", margin: "8px 0" };
-
 // Settings: opt-in Check-in emails through the person's own SMTP account.
 export function CheckInEmailSettings() {
   const [settings, setSettings] = useState<EmailSettings | null>(null);
@@ -84,9 +82,10 @@ export function CheckInEmailSettings() {
 
   if (!settings) return error ? <p role="alert">{error}</p> : null;
   const field = (name: Exclude<keyof typeof form, "enabled">, label: string, type = "text") => (
-    <label style={{ display: "block", marginTop: 4 }}>
-      {label}{" "}
+    <label>
+      <span className="field-label">{label}</span>
       <input
+        className="input"
         type={type}
         value={form[name]}
         autoComplete="off"
@@ -96,11 +95,14 @@ export function CheckInEmailSettings() {
   );
 
   return (
-    <section id="check-in-email" aria-labelledby="check-in-email-heading" style={card}>
-      <h3 id="check-in-email-heading" style={{ marginTop: 0 }}>
-        Check-in email
-      </h3>
-      <p style={{ fontSize: 13 }}>
+    <section id="check-in-email" aria-labelledby="check-in-email-heading" className="card stack settings-card">
+      <div className="card-head">
+        <h2 id="check-in-email-heading">Check-in Email</h2>
+        {settings.key_configured && (
+          <span className={settings.enabled ? "pill pill-green" : "pill"}>{settings.enabled ? "On" : "Off"}</span>
+        )}
+      </div>
+      <p className="small muted">
         A weekly reminder at most, when Applications you Submitted over 14 days ago have no Outcome. It goes only to
         your own address, through your own email account, and names no employers or Job Postings. Job Copilot never reads
         your mailbox. Without it, the Check-in on Job Postings still works.
@@ -112,16 +114,15 @@ export function CheckInEmailSettings() {
         </p>
       ) : (
         <>
-          <p>
-            <b>{settings.enabled ? "On" : "Off"}</b>
-            {settings.last_sent_at && ` · last sent ${new Date(settings.last_sent_at).toLocaleDateString()}`}
-          </p>
-          <label style={{ display: "block" }}>
+          {settings.last_sent_at && (
+            <p className="small muted">Last sent {new Date(settings.last_sent_at).toLocaleDateString()}</p>
+          )}
+          <label className="check">
             <input
               type="checkbox"
               checked={form.enabled}
               onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
-            />{" "}
+            />
             Send Check-in emails
           </label>
           {settings.password_saved && !settings.password_readable && (
@@ -139,32 +140,36 @@ export function CheckInEmailSettings() {
             settings.password_saved ? "Password (saved; type a new one to replace it)" : "Password",
             "password",
           )}
-          <p style={{ fontSize: 13 }}>
+          <p className="small muted">
             Gmail and Outlook need an app password, not your usual one. It's stored encrypted, and only ever sent to
             your SMTP host over an encrypted connection.
           </p>
-          <button disabled={busy} onClick={save}>
-            Save
-          </button>{" "}
-          <button
-            disabled={busy || !settings.password_saved}
-            onClick={async () => {
-              if (await changeSettings("/api/check-in-email/test", "POST", "The test email couldn't be sent. Try again."))
-                setStatus(`A test email was sent to ${settings.address}.`);
-            }}
-          >
-            Send a test email
-          </button>{" "}
-          {(settings.address || settings.password_saved) && (
-            <button
-              disabled={busy}
-              onClick={() =>
-                changeSettings("/api/check-in-email", "DELETE", "We couldn't remove your email settings. Try again.")
-              }
-            >
-              Remove email settings
+          <div className="row">
+            <button className="btn btn-primary" disabled={busy} onClick={save}>
+              Save
             </button>
-          )}
+            <button
+              className="btn"
+              disabled={busy || !settings.password_saved}
+              onClick={async () => {
+                if (await changeSettings("/api/check-in-email/test", "POST", "The test email couldn't be sent. Try again."))
+                  setStatus(`A test email was sent to ${settings.address}.`);
+              }}
+            >
+              Send a test email
+            </button>
+            {(settings.address || settings.password_saved) && (
+              <button
+                className="btn btn-danger"
+                disabled={busy}
+                onClick={() =>
+                  changeSettings("/api/check-in-email", "DELETE", "We couldn't remove your email settings. Try again.")
+                }
+              >
+                Remove email settings
+              </button>
+            )}
+          </div>
         </>
       )}
       {status && <p role="status">{status}</p>}
@@ -226,10 +231,15 @@ export function Unsubscribe({ token }: { token: string }) {
     );
   }, [token]);
   return (
-    <main className="legacy" style={{ maxWidth: 640, margin: "40px auto" }}>
-      <h1>Job Copilot</h1>
-      <p role="status">{message}</p>
-      <a href="/">Open Job Copilot</a>
+    <main className="unsubscribe">
+      <section className="card stack">
+        <p className="eyebrow">Job Copilot · Check-in Email</p>
+        <h1>Job Copilot</h1>
+        <p role="status">{message}</p>
+        <a className="btn btn-primary" href="/">
+          Open Job Copilot
+        </a>
+      </section>
     </main>
   );
 }

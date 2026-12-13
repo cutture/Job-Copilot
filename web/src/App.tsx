@@ -188,6 +188,9 @@ function PendingPostings({
 const loadPostings = () =>
   load<JobPosting[]>("/api/job-postings", "We couldn't load your Job Postings. Try refreshing the page.");
 
+// The screens whose header carries actions of their own, so the frame leaves it to them.
+const OWN_HEADERS: View[] = ["applications", "profile", "evals"];
+
 export function App() {
   const [postings, setPostings] = useState<JobPosting[] | null>(null);
   const [text, setText] = useState("");
@@ -445,24 +448,21 @@ export function App() {
     );
 
   return (
-    // Applications and Profile draw their own headers, to carry the cost of the Applications and Save Profile.
-    <Frame view={view} name={profileName} onNavigate={navigate} header={view !== "applications" && view !== "profile"}>
+    // Applications, Profile and Eval Runs draw their own headers, for the actions only they hold.
+    <Frame view={view} name={profileName} onNavigate={navigate} header={!OWN_HEADERS.includes(view)}>
       {view === "applications" && <Applications onOpen={setApplicationId} onBrowse={() => navigate("postings")} />}
       {view === "funnel" && <Funnel />}
       {view === "profile" && (
         <Profile key={evidenceDraft} draft={evidenceDraft} onEverythingDeleted={() => setPostings([])} />
       )}
-      {(view === "evals" || view === "spending") && (
-        <div className="legacy">
-          {view === "evals" && <EvalRuns />}
-          {view === "spending" && (
-            <>
-              <Spending />
-              <ModelSettings />
-              <StepModels />
-              <CheckInEmailSettings />
-            </>
-          )}
+      {view === "evals" && <EvalRuns />}
+      {view === "spending" && (
+        <div className="settings-grid">
+          <Spending />
+          <ModelSettings>
+            <StepModels />
+          </ModelSettings>
+          <CheckInEmailSettings />
         </div>
       )}
     </Frame>
