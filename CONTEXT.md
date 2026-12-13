@@ -237,15 +237,19 @@ The stages Matches → Apply clicks → Submitted → Interview → Offer, with 
 _Avoid_: Pipeline
 
 **Monthly cap**:
-The most a person's paid AI calls may cost in a calendar month (UTC), $10 unless they change it in Settings. It covers every paid call whichever provider it goes to, Eval Runs included, which stop first at their own $3. A warning shows at 80%, and at the cap paid calls stop.
+The most a person's paid AI calls may cost in a calendar month (UTC), $10 unless they change it in Settings. It covers every paid call whichever provider it goes to, Eval Runs included, which stop first at the Eval Runs cap. A warning shows at 80%, and at the cap paid calls stop.
 _Avoid_: Budget, limit, quota
+
+**Eval Runs cap**:
+The most Eval Runs may cost in a calendar month (UTC), $3, counted inside the Monthly cap.
+_Avoid_: Eval budget, evals' cap
 
 **Spending ledger**:
 The record of every model call with its cost, which the Monthly cap is checked against before each paid call and which the Settings page totals by month.
 _Avoid_: Billing log, usage log, costs table
 
 **Eval Run**:
-One execution of the eval set against the models in use, with its stored results.
+One execution of the eval set against the models in use, with its stored results. It passes when no Eval Case with checked labels fails and at least one passes; cases that didn't run, and those with unchecked labels, don't count. A Challenger run neither passes nor fails.
 _Avoid_: Test run, benchmark
 
 **Search day**:
