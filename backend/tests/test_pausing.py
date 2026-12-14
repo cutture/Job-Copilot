@@ -175,18 +175,19 @@ def test_the_listings_say_which_step_is_paused_and_until_when(
     assert paused["can_retry"] is True
 
 
-def pause(step: str, provider: FakeProvider) -> None:
+def pause(provider: FakeProvider, *steps: str) -> None:
     provider.error = TimeoutError()
-    fail_times(3, step)
+    for step in steps:
+        fail_times(3, step)
     provider.error = None
-    assert [paused for paused, _ in gateway.paused_steps(SEEDED_USER_ID)] == [step]
+    assert [paused for paused, _ in gateway.paused_steps(SEEDED_USER_ID)] == sorted(steps)
 
 
 def test_retrying_a_waiting_pack_starts_its_paused_step_at_once(
     client: TestClient, provider: FakeProvider
 ) -> None:
     application_id = waiting_pack(client, provider)
-    pause("pack", provider)
+    pause(provider, "pack", "verification")
 
     assert client.post(f"/api/applications/{application_id}/retry").status_code == 202
     while worker.run_once():
@@ -200,7 +201,7 @@ def test_a_rescore_starts_a_paused_rating_at_once(
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting, _ = rated(client, provider)
-    pause("rating", provider)
+    pause(provider, "rating")
 
     provider.steps["rating"] = judged("missing", "missing", "missing")
     assert client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]}).status_code == 202

@@ -11,6 +11,8 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from job_copilot import gateway
+
 JobKind = Literal[
     "process_posting",
     "extract_evidence",
@@ -78,10 +80,7 @@ def retry(conn: Any, user_id: UUID, kind: JobKind, *payloads: dict[str, Any]) ->
     if kind not in RETRY_KINDS:
         raise ValueError(f"{kind} work has no Retry")
     queue(conn, user_id, kind, *payloads)
-    conn.execute(
-        "DELETE FROM step_pauses WHERE user_id = %s AND step = ANY(%s)",
-        (user_id, list(STEPS_OF[kind])),
-    )
+    gateway.resume_steps(conn, user_id, STEPS_OF[kind])
 
 
 def claim(conn: Any) -> Any:

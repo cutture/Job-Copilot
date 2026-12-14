@@ -190,7 +190,8 @@ def retry_rating(user_id: UUID, posting_id: UUID) -> None:
                WHERE id = %s AND user_id = %s AND status = 'not_rated'""",
             (posting_id, user_id),
         ).rowcount
+        # A posting waiting for a Retry has no Match yet, so its rating is queued as it is.
         if updated:
-            rating.queue_rating(conn, user_id, posting_id, retry=True)
+            jobs.retry(conn, user_id, "rate_match", {"job_posting_id": str(posting_id)})
     if not updated:
         raise HTTPException(409, NOT_WAITING_TO_RATE)

@@ -774,6 +774,14 @@ def _failed(user_id: UUID, step: str) -> None:
         )
 
 
+def resume_steps(conn: Any, user_id: UUID, steps: Sequence[str]) -> None:
+    """Start these model steps again now, as Retry does, with their failure count cleared, in
+    the caller's transaction."""
+    conn.execute(
+        "DELETE FROM step_pauses WHERE user_id = %s AND step = ANY(%s)", (user_id, list(steps))
+    )
+
+
 def paused_steps(user_id: UUID) -> list[tuple[str, datetime]]:
     """Each model step paused now, and until when."""
     with connect() as conn:

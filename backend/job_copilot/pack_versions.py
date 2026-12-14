@@ -396,7 +396,10 @@ def _queue(conn: Any, user_id: UUID, pack_id: int, *, retry: bool = False) -> No
             "Nothing was started: an Application Pack is written only from Confirmed Evidence. "
             "Add Evidence on your Profile, or confirm what's there, then try again.",
         )
-    (jobs.retry if retry else jobs.queue)(conn, user_id, "generate_pack", {"pack_id": pack_id})
+    if retry:
+        jobs.retry(conn, user_id, "generate_pack", {"pack_id": pack_id})
+    else:
+        jobs.queue(conn, user_id, "generate_pack", {"pack_id": pack_id})
 
 
 def start(
