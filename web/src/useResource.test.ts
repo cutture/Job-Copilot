@@ -42,6 +42,37 @@ describe("useResource", () => {
     expect(result.current.data).toEqual({ cap: 20 });
   });
 
+  it("clears a failure once it loads again", async () => {
+    const api = fakeApi({ "GET /api/cap": new Response("{}", { status: 500 }) });
+    const { result } = renderHook(() => useResource<Cap>("/api/cap", LOAD_FAILED));
+    await waitFor(() => expect(result.current.error).toBe(LOAD_FAILED));
+
+    api.set("GET /api/cap", { cap: 10 });
+    await act(() => result.current.reload());
+
+    expect(result.current.error).toBe("");
+    expect(result.current.data).toEqual({ cap: 10 });
+  });
+
+  it("never lets an older load overwrite a change saved after it started", async () => {
+    let answer: (cap: Cap) => void = () => {};
+    const api = fakeApi({ "GET /api/cap": { cap: 10 }, "PUT /api/cap": { cap: 30 } });
+    const { result } = await loaded();
+    api.set("GET /api/cap", () => new Promise<Cap>((resolve) => (answer = resolve)));
+
+    let reloading: Promise<void> = Promise.resolve();
+    act(() => {
+      reloading = result.current.reload();
+    });
+    await act(() => result.current.change("PUT", "/api/cap", { cap: 30 }, SAVE_FAILED));
+    await act(async () => {
+      answer({ cap: 10 });
+      await reloading;
+    });
+
+    expect(result.current.data).toEqual({ cap: 30 });
+  });
+
   it("saves a change, shows the reply, and clears an earlier error", async () => {
     const api = fakeApi({ "GET /api/cap": { cap: 10 }, "PUT /api/cap": new Response("{}", { status: 500 }) });
     const { result } = await loaded();
@@ -121,7 +152,7 @@ describe("useResource", () => {
 
     await act(() =>
       result.current.change("POST", "/api/cap/double", undefined, SAVE_FAILED, {
-        update: (_reply, cap) => ({ cap: cap.cap * 2 }),
+        update: (cap) => ({ cap: cap.cap * 2 }),
       }),
     );
 

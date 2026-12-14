@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ModelSettings } from "./ModelSettings";
 import { fakeApi } from "./test/fakeApi";
 
@@ -38,6 +38,20 @@ describe("ModelSettings", () => {
     expect(await screen.findByRole("checkbox", { checked: true })).toBeTruthy();
     expect(calls.at(-1)).toEqual({ method: "PUT", url: "/api/model-settings/groq-zdr", body: { confirmed: true } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("can't be ticked again while the last tick is being saved", async () => {
+    let answer: (settings: object) => void = () => {};
+    const api = fakeApi(routes(free));
+    api.set("PUT /api/model-settings/groq-zdr", () => new Promise<object>((resolve) => (answer = resolve)));
+    render(<ModelSettings />);
+
+    const box = (await screen.findByRole("checkbox", { name: /Zero Data Retention/ })) as HTMLInputElement;
+    fireEvent.click(box);
+
+    await vi.waitFor(() => expect(box.disabled).toBe(true));
+    answer({ ...free, groq_zdr_confirmed: true, personal_work_waits: false });
+    await vi.waitFor(() => expect(box.disabled).toBe(false));
   });
 
   it("shows the Zero Data Retention pill only while the box is ticked", async () => {

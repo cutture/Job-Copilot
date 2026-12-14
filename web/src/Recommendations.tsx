@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useResource } from "./useResource";
 
 type ScoreComparison = { score: string; challenger: number; current: number };
@@ -22,28 +22,29 @@ export function Recommendations() {
     "We couldn't check for model recommendations. Try refreshing the page.",
   );
   const found = data ?? [];
-  const [decided, setDecided] = useState("");
+  // A failure and what was decided share one line, which keeps the latest until the next reply.
+  const [done, setDone] = useState("");
   const heading = useId();
+  useEffect(() => {
+    if (error) setDone(error);
+  }, [error]);
 
   async function decide(recommendation: ModelRecommendation, approve: boolean) {
-    setDecided("");
     const saved = await change(
       "POST",
       `/api/model-recommendations/${approve ? "approve" : "dismiss"}`,
       { step: recommendation.step, model: recommendation.model },
       "We couldn't save that. Refresh the page and try again.",
-      { update: (_reply, list) => list.filter((r) => r !== recommendation) },
+      { update: (list) => list.filter((r) => r !== recommendation) },
     );
     if (saved)
-      setDecided(
+      setDone(
         approve
           ? "Approved. An Eval Run on the new model has started; you can switch back on the Settings page."
           : "Dismissed. It shows again only if a newer Challenger run still does better.",
       );
   }
 
-  // A failure and what was decided share one line, as only the latest matters.
-  const done = error || decided;
   if (!found.length && !done) return null;
   return (
     <section aria-labelledby={heading} className="card stack recommendations">

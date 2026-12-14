@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { send } from "./api";
-import type { ApiPath, Method } from "./api";
 import { useResource } from "./useResource";
 
 type EmailSettings = {
@@ -18,8 +17,8 @@ type EmailSettings = {
   last_sent_at: string | null;
 };
 
-const useSettings = () =>
-  useResource<EmailSettings>("/api/check-in-email", "We couldn't load your Check-in email settings. Try refreshing the page.");
+const LOAD_FAILED = "We couldn't load your Check-in email settings. Try refreshing the page.";
+const useSettings = () => useResource<EmailSettings>("/api/check-in-email", LOAD_FAILED);
 
 const formOf = (found: EmailSettings) => ({
   enabled: found.enabled,
@@ -47,22 +46,25 @@ export function CheckInEmailSettings() {
     scrolled.current = true;
   }, [settings]);
 
-  function changeSettings(path: ApiPath, method: Method, failure: string, body?: object): Promise<boolean> {
+  const save = () => {
     setStatus("");
-    return change(method, path, body, failure);
-  }
+    return change(
+      "PUT",
+      "/api/check-in-email",
+      {
+        enabled: form.enabled,
+        address: form.address,
+        host: form.host,
+        port: Number(form.port),
+        username: form.username,
+        password: form.password || null,
+      },
+      "We couldn't save your email settings. Try again.",
+    );
+  };
 
-  const save = () =>
-    changeSettings("/api/check-in-email", "PUT", "We couldn't save your email settings. Try again.", {
-      enabled: form.enabled,
-      address: form.address,
-      host: form.host,
-      port: Number(form.port),
-      username: form.username,
-      password: form.password || null,
-    });
-
-  if (!settings) return error ? <p role="alert">{error}</p> : null;
+  // Whatever the server said, a failed load says the same here.
+  if (!settings) return error ? <p role="alert">{LOAD_FAILED}</p> : null;
   const field = (name: Exclude<keyof typeof form, "enabled">, label: string, type = "text") => (
     <label>
       <span className="field-label">{label}</span>
@@ -134,7 +136,8 @@ export function CheckInEmailSettings() {
               className="btn"
               disabled={busy || !settings.password_saved}
               onClick={async () => {
-                if (await changeSettings("/api/check-in-email/test", "POST", "The test email couldn't be sent. Try again."))
+                setStatus("");
+                if (await change("POST", "/api/check-in-email/test", undefined, "The test email couldn't be sent. Try again."))
                   setStatus(`A test email was sent to ${settings.address}.`);
               }}
             >
@@ -144,9 +147,10 @@ export function CheckInEmailSettings() {
               <button
                 className="btn btn-danger"
                 disabled={busy}
-                onClick={() =>
-                  changeSettings("/api/check-in-email", "DELETE", "We couldn't remove your email settings. Try again.")
-                }
+                onClick={() => {
+                  setStatus("");
+                  change("DELETE", "/api/check-in-email", undefined, "We couldn't remove your email settings. Try again.");
+                }}
               >
                 Remove email settings
               </button>
