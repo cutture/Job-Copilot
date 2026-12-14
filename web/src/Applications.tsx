@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { load } from "./api";
+import { useId } from "react";
+import { useResource } from "./useResource";
 import { PageHeader } from "./Frame";
 import { OUTCOMES, deletionNotice, dollars } from "./labels";
 import type { Outcome } from "./labels";
@@ -76,14 +76,10 @@ function Summary({ rows }: { rows: ApplicationRow[] }) {
 
 // Every Application, submitted or not; a row opens its Application Pack.
 export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => void; onBrowse: () => void }) {
-  const [rows, setRows] = useState<ApplicationRow[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    load<ApplicationRow[]>("/api/applications", "We couldn't load your Applications. Try refreshing the page.").then(
-      (result) => (result.ok ? setRows(result.data) : setError(result.message)),
-    );
-  }, []);
+  const { data: rows, error } = useResource<ApplicationRow[]>(
+    "/api/applications",
+    "We couldn't load your Applications. Try refreshing the page.",
+  );
 
   const heading = useId();
   const total = rows?.reduce((sum, row) => sum + Number(row.cost_usd), 0) ?? 0;

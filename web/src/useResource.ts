@@ -9,23 +9,27 @@ type ChangeOptions<T> = {
   update?: (data: T) => T;
 };
 
-// A resource a screen loads on mount and saves changes to, with its error and busy state.
-export function useResource<T>(path: ApiPath, failureMessage: string) {
+// A resource a screen loads on mount and saves changes to, with its error and busy state. With no
+// path yet, it loads nothing; when the path changes, it loads the new one.
+export function useResource<T>(path: ApiPath | null, failureMessage: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Counts changes, so a load that started before one can't overwrite what it saved.
   const changes = useRef(0);
 
-  const reload = useCallback(async () => {
-    const started = changes.current;
-    const result = await load<T>(path, failureMessage);
-    if (started !== changes.current) return;
-    if (result.ok) {
-      setData(result.data);
-      setError("");
-    } else setError(result.message);
-  }, [path, failureMessage]);
+  // A quiet reload, as polling does, leaves the error line alone and tries again next time.
+  const reload = useCallback(
+    async ({ quiet = false } = {}) => {
+      if (!path) return;
+      const started = changes.current;
+      const result = await load<T>(path, failureMessage);
+      if (started !== changes.current) return;
+      if (result.ok) setData(result.data);
+      if (!quiet) setError(result.ok ? "" : result.message);
+    },
+    [path, failureMessage],
+  );
 
   useEffect(() => {
     reload();

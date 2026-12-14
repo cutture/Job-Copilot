@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { load, send } from "./api";
+import { useResource } from "./useResource";
 import { BAND_PILLS, OUTCOMES } from "./labels";
 import type { Band, Outcome } from "./labels";
 
@@ -96,15 +96,9 @@ function Summary({ total }: { total: Stages }) {
 
 // How the search is working: each stage counted from the person's own records, split by Source.
 export function Funnel() {
-  const [funnel, setFunnel] = useState<FunnelData | null>(null);
-  const [error, setError] = useState("");
+  const { data: funnel, error } = useResource<FunnelData>("/api/funnel", "We couldn't load the Funnel. Try refreshing the page.");
   const stagesHeading = useId();
   const bandsHeading = useId();
-  useEffect(() => {
-    load<FunnelData>("/api/funnel", "We couldn't load the Funnel. Try refreshing the page.").then((result) =>
-      result.ok ? setFunnel(result.data) : setError(result.message),
-    );
-  }, []);
 
   if (error) return <p role="alert">{error}</p>;
   if (!funnel) return <p className="muted">Loading the Funnel…</p>;
@@ -179,9 +173,13 @@ export function Funnel() {
 
 // On the dashboard: Submitted Applications the API says have waited long enough for an Outcome.
 export function CheckIns() {
-  const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
-  const [error, setError] = useState("");
-  const [loadFailed, setLoadFailed] = useState(false);
+  const { data, error, reload, change } = useResource<CheckIn[]>(
+    "/api/check-ins",
+    "We couldn't check for Applications waiting on an Outcome.",
+  );
+  const checkIns = Array.isArray(data) ? data : [];
+  // With nothing loaded, the failure has its own message, with a Retry button.
+  const loadFailed = !!error && data === null;
   const [showAll, setShowAll] = useState(false);
   const pill = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -207,41 +205,22 @@ export function CheckIns() {
     if (checkIns.length < 2) setShowAll(false);
   }, [checkIns.length]);
 
-  function loadCheckIns() {
-    setLoadFailed(false);
-    // The failure has its own message, with a Retry button.
-    load<CheckIn[]>("/api/check-ins", "We couldn't check for Applications waiting on an Outcome.").then((result) => {
-      if (result.ok) setCheckIns(Array.isArray(result.data) ? result.data : []);
-      else setLoadFailed(true);
-    });
-  }
-  useEffect(loadCheckIns, []);
   // A Check-in email's link opens the app at #check-in.
   useEffect(() => {
     if (checkIns.length && window.location.hash === "#check-in")
       document.getElementById("check-in")?.scrollIntoView?.();
   }, [checkIns.length]);
 
-  async function report(checkIn: CheckIn, outcome: Outcome) {
-    setError("");
-    const result = await send(
-      "PUT",
-      `/api/applications/${checkIn.application_id}/outcome`,
-      { outcome },
-      "We couldn't save the Outcome. Try again.",
-    );
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setCheckIns((before) => before.filter((c) => c.application_id !== checkIn.application_id));
-  }
+  const report = (checkIn: CheckIn, outcome: Outcome) =>
+    change("PUT", `/api/applications/${checkIn.application_id}/outcome`, { outcome }, "We couldn't save the Outcome. Try again.", {
+      update: (before) => before.filter((c) => c.application_id !== checkIn.application_id),
+    });
 
   if (loadFailed)
     return (
       <p role="alert" className="pill pill-amber">
         We couldn't check for Applications waiting on an Outcome.{" "}
-        <button className="btn btn-small" onClick={loadCheckIns}>
+        <button className="btn btn-small" onClick={() => reload()}>
           Retry
         </button>
       </p>

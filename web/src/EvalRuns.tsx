@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { load, send } from "./api";
+import { useResource } from "./useResource";
 import { PageHeader } from "./Frame";
 import { CapBar } from "./Spending";
 import { dollars } from "./labels";
@@ -46,16 +46,12 @@ const STATUS = { passed: "Passed", failed: "Failed", did_not_run: "Did not run" 
 
 // A red banner while evals are failing, and a note while changed prompts are unchecked; they block nothing.
 export function EvalBanner() {
-  const [status, setStatus] = useState({ failing: false, unchecked_change: false });
-  useEffect(() => {
-    // Quiet when it can't be checked: the banner blocks nothing.
-    load<{ failing: boolean; unchecked_change?: boolean }>("/api/evals/status", "We couldn't check the evals.").then(
-      (result) => {
-        if (result.ok)
-          setStatus({ failing: result.data.failing === true, unchecked_change: result.data.unchecked_change === true });
-      },
-    );
-  }, []);
+  // Quiet when it can't be checked: the banner blocks nothing.
+  const { data } = useResource<{ failing: boolean; unchecked_change?: boolean }>(
+    "/api/evals/status",
+    "We couldn't check the evals.",
+  );
+  const status = { failing: data?.failing === true, unchecked_change: data?.unchecked_change === true };
   return (
     <>
       {status.failing && (
@@ -254,49 +250,34 @@ function RunDetail({ run }: { run: EvalRun }) {
 
 // Nothing runs on its own: a run starts with the first search of a day, or from this screen's header.
 export function EvalRuns() {
-  const [runs, setRuns] = useState<EvalRunSummary[] | null>(null);
-  const [run, setRun] = useState<EvalRun | null>(null);
-  const [error, setError] = useState("");
-  const [plan, setPlan] = useState<EvalPlan | null>(null);
-  const [planError, setPlanError] = useState("");
-  const [kept, setKept] = useState<KeptCounts | string | null>(null);
-
-  function open(id: number) {
-    load<EvalRun>(`/api/eval-runs/${id}`, "We couldn't load this Eval Run. Try again.").then((result) =>
-      result.ok ? setRun(result.data) : setError(result.message),
-    );
-  }
-
-  function loadRuns() {
-    load<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.").then(
-      (result) => {
-        if (!result.ok) return setError(result.message);
-        setRuns(result.data);
-        if (result.data.length) open(result.data[0].id);
-      },
-    );
-  }
-
+  const listed = useResource<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.");
+  const runs = listed.data;
+  // The run shown: the latest each time the list loads, until another is picked.
+  const [openId, setOpenId] = useState<number | null>(null);
+  const opened = useResource<EvalRun>(
+    openId === null ? null : `/api/eval-runs/${openId}`,
+    "We couldn't load this Eval Run. Try again.",
+  );
+  const run = opened.data;
   useEffect(() => {
-    loadRuns();
-    // A start answers with the plan as it stands, so it's read from here only once.
-    load<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.").then(
-      (result) => (result.ok ? setPlan(result.data) : setPlanError(result.message)),
-    );
-    load<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.").then((result) => {
-      setKept(result.ok ? result.data : result.message);
-    });
-  }, []);
+    if (runs?.length) setOpenId(runs[0].id);
+  }, [runs]);
+  const error = listed.error || opened.error;
+  // A start answers with the plan as it stands, so it's read from here only once.
+  const planned = useResource<EvalPlan>(
+    "/api/eval-plan",
+    "We couldn't load when the next Eval Run happens. Try refreshing the page.",
+  );
+  const plan = planned.data;
+  const planError = planned.error;
+  const counted = useResource<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.");
+  const kept = counted.data ?? (counted.error || null);
+
+  const open = (id: number) => setOpenId(id);
 
   async function start() {
-    setPlanError("");
-    const result = await send<EvalPlan>("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again.");
-    if (!result.ok) {
-      setPlanError(result.message);
-      return;
-    }
-    setPlan(result.data);
-    loadRuns();
+    if (await planned.change("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again."))
+      listed.reload();
   }
 
   const header = (

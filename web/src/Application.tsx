@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { download, load, send } from "./api";
+import { download } from "./api";
 import { usePolling } from "./usePolling";
+import { useResource } from "./useResource";
 import type { Method } from "./api";
 import { CheckInEmailOffer } from "./CheckInEmail";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -185,9 +186,6 @@ const KINDS = {
   evidence_deleted: "Evidence deleted",
   with_heading: "Removed with its job heading",
 };
-
-const loadApplication = (id: string) =>
-  load<ApplicationData>(`/api/applications/${id}`, "We couldn't load this Application. Try refreshing the page.");
 
 // The top of both files, as they download: the styled pair's name is two-tone, its surname and
 // a thin rule in the accent colour.
@@ -786,40 +784,24 @@ export function Application({
   onOpenSettings?: () => void;
   onAddToProfile?: (draft: string) => void;
 }) {
-  const [application, setApplication] = useState<ApplicationData | null>(null);
+  const {
+    data: application,
+    error,
+    reload,
+    change,
+  } = useResource<ApplicationData>(`/api/applications/${id}`, "We couldn't load this Application. Try refreshing the page.");
   const [picked, setPicked] = useState<Claim | null>(null);
-  const [error, setError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [pair, setPair] = useState<Pair>("styled");
   // What was copied, so "copied" shows only while that's still the letter shown and reviewed.
   const [copied, setCopied] = useState<{ text: string; failed: boolean } | null>(null);
 
-  useEffect(() => {
-    loadApplication(id).then((result) => (result.ok ? setApplication(result.data) : setError(result.message)));
-  }, [id]);
-
   const generating = application?.pack?.status === "generating";
-  usePolling(generating, async () => {
-    const result = await loadApplication(id);
-    if (result.ok) setApplication(result.data);
-  });
+  usePolling(generating, () => reload({ quiet: true }));
 
   // Whether it worked, so a form can keep what was typed when it didn't.
-  async function update(
-    path: string,
-    method: Method,
-    failure: string,
-    body?: unknown,
-  ): Promise<boolean> {
-    setError("");
-    const result = await send<ApplicationData>(method, `/api/applications/${id}/${path}`, body, failure);
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    setApplication(result.data);
-    return true;
-  }
+  const update = (path: string, method: Method, failure: string, body?: unknown) =>
+    change(method, `/api/applications/${id}/${path}`, body, failure);
 
   const retry = () => update("retry", "POST", "We couldn't retry. Try again in a moment.");
   const review = (reviewed: boolean) =>
@@ -847,12 +829,11 @@ export function Application({
   }
 
   async function deleteApplication() {
-    const result = await send("DELETE", `/api/applications/${id}`, undefined, "We couldn't delete this Application. Try again.");
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    onBack();
+    // Its reply isn't an Application, so the one shown stays until the screen closes.
+    const deleted = await change("DELETE", `/api/applications/${id}`, undefined, "We couldn't delete this Application. Try again.", {
+      update: (shown) => shown,
+    });
+    if (deleted) onBack();
   }
 
   const pack = application?.pack;

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { load, send } from "./api";
+import { useState } from "react";
 import type { Method } from "./api";
+import { useResource } from "./useResource";
 
 // A verified sentence, with the Evidence it rests on; none for one stating nothing about the person.
 type Sentence = { text: string; evidence: { text: string }[] };
@@ -45,30 +45,19 @@ function CopyButton({ text }: { text: string }) {
 
 // Form answers for one Application: copied by the person, never filled in or submitted here.
 export function FormAnswers({ applicationId }: { applicationId: string }) {
-  const [form, setForm] = useState<Form | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const {
+    data: form,
+    error,
+    busy,
+    change,
+  } = useResource<Form>(
+    `/api/applications/${applicationId}/form-answers`,
+    "We couldn't load the form questions. Try refreshing the page.",
+  );
   const [pasted, setPasted] = useState("");
 
-  useEffect(() => {
-    load<Form>(
-      `/api/applications/${applicationId}/form-answers`,
-      "We couldn't load the form questions. Try refreshing the page.",
-    ).then((result) => (result.ok ? setForm(result.data) : setError(result.message)));
-  }, [applicationId]);
-
-  async function updateForm(path: string, method: Method, failure: string, body?: unknown): Promise<boolean> {
-    setBusy(true);
-    setError("");
-    const result = await send<Form>(method, `/api/applications/${applicationId}/form-answers${path}`, body, failure);
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    setForm(result.data);
-    return true;
-  }
+  const updateForm = (path: string, method: Method, failure: string, body?: unknown) =>
+    change(method, `/api/applications/${applicationId}/form-answers${path}`, body, failure);
 
   // A failed first load says so quietly; the rest of the Application page still works.
   if (error && !form) return <p className="muted small">{error}</p>;

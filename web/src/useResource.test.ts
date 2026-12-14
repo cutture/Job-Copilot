@@ -54,6 +54,38 @@ describe("useResource", () => {
     expect(result.current.data).toEqual({ cap: 10 });
   });
 
+  it("leaves the error alone on a quiet reload, as polling does", async () => {
+    const api = fakeApi({ "GET /api/cap": { cap: 10 }, "PUT /api/cap": new Response("{}", { status: 500 }) });
+    const { result } = await loaded();
+    await act(() => result.current.change("PUT", "/api/cap", { cap: 20 }, SAVE_FAILED));
+
+    api.set("GET /api/cap", { cap: 15 });
+    await act(() => result.current.reload({ quiet: true }));
+    expect(result.current.data).toEqual({ cap: 15 });
+    expect(result.current.error).toBe(SAVE_FAILED);
+
+    api.set("PUT /api/cap", { cap: 20 });
+    await act(() => result.current.change("PUT", "/api/cap", { cap: 20 }, SAVE_FAILED));
+    api.set("GET /api/cap", new Response("{}", { status: 500 }));
+    await act(() => result.current.reload({ quiet: true }));
+    expect(result.current.error).toBe("");
+    expect(result.current.data).toEqual({ cap: 20 });
+  });
+
+  it("loads nothing until it has a path, and loads again when the path changes", async () => {
+    const api = fakeApi({ "GET /api/runs/1": { cap: 1 }, "GET /api/runs/2": { cap: 2 } });
+    const { result, rerender } = renderHook(({ path }) => useResource<Cap>(path, LOAD_FAILED), {
+      initialProps: { path: null as `/api/${string}` | null },
+    });
+    await act(async () => {});
+    expect(api.calls.filter((c) => c.url.startsWith("/api/runs"))).toEqual([]);
+
+    rerender({ path: "/api/runs/1" });
+    await waitFor(() => expect(result.current.data).toEqual({ cap: 1 }));
+    rerender({ path: "/api/runs/2" });
+    await waitFor(() => expect(result.current.data).toEqual({ cap: 2 }));
+  });
+
   it("never lets an older load overwrite a change saved after it started", async () => {
     let answer: (cap: Cap) => void = () => {};
     const api = fakeApi({ "GET /api/cap": { cap: 10 }, "PUT /api/cap": { cap: 30 } });
