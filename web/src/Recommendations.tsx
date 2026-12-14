@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { load, send } from "./api";
+import { useId, useState } from "react";
+import { useResource } from "./useResource";
 
 type ScoreComparison = { score: string; challenger: number; current: number };
 type ModelRecommendation = {
@@ -17,36 +17,33 @@ type StepModel = { step: string; label: string; model_name: string; approved: bo
 
 // A Challenger that did better than the current model; nothing changes until it's approved.
 export function Recommendations() {
-  const [found, setFound] = useState<ModelRecommendation[]>([]);
-  const [done, setDone] = useState("");
+  const { data, error, change } = useResource<ModelRecommendation[]>(
+    "/api/model-recommendations",
+    "We couldn't check for model recommendations. Try refreshing the page.",
+  );
+  const found = data ?? [];
+  const [decided, setDecided] = useState("");
   const heading = useId();
 
-  useEffect(() => {
-    load<ModelRecommendation[]>(
-      "/api/model-recommendations",
-      "We couldn't check for model recommendations. Try refreshing the page.",
-    ).then((result) => (result.ok ? setFound(result.data) : setDone(result.message)));
-  }, []);
-
   async function decide(recommendation: ModelRecommendation, approve: boolean) {
-    const result = await send(
+    setDecided("");
+    const saved = await change(
       "POST",
       `/api/model-recommendations/${approve ? "approve" : "dismiss"}`,
       { step: recommendation.step, model: recommendation.model },
       "We couldn't save that. Refresh the page and try again.",
+      { update: (_reply, list) => list.filter((r) => r !== recommendation) },
     );
-    if (!result.ok) {
-      setDone(result.message);
-      return;
-    }
-    setFound(found.filter((r) => r !== recommendation));
-    setDone(
-      approve
-        ? "Approved. An Eval Run on the new model has started; you can switch back on the Settings page."
-        : "Dismissed. It shows again only if a newer Challenger run still does better.",
-    );
+    if (saved)
+      setDecided(
+        approve
+          ? "Approved. An Eval Run on the new model has started; you can switch back on the Settings page."
+          : "Dismissed. It shows again only if a newer Challenger run still does better.",
+      );
   }
 
+  // A failure and what was decided share one line, as only the latest matters.
+  const done = error || decided;
   if (!found.length && !done) return null;
   return (
     <section aria-labelledby={heading} className="card stack recommendations">
@@ -82,25 +79,15 @@ export function Recommendations() {
 
 // Each step's model, as tiles on the Settings page, with a way back to the default.
 export function StepModels() {
-  const [steps, setSteps] = useState<StepModel[] | null>(null);
-  const [error, setError] = useState("");
+  const {
+    data: steps,
+    error,
+    busy,
+    change,
+  } = useResource<StepModel[]>("/api/step-models", "We couldn't load each step's model. Try refreshing the page.");
 
-  useEffect(() => {
-    load<StepModel[]>("/api/step-models", "We couldn't load each step's model. Try refreshing the page.").then(
-      (result) => (result.ok ? setSteps(result.data) : setError(result.message)),
-    );
-  }, []);
-
-  async function switchBack(step: StepModel) {
-    const result = await send<StepModel[]>(
-      "DELETE",
-      `/api/step-models/${step.step}`,
-      undefined,
-      "We couldn't switch that back. Try again.",
-    );
-    if (result.ok) setSteps(result.data);
-    else setError(result.message);
-  }
+  const switchBack = (step: StepModel) =>
+    change("DELETE", `/api/step-models/${step.step}`, undefined, "We couldn't switch that back. Try again.");
 
   if (error) return <p role="alert">{error}</p>;
   if (!steps) return null;
@@ -113,7 +100,7 @@ export function StepModels() {
           {step.approved && (
             <>
               <span className="small muted">Which you approved</span>
-              <button className="btn btn-small" onClick={() => switchBack(step)}>
+              <button className="btn btn-small" disabled={busy} onClick={() => switchBack(step)}>
                 Switch {step.label} back
               </button>
             </>

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { load, send } from "./api";
+import { useState } from "react";
 import { dollars } from "./labels";
+import { useResource } from "./useResource";
 
 type SpendingData = {
   spent_usd: string;
@@ -16,8 +16,8 @@ type SpendingData = {
 
 const money = (amount: string) => dollars(amount, 2);
 
-const loadSpending = () =>
-  load<SpendingData>("/api/spending", "We couldn't load your spending. Try refreshing the page.");
+const useSpending = () =>
+  useResource<SpendingData>("/api/spending", "We couldn't load your spending. Try refreshing the page.");
 
 // How much of a cap is spent, as a bar; the figures themselves are always in the text beside it.
 export function CapBar({ spent, cap, level = "ok" }: { spent: string; cap: string; level?: SpendingData["level"] }) {
@@ -32,12 +32,8 @@ export function CapBar({ spent, cap, level = "ok" }: { spent: string; cap: strin
 
 // A warning at 80% of the monthly cap, and an alert once it's reached.
 export function SpendingBanner() {
-  const [spending, setSpending] = useState<SpendingData | null>(null);
-  useEffect(() => {
-    loadSpending().then((result) => {
-      if (result.ok) setSpending(result.data);
-    });
-  }, []);
+  // A failure to load shows nothing here; the Settings page says why.
+  const { data: spending } = useSpending();
   if (!spending?.warning) return null;
   const reached = spending.level === "reached";
   return (
@@ -49,34 +45,15 @@ export function SpendingBanner() {
 
 // The Settings page's Spending card: this month against the cap, the cap itself, and each month.
 export function Spending() {
-  const [spending, setSpending] = useState<SpendingData | null>(null);
-  const [cap, setCap] = useState("");
-  const [error, setError] = useState("");
+  const { data: spending, error, change } = useSpending();
+  // The box shows the saved cap until something is typed, and keeps what was typed after.
+  const [typed, setTyped] = useState<string | null>(null);
+  const cap = typed ?? (spending ? Number(spending.cap_usd).toString() : "");
 
-  useEffect(() => {
-    loadSpending().then((result) => {
-      if (!result.ok) return setError(result.message);
-      setSpending(result.data);
-      setCap(Number(result.data.cap_usd).toString());
+  const saveCap = () =>
+    change("PUT", "/api/spending/cap", { monthly_cap_usd: Number(cap) }, "Set a cap between $0.01 and $1,000, then save it again.", {
+      unreachable: "We couldn't reach Job Copilot. Check it's running, then save the cap again.",
     });
-  }, []);
-
-  async function saveCap() {
-    setError("");
-    const result = await send<SpendingData>(
-      "PUT",
-      "/api/spending/cap",
-      { monthly_cap_usd: Number(cap) },
-      "Set a cap between $0.01 and $1,000, then save it again.",
-    );
-    if (!result.ok) {
-      setError(
-        result.status === null ? "We couldn't reach Job Copilot. Check it's running, then save the cap again." : result.message,
-      );
-      return;
-    }
-    setSpending(result.data);
-  }
 
   if (error && !spending) return <p role="alert">{error}</p>;
   if (!spending) return <p className="muted">Loading your spending…</p>;
@@ -107,7 +84,7 @@ export function Spending() {
             max="1000"
             step="0.01"
             value={cap}
-            onChange={(e) => setCap(e.target.value)}
+            onChange={(e) => setTyped(e.target.value)}
           />
           <button className="btn" onClick={saveCap}>
             Save cap

@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { load, send } from "./api";
 import type { ReactNode } from "react";
+import { useResource } from "./useResource";
 
 type Settings = {
   mode: "paid" | "free";
@@ -12,25 +11,15 @@ type Settings = {
 
 // The AI Models & Privacy card: which models are in use, each step's model (passed in), and Groq's Zero Data Retention.
 export function ModelSettings({ children }: { children?: ReactNode }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState("");
+  const {
+    data: settings,
+    error,
+    busy,
+    change,
+  } = useResource<Settings>("/api/model-settings", "We couldn't load your model settings. Try refreshing the page.");
 
-  useEffect(() => {
-    load<Settings>("/api/model-settings", "We couldn't load your model settings. Try refreshing the page.").then(
-      (result) => (result.ok ? setSettings(result.data) : setError(result.message)),
-    );
-  }, []);
-
-  async function confirmZdr(confirmed: boolean) {
-    const result = await send<Settings>(
-      "PUT",
-      "/api/model-settings/groq-zdr",
-      { confirmed },
-      "We couldn't save that. Try again.",
-    );
-    if (result.ok) setSettings(result.data);
-    else setError(result.message);
-  }
+  const confirmZdr = (confirmed: boolean) =>
+    change("PUT", "/api/model-settings/groq-zdr", { confirmed }, "We couldn't save that. Try again.");
 
   // The step models it holds come from their own call, so they show even when this one fails.
   return (
@@ -54,6 +43,7 @@ export function ModelSettings({ children }: { children?: ReactNode }) {
             <input
               type="checkbox"
               checked={settings.groq_zdr_confirmed}
+              disabled={busy}
               onChange={(event) => confirmZdr(event.target.checked)}
             />
             I've turned on Zero Data Retention in Groq, so Groq may receive my data when free models are in use

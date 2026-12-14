@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { load, send } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { send } from "./api";
 import type { ApiPath, Method } from "./api";
+import { useResource } from "./useResource";
 
 type EmailSettings = {
   key_configured: boolean;
@@ -17,57 +18,38 @@ type EmailSettings = {
   last_sent_at: string | null;
 };
 
-const loadSettings = (): Promise<EmailSettings> =>
-  load<EmailSettings>("/api/check-in-email", "We couldn't load your Check-in email settings. Try refreshing the page.").then((result) => (result.ok ? result.data : Promise.reject()));
+const useSettings = () =>
+  useResource<EmailSettings>("/api/check-in-email", "We couldn't load your Check-in email settings. Try refreshing the page.");
+
+const formOf = (found: EmailSettings) => ({
+  enabled: found.enabled,
+  address: found.address ?? "",
+  host: found.host ?? "",
+  port: String(found.port ?? 587),
+  username: found.username ?? "",
+  password: "",
+});
 
 // Settings: opt-in Check-in emails through the person's own SMTP account.
 export function CheckInEmailSettings() {
-  const [settings, setSettings] = useState<EmailSettings | null>(null);
+  const { data: settings, error, busy, change } = useSettings();
   const [form, setForm] = useState({ enabled: false, address: "", host: "", port: "587", username: "", password: "" });
-  const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
+  const scrolled = useRef(false);
 
-  function show(found: EmailSettings) {
-    setSettings(found);
-    setForm({
-      enabled: found.enabled,
-      address: found.address ?? "",
-      host: found.host ?? "",
-      port: String(found.port ?? 587),
-      username: found.username ?? "",
-      password: "",
-    });
-  }
-
+  // The form shows the settings as loaded and as each change saved them, password cleared.
   useEffect(() => {
-    loadSettings()
-      .then((found) => {
-        show(found);
-        // "Set up email" on the offer opens Settings at this section.
-        if (window.location.hash === "#check-in-email")
-          requestAnimationFrame(() => document.getElementById("check-in-email")?.scrollIntoView?.());
-      })
-      .catch(() => setError("We couldn't load your Check-in email settings. Try refreshing the page."));
-  }, []);
+    if (!settings) return;
+    setForm(formOf(settings));
+    // "Set up email" on the offer opens Settings at this section, once.
+    if (!scrolled.current && window.location.hash === "#check-in-email")
+      requestAnimationFrame(() => document.getElementById("check-in-email")?.scrollIntoView?.());
+    scrolled.current = true;
+  }, [settings]);
 
-  async function changeSettings(
-    path: ApiPath,
-    method: Method,
-    failure: string,
-    body?: object,
-  ): Promise<boolean> {
-    setError("");
+  function changeSettings(path: ApiPath, method: Method, failure: string, body?: object): Promise<boolean> {
     setStatus("");
-    setBusy(true);
-    const result = await send<EmailSettings>(method, path, body, failure);
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    show(result.data);
-    return true;
+    return change(method, path, body, failure);
   }
 
   const save = () =>
@@ -180,15 +162,13 @@ export function CheckInEmailSettings() {
 
 // Shown once, after the person first marks an Application as Submitted.
 export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    loadSettings()
-      .then((found) => setShow(!found.offer_answered && !found.enabled))
-      .catch(() => {});
-  }, []);
+  // A failure to load shows no offer.
+  const { data: found } = useSettings();
+  const [answered, setAnswered] = useState(false);
+  const show = !!found && !found.offer_answered && !found.enabled && !answered;
 
   async function answer(setUp: boolean) {
-    setShow(false);
+    setAnswered(true);
     await send("POST", "/api/check-in-email/offer-answered", undefined, "We couldn't save your answer. Try again.");
     if (setUp) {
       window.location.hash = "check-in-email";
