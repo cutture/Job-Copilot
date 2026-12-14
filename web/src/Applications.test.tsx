@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { Applications } from "./Applications";
+import { fakeApi } from "./test/fakeApi";
 
 const row = {
   employer: null,
@@ -10,40 +11,30 @@ const row = {
   cost_usd: "0.0061",
 };
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Applications", () => {
   it("shows each Application's Job Posting, Source, status, Outcome, Submitted time and cost", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify([
-            {
-              ...row,
-              id: "a",
-              title: "Applied AI Engineer",
-              status: "ready",
-              deletes_on: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10),
-            },
-            {
-              ...row,
-              id: "b",
-              title: "ML Engineer",
-              employer: "Northwind Labs",
-              source: "Greenhouse",
-              status: "submitted",
-              submitted_at: "2026-11-04T10:00:00Z",
-              outcome: "no_response",
-              own_resume: true,
-            },
-          ]),
-        ),
-      ),
-    );
+    fakeApi({
+      "GET /api/applications": [
+        {
+          ...row,
+          id: "a",
+          title: "Applied AI Engineer",
+          status: "ready",
+          deletes_on: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10),
+        },
+        {
+          ...row,
+          id: "b",
+          title: "ML Engineer",
+          employer: "Northwind Labs",
+          source: "Greenhouse",
+          status: "submitted",
+          submitted_at: "2026-11-04T10:00:00Z",
+          outcome: "no_response",
+          own_resume: true,
+        },
+      ],
+    });
     const onOpen = vi.fn();
     render(<Applications onOpen={onOpen} onBrowse={() => {}} />);
 
@@ -73,7 +64,7 @@ describe("Applications", () => {
       { ...row, id: "c", title: "C", status: "submitted", submitted_at: "2026-11-05T10:00:00Z", outcome: "interview", cost_usd: "0" },
       { ...row, id: "d", title: "D", status: "no_pack", submitted_at: "2026-11-06T10:00:00Z", own_resume: true, cost_usd: "0" },
     ];
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(list))));
+    fakeApi({ "GET /api/applications": list });
     const onBrowse = vi.fn();
     render(<Applications onOpen={() => {}} onBrowse={onBrowse} />);
 
@@ -93,16 +84,9 @@ describe("Applications", () => {
   it("colours each status and Outcome by how it stands", async () => {
     const statuses = ["generating", "waiting", "ready", "reviewed", "submitted", "no_pack"];
     const outcomes = ["interview", "offer", "rejected", "no_response", null, null];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify(
-            statuses.map((status, i) => ({ ...row, id: status, title: status, status, outcome: outcomes[i] })),
-          ),
-        ),
-      ),
-    );
+    fakeApi({
+      "GET /api/applications": statuses.map((status, i) => ({ ...row, id: status, title: status, status, outcome: outcomes[i] })),
+    });
     render(<Applications onOpen={() => {}} onBrowse={() => {}} />);
 
     await screen.findByText("Writing the Pack");
@@ -121,7 +105,7 @@ describe("Applications", () => {
   });
 
   it("says when there are no Applications", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")));
+    fakeApi({ "GET /api/applications": [] });
 
     render(<Applications onOpen={() => {}} onBrowse={() => {}} />);
 

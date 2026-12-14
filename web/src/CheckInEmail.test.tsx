@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { CheckInEmailOffer, CheckInEmailSettings, Unsubscribe } from "./CheckInEmail";
+import { fakeApi } from "./test/fakeApi";
 
 const off = {
   key_configured: true,
@@ -16,29 +17,11 @@ const off = {
 };
 const saved = { ...off, enabled: true, address: "person@example.com", host: "smtp.example.com", port: 587, username: "person@example.com", password_saved: true, password_readable: true, offer_answered: true };
 
-function serve(routes: Record<string, () => Response>) {
-  const calls: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const key = `${init?.method ?? "GET"} ${url}`;
-      calls.push(`${key} ${init?.body ?? ""}`.trim());
-      return routes[key]?.() ?? new Response("{}", { status: 404 });
-    }),
-  );
-  return calls;
-}
-
 const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 
 describe("CheckInEmailSettings", () => {
   it("is off by default and saves the account to turn it on", async () => {
-    const calls = serve({ "GET /api/check-in-email": json(off), "PUT /api/check-in-email": json(saved) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": json(off), "PUT /api/check-in-email": json(saved) });
     render(<CheckInEmailSettings />);
 
     expect(await screen.findByText("Off")).toBeTruthy();
@@ -50,22 +33,31 @@ describe("CheckInEmailSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("On")).toBeTruthy();
-    expect(calls).toContain(
-      'PUT /api/check-in-email {"enabled":true,"address":"person@example.com","host":"smtp.example.com","port":587,"username":"person@example.com","password":"invented"}',
-    );
+    expect(calls).toContainEqual({
+      method: "PUT",
+      url: "/api/check-in-email",
+      body: {
+        enabled: true,
+        address: "person@example.com",
+        host: "smtp.example.com",
+        port: 587,
+        username: "person@example.com",
+        password: "invented",
+      },
+    });
     // The saved password is never shown back.
     expect((screen.getByLabelText(/^Password/) as HTMLInputElement).value).toBe("");
   });
 
   it("asks for the password again when the key changed", async () => {
-    serve({ "GET /api/check-in-email": json({ ...saved, password_readable: false }) });
+    fakeApi({ "GET /api/check-in-email": json({ ...saved, password_readable: false }) });
     render(<CheckInEmailSettings />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("Type it again and save");
   });
 
   it("says what to do without the encryption key", async () => {
-    serve({ "GET /api/check-in-email": json({ ...off, key_configured: false }) });
+    fakeApi({ "GET /api/check-in-email": json({ ...off, key_configured: false }) });
     render(<CheckInEmailSettings />);
 
     expect(await screen.findByText(/need CHECK_IN_EMAIL_KEY in your .env file/)).toBeTruthy();
@@ -73,7 +65,7 @@ describe("CheckInEmailSettings", () => {
   });
 
   it("says why a test email failed", async () => {
-    serve({
+    fakeApi({
       "GET /api/check-in-email": json(saved),
       "POST /api/check-in-email/test": json({ detail: "The test email couldn't be sent (SMTPAuthenticationError)." }, 502),
     });
@@ -87,7 +79,7 @@ describe("CheckInEmailSettings", () => {
 
 describe("CheckInEmailOffer", () => {
   it("offers email once, and opens Settings to set it up", async () => {
-    const calls = serve({ "GET /api/check-in-email": json(off), "POST /api/check-in-email/offer-answered": json(saved) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": json(off), "POST /api/check-in-email/offer-answered": json(saved) });
     const onSetUp = vi.fn();
     render(<CheckInEmailOffer onSetUp={onSetUp} />);
 
@@ -98,25 +90,25 @@ describe("CheckInEmailOffer", () => {
 
     await vi.waitFor(() => expect(onSetUp).toHaveBeenCalled());
     expect(window.location.hash).toBe("#check-in-email");
-    expect(calls).toContain("POST /api/check-in-email/offer-answered");
+    expect(calls).toContainEqual({ method: "POST", url: "/api/check-in-email/offer-answered", body: undefined });
     expect(screen.queryByRole("region", { name: "Check-in email offer" })).toBeNull();
   });
 
   it("doesn't offer again once answered", async () => {
-    const calls = serve({ "GET /api/check-in-email": json({ ...off, offer_answered: true }) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": json({ ...off, offer_answered: true }) });
     render(<CheckInEmailOffer />);
 
-    await vi.waitFor(() => expect(calls).toContain("GET /api/check-in-email"));
+    await vi.waitFor(() => expect(calls).toContainEqual({ method: "GET", url: "/api/check-in-email", body: undefined }));
     expect(screen.queryByRole("region", { name: "Check-in email offer" })).toBeNull();
   });
 });
 
 describe("Unsubscribe", () => {
   it("turns Check-in emails off from the link", async () => {
-    const calls = serve({ "POST /api/check-in-email/unsubscribe/abc": json(off) });
+    const { calls } = fakeApi({ "POST /api/check-in-email/unsubscribe/abc": json(off) });
     render(<Unsubscribe token="abc" />);
 
     expect(await screen.findByText(/Check-in emails are off/)).toBeTruthy();
-    expect(calls).toContain("POST /api/check-in-email/unsubscribe/abc");
+    expect(calls).toContainEqual({ method: "POST", url: "/api/check-in-email/unsubscribe/abc", body: undefined });
   });
 });

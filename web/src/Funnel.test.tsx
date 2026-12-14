@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { CheckIns, Funnel } from "./Funnel";
+import { fakeApi } from "./test/fakeApi";
 
 const stages = { matches: 10, apply_clicks: 4, submitted: 3, reported: 2, waiting: 1, interviews: 1, offers: 0 };
 const funnel = {
@@ -13,26 +14,9 @@ const funnel = {
   ],
 };
 
-function serve(routes: Record<string, () => Response>) {
-  const calls: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`.trim());
-      return routes[url]?.() ?? new Response("{}", { status: 404 });
-    }),
-  );
-  return calls;
-}
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Funnel", () => {
   it("shows each stage and the rate between them, waiting Applications counted apart", async () => {
-    serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
+    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify(funnel)) });
     render(<Funnel />);
 
     const table = await screen.findByRole("table", { name: "Stages by Source" });
@@ -42,7 +26,7 @@ describe("Funnel", () => {
   });
 
   it("sums up each stage from the All Sources row, with its rate and a bar as long as the rate", async () => {
-    serve({ "/api/funnel": () => new Response(JSON.stringify({ ...funnel, total: { ...stages, interviews: 0, reported: 0 } })) });
+    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify({ ...funnel, total: { ...stages, interviews: 0, reported: 0 } })) });
     render(<Funnel />);
 
     const summary = await screen.findByRole("region", { name: "Summary" });
@@ -59,7 +43,7 @@ describe("Funnel", () => {
 
   it("leaves the Matches bar empty when there are no Matches", async () => {
     const none = { matches: 0, apply_clicks: 0, submitted: 0, reported: 0, waiting: 0, interviews: 0, offers: 0 };
-    serve({ "/api/funnel": () => new Response(JSON.stringify({ sources: [], total: none, bands: [] })) });
+    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify({ sources: [], total: none, bands: [] })) });
     render(<Funnel />);
 
     const matches = within(await screen.findByRole("region", { name: "Summary" })).getByText("Matches").closest(".card")!;
@@ -67,7 +51,7 @@ describe("Funnel", () => {
   });
 
   it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
-    serve({ "/api/funnel": () => new Response(JSON.stringify(funnel)) });
+    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify(funnel)) });
     render(<Funnel />);
 
     const table = await screen.findByRole("table", { name: "Interviews by Band" });
@@ -81,14 +65,14 @@ describe("Funnel", () => {
 
 describe("CheckIns", () => {
   it("asks about an Application with no Outcome, and clears it once one is reported", async () => {
-    const calls = serve({
-      "/api/check-ins": () =>
+    const api = fakeApi({
+      "GET /api/check-ins": () =>
         new Response(
           JSON.stringify([
             { application_id: "a", title: "Applied AI Engineer", employer: "Example Labs", submitted_at: "2026-11-01T10:00:00Z" },
           ]),
         ),
-      "/api/applications/a/outcome": () => new Response("{}"),
+      "PUT /api/applications/a/outcome": () => new Response("{}"),
     });
     render(<CheckIns />);
 
@@ -97,7 +81,7 @@ describe("CheckIns", () => {
     fireEvent.click(within(check).getByRole("button", { name: "No response" }));
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Check-in" })).toBeNull());
-    expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"no_response"}');
+    expect(api.calls).toContainEqual({ method: "PUT", url: "/api/applications/a/outcome", body: { outcome: "no_response" } });
   });
 
   it("shows the oldest in the pill with every Outcome, and the rest behind +N more", async () => {
@@ -107,8 +91,8 @@ describe("CheckIns", () => {
       employer: "Example Labs",
       submitted_at: `2026-11-${day}T10:00:00Z`,
     });
-    const calls = serve({
-      "/api/check-ins": () =>
+    const api = fakeApi({
+      "GET /api/check-ins": () =>
         new Response(
           JSON.stringify([
             waiting("a", "Applied AI Engineer", "01"),
@@ -116,8 +100,8 @@ describe("CheckIns", () => {
             waiting("c", "Data Engineer", "03"),
           ]),
         ),
-      "/api/applications/a/outcome": () => new Response("{}"),
-      "/api/applications/c/outcome": () => new Response("{}"),
+      "PUT /api/applications/a/outcome": () => new Response("{}"),
+      "PUT /api/applications/c/outcome": () => new Response("{}"),
     });
     render(<CheckIns />);
 
@@ -149,13 +133,13 @@ describe("CheckIns", () => {
     fireEvent.click(within(oldest).getByRole("button", { name: "Interview" }));
     expect(await screen.findByRole("group", { name: "ML Engineer at Example Labs" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
-    expect(calls).toContain('PUT /api/applications/c/outcome {"outcome":"offer"}');
-    expect(calls).toContain('PUT /api/applications/a/outcome {"outcome":"interview"}');
+    expect(api.calls).toContainEqual({ method: "PUT", url: "/api/applications/c/outcome", body: { outcome: "offer" } });
+    expect(api.calls).toContainEqual({ method: "PUT", url: "/api/applications/a/outcome", body: { outcome: "interview" } });
   });
 
   it("says when the Check-in couldn't load, and retries", async () => {
     let fail = true;
-    serve({ "/api/check-ins": () => (fail ? new Response("{}", { status: 500 }) : new Response("[]")) });
+    fakeApi({ "GET /api/check-ins": () => (fail ? new Response("{}", { status: 500 }) : new Response("[]")) });
     render(<CheckIns />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("couldn't check");
@@ -165,7 +149,7 @@ describe("CheckIns", () => {
   });
 
   it("shows nothing when nothing is waiting", async () => {
-    serve({ "/api/check-ins": () => new Response("[]") });
+    fakeApi({ "GET /api/check-ins": () => new Response("[]") });
     render(<CheckIns />);
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Check-in" })).toBeNull());

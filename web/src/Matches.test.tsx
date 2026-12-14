@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Matches, Origin } from "./Matches";
 import type { RatedPosting } from "./Matches";
+import { fakeApi } from "./test/fakeApi";
 
 function rated(id: string, title: string, band: string, nice_met = 0): RatedPosting {
   return {
@@ -25,8 +26,6 @@ function rated(id: string, title: string, band: string, nice_met = 0): RatedPost
     },
   } as RatedPosting;
 }
-
-afterEach(cleanup);
 
 describe("Origin", () => {
   it("credits the Source with its own text and link", () => {
@@ -234,25 +233,14 @@ describe("Fit", () => {
 });
 
 describe("Rescore", () => {
-  function serve(estimate: unknown) {
-    const calls: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        calls.push(`${url} ${init?.body ?? ""}`);
-        return url === "/api/rescore/estimate"
-          ? new Response(JSON.stringify(estimate))
-          : new Response(null, { status: 202 });
-      }),
-    );
-    return calls;
-  }
+  const routes = (estimate: unknown) => ({
+    "POST /api/rescore/estimate": estimate,
+    "POST /api/rescore": new Response(null, { status: 202 }),
+  });
   const noop = () => {};
 
-  afterEach(() => vi.unstubAllGlobals());
-
   it("shows the estimate first, and Rescores one Match only once it's confirmed", async () => {
-    const calls = serve({ ids: ["1"], count: 1, full_ratings: 0, cost_usd: "0.0012", model: "Claude Haiku 5.5", free: false });
+    const api = fakeApi(routes({ ids: ["1"], count: 1, full_ratings: 0, cost_usd: "0.0012", model: "Claude Haiku 5.5", free: false }));
     const rescored = vi.fn();
     render(
       <Matches
@@ -269,7 +257,7 @@ describe("Rescore", () => {
     // It opens in the Fit card, by the button, and takes focus.
     const question = within(screen.getByRole("region", { name: "Applied AI Engineer" })).getByRole("alertdialog");
     expect(document.activeElement).toBe(question);
-    expect(calls).toEqual(['/api/rescore/estimate {"job_posting_ids":["1"]}']);
+    expect(api.calls).toEqual([{ method: "POST", url: "/api/rescore/estimate", body: { job_posting_ids: ["1"] } }]);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
@@ -278,11 +266,11 @@ describe("Rescore", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Rescore" }));
 
     await vi.waitFor(() => expect(rescored).toHaveBeenCalled());
-    expect(calls.at(-1)).toBe('/api/rescore {"job_posting_ids":["1"]}');
+    expect(api.calls.at(-1)).toEqual({ method: "POST", url: "/api/rescore", body: { job_posting_ids: ["1"] } });
   });
 
   it("selects every Match not applied to, and says what a free or full Rescore means", async () => {
-    const calls = serve({ ids: ["1", "2"], count: 2, full_ratings: 1, cost_usd: "0", model: "Groq GPT-OSS 120B", free: true });
+    const api = fakeApi(routes({ ids: ["1", "2"], count: 2, full_ratings: 1, cost_usd: "0", model: "Groq GPT-OSS 120B", free: true }));
     const applied = { ...rated("3", "Data Engineer", "Medium"), application_id: "a" };
     render(
       <Matches
@@ -301,11 +289,11 @@ describe("Rescore", () => {
 
     expect(await screen.findByText(/Rescore 2 Matches free with Groq GPT-OSS 120B\?/)).toBeTruthy();
     expect(screen.getByText(/rated in full this once/)).toBeTruthy();
-    expect(calls[0]).toBe('/api/rescore/estimate {"job_posting_ids":["1","2"]}');
+    expect(api.calls[0]).toEqual({ method: "POST", url: "/api/rescore/estimate", body: { job_posting_ids: ["1", "2"] } });
   });
 
   it("forgets a tick on a Match that's since been applied to", () => {
-    serve({});
+    fakeApi(routes({}));
     const first = rated("1", "Applied AI Engineer", "High");
     const { rerender } = render(
       <Matches postings={[first, rated("2", "ML Engineer", "High")]} onAddToProfile={noop} onApply={noop} onDelete={noop} />,
@@ -327,7 +315,7 @@ describe("Rescore", () => {
 
   it("Rescores from a Match's own row, sending only the Matches that can be Rescored", async () => {
     // One of the two ticked was applied to meanwhile, so the estimate leaves it out.
-    const calls = serve({ ids: ["2"], count: 1, full_ratings: 0, cost_usd: "0.0004", model: "Claude Haiku 5.5", free: false });
+    const api = fakeApi(routes({ ids: ["2"], count: 1, full_ratings: 0, cost_usd: "0.0004", model: "Claude Haiku 5.5", free: false }));
     render(
       <Matches
         postings={[rated("1", "Applied AI Engineer", "High"), rated("2", "ML Engineer", "High")]}
@@ -341,7 +329,7 @@ describe("Rescore", () => {
     expect(await screen.findByText(/If that model fails, the next one on your Fallback List takes over/)).toBeTruthy();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Rescore" }));
 
-    await vi.waitFor(() => expect(calls.at(-1)).toBe('/api/rescore {"job_posting_ids":["2"]}'));
+    await vi.waitFor(() => expect(api.calls.at(-1)).toEqual({ method: "POST", url: "/api/rescore", body: { job_posting_ids: ["2"] } }));
   });
 
   it("shows a Rescore under way and what a Rescore changed", () => {

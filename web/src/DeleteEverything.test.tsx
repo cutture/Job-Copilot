@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
+import { fakeApi } from "./test/fakeApi";
 
 const report = {
   deleted: { "Job Postings": 4, Applications: 1 },
@@ -8,21 +9,9 @@ const report = {
   notes: ["The spending ledger is deleted too, so this month's spending starts again from $0."],
 };
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("DeleteEverything", () => {
   it("deletes only once DELETE is typed, then reports what was and wasn't deleted", async () => {
-    const sent: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        sent.push(String(init?.body));
-        return new Response(JSON.stringify(report));
-      }),
-    );
+    const api = fakeApi({ "POST /api/delete-everything": report });
     const onDeleted = vi.fn();
     render(<DeleteEverything onDeleted={onDeleted} />);
     const button = screen.getByRole("button", { name: "Delete Everything" });
@@ -34,7 +23,9 @@ describe("DeleteEverything", () => {
     fireEvent.click(button);
 
     await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith(report));
-    expect(sent).toEqual([JSON.stringify({ confirm: "DELETE", include_eval_runs: true })]);
+    expect(api.calls).toEqual([
+      { method: "POST", url: "/api/delete-everything", body: { confirm: "DELETE", include_eval_runs: true } },
+    ]);
   });
 
   it("offers an export of the person's data first", () => {

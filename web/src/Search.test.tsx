@@ -1,22 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SearchNotices, SearchNow, Watchlist, useSearch } from "./Search";
+import { fakeApi } from "./test/fakeApi";
+import type { Call } from "./test/fakeApi";
 import { POLL_MS } from "./usePolling";
-
-type Call = { url: string; method: string; body: string };
-
-function serve(routes: Record<string, () => Response>) {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: String(init?.body ?? "") });
-      return routes[`${method} ${url}`]?.() ?? new Response("{}", { status: 404 });
-    }),
-  );
-  return calls;
-}
 
 // The header's Search now and the Watchlist card, sharing one search, as the Job Postings screen has them.
 function Search({ onProgress, onSearching }: { onProgress: () => void; onSearching: (searching: boolean) => void }) {
@@ -36,14 +23,9 @@ const about = (feed: string) => screen.queryByText(new RegExp(`^${feed}: `))?.te
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const status = (runs_left: number, searching = false) => json({ runs_left, daily_limit: 5, searching });
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Search", () => {
   it("shows runs left and each failing Source", async () => {
-    serve({
+    fakeApi({
       "GET /api/search": () => status(3),
       "GET /api/watchlist": () =>
         json([
@@ -65,7 +47,7 @@ describe("Search", () => {
   });
 
   it("says a search is running, and when today's searches are used", async () => {
-    serve({
+    fakeApi({
       "GET /api/search": () => status(2, true),
       "GET /api/watchlist": () => json([{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }]),
     });
@@ -74,7 +56,7 @@ describe("Search", () => {
     expect(screen.getByRole("region", { name: "Watchlist" }).textContent).toContain("Searching…");
 
     cleanup();
-    serve({ "GET /api/search": () => status(0), "GET /api/watchlist": () => json([]) });
+    fakeApi({ "GET /api/search": () => status(0), "GET /api/watchlist": () => json([]) });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Today's 5 searches are used\. Search is available again tomorrow\./)).toBeTruthy();
   });
@@ -82,7 +64,7 @@ describe("Search", () => {
   it("says when a search starts and when it ends, and never fetches the Job Postings itself", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let checks = 0;
-    const calls = serve({
+    const { calls } = fakeApi({
       // Running for the first check and the first tick, then done.
       "GET /api/search": () => status(4, (checks += 1) <= 2),
       "GET /api/watchlist": () => json([]),
@@ -102,12 +84,12 @@ describe("Search", () => {
 
   it("adds an employer from a careers URL and explains an unsupported one", async () => {
     let added = false;
-    const calls = serve({
+    fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () =>
         json(added ? [{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }] : []),
-      "POST /api/watchlist": () => {
-        if (calls.at(-1)!.body.includes("smartrecruiters")) {
+      "POST /api/watchlist": ({ body }: Call) => {
+        if ((body as { url: string }).url.includes("smartrecruiters")) {
           return json({ detail: "This careers page isn't supported yet. Supported Sources: Greenhouse, Ashby, Lever, Workable, Recruitee." }, 422);
         }
         added = true;
@@ -134,7 +116,7 @@ describe("Search", () => {
 
   it("adds Jobicy as a job feed, then lists it as removable", async () => {
     let added = false;
-    const calls = serve({
+    const { calls } = fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () => json(added ? [{ id: "j", name: "Jobicy", source: "Jobicy", failure: null }] : []),
       "POST /api/watchlist/feeds/jobicy": () => {
@@ -157,7 +139,7 @@ describe("Search", () => {
   it("removes 4dayweek.io and, when asked, deletes its copies", async () => {
     let watched = true;
     const entry = { id: "f", name: "4dayweek.io", source: "4dayweek.io", failure: null };
-    const calls = serve({
+    const { calls } = fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () => json(watched ? [entry] : []),
       "DELETE /api/watchlist/f": () => {
@@ -186,7 +168,7 @@ describe("Search", () => {
   });
 
   it("offers to delete 4dayweek.io copies only while some are held", async () => {
-    serve({
+    fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () => json([]),
       "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
@@ -198,7 +180,7 @@ describe("Search", () => {
   });
 
   it("deletes 4dayweek.io copies after its entry is gone, once confirmed", async () => {
-    const calls = serve({
+    const { calls } = fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () => json([]),
       "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 2 }),
@@ -216,7 +198,7 @@ describe("Search", () => {
 
   it("starts a search and shows the runs left", async () => {
     let runsLeft = 1;
-    serve({
+    fakeApi({
       "GET /api/search": () => status(runsLeft),
       "GET /api/watchlist": () => json([]),
       "POST /api/search": () => {

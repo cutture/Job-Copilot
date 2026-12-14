@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Profile } from "./Profile";
+import { fakeApi } from "./test/fakeApi";
 
 const baseProfile = {
   resume_filename: "resume.pdf",
@@ -31,32 +32,27 @@ const baseProfile = {
   ],
 };
 
-type Call = { url: string; method: string; body: unknown };
-
-function serve(profile: object = baseProfile, overrides: Record<string, Response> = {}) {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: init?.body });
-      const override = overrides[`${method} ${url}`];
-      if (override) return override.clone();
-      if (method === "DELETE") return new Response(null, { status: 204 });
-      return new Response(JSON.stringify(profile));
-    }),
-  );
-  return calls;
+// What the Profile screen requests: each answers with the Profile, a delete with an empty 204.
+function routes(profile: object = baseProfile): Record<string, unknown> {
+  const deleted = new Response(null, { status: 204 });
+  return {
+    "GET /api/profile": profile,
+    "PUT /api/profile": profile,
+    "PATCH /api/evidence/1": profile,
+    "DELETE /api/evidence/2": deleted,
+    "POST /api/evidence": profile,
+    "POST /api/evidence/confirm-all": profile,
+    "POST /api/profile/resume/read-again": profile,
+    "POST /api/profile/photo": profile,
+    "DELETE /api/profile/photo": deleted,
+    "POST /api/github": profile,
+    "DELETE /api/github": deleted,
+  };
 }
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 
 describe("Profile setup", () => {
   it("puts Save Profile in its own header, ready once the Profile has loaded", async () => {
-    serve();
+    fakeApi(routes());
     render(<Profile />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
@@ -68,7 +64,7 @@ describe("Profile setup", () => {
   it("keeps the header above the report once everything is deleted, with nothing left to save", async () => {
     const report = { deleted: { "Evidence items": 2 }, not_deleted: ["Files you downloaded"], notes: [] };
     const onEverythingDeleted = vi.fn();
-    serve(baseProfile, { "POST /api/delete-everything": new Response(JSON.stringify(report)) });
+    fakeApi({ ...routes(), "POST /api/delete-everything": report });
     render(<Profile onEverythingDeleted={onEverythingDeleted} />);
 
     fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
@@ -81,7 +77,7 @@ describe("Profile setup", () => {
   });
 
   it("keeps each part of the Profile in its own card", async () => {
-    serve({ ...baseProfile, extraction_status: "failed" });
+    fakeApi(routes({ ...baseProfile, extraction_status: "failed" }));
     render(<Profile />);
 
     const card = async (name: string) => within(await screen.findByRole("region", { name }));
@@ -97,7 +93,7 @@ describe("Profile setup", () => {
   });
 
   it("shows the resume beside what was understood, marking self-reported Evidence", async () => {
-    serve();
+    fakeApi(routes());
     render(<Profile />);
 
     expect(await screen.findByText(/Python Developer, Example Co/)).toBeTruthy();
@@ -108,7 +104,7 @@ describe("Profile setup", () => {
   });
 
   it("confirms an Evidence item", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
     const item = (await screen.findByText("Python Developer at Example Co")).closest("li")!;
 
@@ -116,15 +112,15 @@ describe("Profile setup", () => {
 
     await vi.waitFor(() =>
       expect(calls).toContainEqual({
-        url: "/api/evidence/1",
         method: "PATCH",
-        body: JSON.stringify({ confirmed: true }),
+        url: "/api/evidence/1",
+        body: { confirmed: true },
       }),
     );
   });
 
   it("corrects an Evidence item", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
     const item = (await screen.findByText("Python Developer at Example Co")).closest("li")!;
 
@@ -136,15 +132,15 @@ describe("Profile setup", () => {
 
     await vi.waitFor(() =>
       expect(calls).toContainEqual({
-        url: "/api/evidence/1",
         method: "PATCH",
-        body: JSON.stringify({ text: "Python Developer at Example Co, 2021 to present" }),
+        url: "/api/evidence/1",
+        body: { text: "Python Developer at Example Co, 2021 to present" },
       }),
     );
   });
 
   it("deletes an Evidence item only after one confirmation", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
     const item = (await screen.findByText("Ran Kubernetes services")).closest("li")!;
 
@@ -158,7 +154,7 @@ describe("Profile setup", () => {
   });
 
   it("adds self-reported Evidence", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
     await screen.findByText("Ran Kubernetes services");
 
@@ -169,15 +165,15 @@ describe("Profile setup", () => {
 
     await vi.waitFor(() =>
       expect(calls).toContainEqual({
-        url: "/api/evidence",
         method: "POST",
-        body: JSON.stringify({ text: "Mentored two interns" }),
+        url: "/api/evidence",
+        body: { text: "Mentored two interns" },
       }),
     );
   });
 
   it("saves where the person lives separately from their Location Preference", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
     expect(((await screen.findByLabelText("Languages")) as HTMLInputElement).value).toBe("English");
 
@@ -196,7 +192,7 @@ describe("Profile setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await vi.waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
-    const saved = JSON.parse(String(calls.find((call) => call.method === "PUT")!.body));
+    const saved = calls.find((call) => call.method === "PUT")!.body as Record<string, unknown>;
     expect(saved.lives_in).toBe("Austin, US");
     expect(saved.education).toBe("BSc Computer Science");
     expect(saved.search_window_days).toBe(10);
@@ -208,7 +204,7 @@ describe("Profile setup", () => {
   });
 
   it("adds, renames and removes custom resume sections", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
 
     fireEvent.change(await screen.findByLabelText("Resume section 1"), { target: { value: "Community Work" } });
@@ -218,12 +214,12 @@ describe("Profile setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await vi.waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
-    const saved = JSON.parse(String(calls.find((call) => call.method === "PUT")!.body));
+    const saved = calls.find((call) => call.method === "PUT")!.body as Record<string, unknown>;
     expect(saved.custom_sections).toEqual(["Community Work", "Talks"]);
   });
 
   it("shows the resume's own photo without asking", async () => {
-    serve({ ...baseProfile, has_photo: true, photo_from_resume: true });
+    fakeApi(routes({ ...baseProfile, has_photo: true, photo_from_resume: true }));
     render(<Profile />);
 
     expect(await screen.findByRole("img", { name: "Your photo" })).toBeTruthy();
@@ -232,7 +228,7 @@ describe("Profile setup", () => {
   });
 
   it("offers an upload only once Add a photo is ticked, and uploads and removes it", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
 
     const tick = await screen.findByLabelText("Add a photo to my resume");
@@ -244,7 +240,7 @@ describe("Profile setup", () => {
     await vi.waitFor(() => expect(calls.some((call) => call.url === "/api/profile/photo")).toBe(true));
 
     cleanup();
-    const withPhoto = serve({ ...baseProfile, show_photo: true, has_photo: true });
+    const withPhoto = fakeApi(routes({ ...baseProfile, show_photo: true, has_photo: true })).calls;
     render(<Profile />);
     expect(await screen.findByRole("img", { name: "Your photo" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
@@ -254,7 +250,7 @@ describe("Profile setup", () => {
   });
 
   it("asks for the currency of a minimum saved without one", async () => {
-    serve({ ...baseProfile, min_pay: [{ currency: null, yearly: 120000, hourly: null }] });
+    fakeApi(routes({ ...baseProfile, min_pay: [{ currency: null, yearly: 120000, hourly: null }] }));
     render(<Profile />);
 
     expect(await screen.findByText("Choose the currency for this amount. Until then Filter doesn't use it.")).toBeTruthy();
@@ -262,7 +258,8 @@ describe("Profile setup", () => {
   });
 
   it("explains why an upload was refused", async () => {
-    serve(baseProfile, {
+    fakeApi({
+      ...routes(),
       "POST /api/profile/resume": new Response(
         JSON.stringify({ detail: "We found no text in this file. Scanned resumes aren't supported yet." }),
         { status: 422 },
@@ -279,7 +276,7 @@ describe("Profile setup", () => {
   });
 
   it("says where the resume text goes", async () => {
-    serve();
+    fakeApi(routes());
     render(<Profile />);
 
     expect(await screen.findByText(/sent to Anthropic/)).toBeTruthy();
@@ -287,7 +284,7 @@ describe("Profile setup", () => {
   });
 
   it("reports a failed delete instead of failing silently", async () => {
-    serve(baseProfile, { "DELETE /api/evidence/2": new Response(null, { status: 500 }) });
+    fakeApi({ ...routes(), "DELETE /api/evidence/2": new Response(null, { status: 500 }) });
     render(<Profile />);
     const item = (await screen.findByText("Ran Kubernetes services")).closest("li")!;
 
@@ -298,7 +295,7 @@ describe("Profile setup", () => {
   });
 
   it("offers to read the resume again after a failure", async () => {
-    const calls = serve({ ...baseProfile, extraction_status: "failed", evidence: [] });
+    const { calls } = fakeApi(routes({ ...baseProfile, extraction_status: "failed", evidence: [] }));
     render(<Profile />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Try reading it again" }));
@@ -309,7 +306,7 @@ describe("Profile setup", () => {
   });
 
   it("links to Anthropic's data policy", async () => {
-    serve();
+    fakeApi(routes());
     render(<Profile />);
 
     const link = await screen.findByRole("link", { name: "Anthropic's data policy" });
@@ -317,7 +314,7 @@ describe("Profile setup", () => {
   });
 
   it("confirms all unconfirmed items after one more click", async () => {
-    const calls = serve();
+    const { calls } = fakeApi(routes());
     render(<Profile />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Confirm all (1)" }));
@@ -330,7 +327,7 @@ describe("Profile setup", () => {
   });
 
   it("says when Evidence couldn't be read from the resume", async () => {
-    serve({ ...baseProfile, extraction_status: "failed", evidence: [] });
+    fakeApi(routes({ ...baseProfile, extraction_status: "failed", evidence: [] }));
     render(<Profile />);
 
     expect(await screen.findByText(/couldn't read Evidence from your resume/)).toBeTruthy();
@@ -347,7 +344,7 @@ describe("GitHub", () => {
         { id: 3, text: "GitHub project rag-search: Hybrid retrieval.", origin: "github", confirmed: false, created_at: "" },
       ],
     };
-    const calls = serve(baseProfile, { "POST /api/github": new Response(JSON.stringify(connected)) });
+    const { calls } = fakeApi({ ...routes(), "POST /api/github": connected });
     render(<Profile />);
 
     expect(await screen.findByText(/Only public repositories are read/)).toBeTruthy();
@@ -359,7 +356,7 @@ describe("GitHub", () => {
     // Marked with a GitHub pill beside its Not confirmed one.
     expect(within(item).getByText("GitHub").className).toBe("pill");
     expect(within(item).getByText("Not confirmed").className).toBe("pill pill-amber");
-    expect(calls.find((c) => c.url === "/api/github")?.body).toBe('{"username":"invented-person"}');
+    expect(calls.find((c) => c.url === "/api/github")?.body).toEqual({ username: "invented-person" });
     expect(screen.getByRole("button", { name: "Refresh from GitHub" })).toBeTruthy();
     expect(screen.getByText(/Connected as/).textContent).toContain("invented-person, 1 repository read.");
   });
@@ -372,8 +369,9 @@ describe("GitHub", () => {
         { id: 3, text: "GitHub project bare (no description).", origin: "github", confirmed: false, created_at: "" },
       ],
     };
-    const calls = serve(connected, {
-      "DELETE /api/github": new Response(JSON.stringify({ ...connected, github_username: null, evidence: [] })),
+    const { calls } = fakeApi({
+      ...routes(connected),
+      "DELETE /api/github": { ...connected, github_username: null, evidence: [] },
     });
     render(<Profile />);
 
@@ -387,7 +385,8 @@ describe("GitHub", () => {
   });
 
   it("says why GitHub couldn't be read", async () => {
-    serve(baseProfile, {
+    fakeApi({
+      ...routes(),
       "POST /api/github": new Response(JSON.stringify({ detail: "GitHub has no user named nobody-here." }), {
         status: 422,
       }),

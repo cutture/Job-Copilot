@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { Recommendations, StepModels } from "./Recommendations";
+import { fakeApi } from "./test/fakeApi";
 
 const groq = "groq/openai/gpt-oss-120b";
 const recommendation = {
@@ -18,30 +19,9 @@ const steps = [
   { step: "pack", label: "Writing Application Packs", model_name: "Claude Haiku 5.5", approved: false },
 ];
 
-type Call = { url: string; method: string; body: unknown };
-
-function serve(routes: Record<string, unknown>): Call[] {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: init?.body });
-      const key = `${method} ${url}`;
-      return key in routes ? new Response(JSON.stringify(routes[key])) : new Response("{}", { status: 404 });
-    }),
-  );
-  return calls;
-}
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Recommendations", () => {
   it("shows a qualifying Challenger with its evidence and approves it", async () => {
-    const calls = serve({
+    const { calls } = fakeApi({
       "GET /api/model-recommendations": [recommendation],
       "POST /api/model-recommendations/approve": steps,
     });
@@ -54,14 +34,14 @@ describe("Recommendations", () => {
 
     expect(await screen.findByText(/Approved\. An Eval Run on the new model has started/)).toBeTruthy();
     expect(calls.at(-1)).toEqual({
-      url: "/api/model-recommendations/approve",
       method: "POST",
-      body: JSON.stringify({ step: "rating", model: groq }),
+      url: "/api/model-recommendations/approve",
+      body: { step: "rating", model: groq },
     });
   });
 
   it("dismisses a recommendation", async () => {
-    serve({ "GET /api/model-recommendations": [recommendation], "POST /api/model-recommendations/dismiss": [] });
+    fakeApi({ "GET /api/model-recommendations": [recommendation], "POST /api/model-recommendations/dismiss": [] });
     render(<Recommendations />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
@@ -71,14 +51,14 @@ describe("Recommendations", () => {
   });
 
   it("says when recommendations can't be loaded", async () => {
-    serve({});
+    fakeApi({});
     render(<Recommendations />);
 
     expect(await screen.findByText(/couldn't check for model recommendations/)).toBeTruthy();
   });
 
   it("shows nothing when no Challenger qualifies", async () => {
-    serve({ "GET /api/model-recommendations": [] });
+    fakeApi({ "GET /api/model-recommendations": [] });
     const { container } = render(<Recommendations />);
 
     await Promise.resolve();
@@ -88,7 +68,7 @@ describe("Recommendations", () => {
 
 describe("StepModels", () => {
   it("shows each step's model and switches an approved one back", async () => {
-    const calls = serve({
+    const { calls } = fakeApi({
       "GET /api/step-models": steps,
       "DELETE /api/step-models/rating": [{ ...steps[0], model_name: "Claude Haiku 5.5", approved: false }, steps[1]],
     });

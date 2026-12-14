@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { ModelSettings } from "./ModelSettings";
+import { fakeApi } from "./test/fakeApi";
 
 const free = {
   mode: "free",
@@ -9,26 +10,17 @@ const free = {
   personal_work_waits: true,
 };
 
-function serve(body: object) {
-  const calls: { url: string; method: string; body: unknown }[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, method: init?.method ?? "GET", body: init?.body });
-      return new Response(JSON.stringify(init?.method === "PUT" ? { ...body, groq_zdr_confirmed: true, personal_work_waits: false } : body));
-    }),
-  );
-  return calls;
+// The settings as loaded, and as a tick of the Zero Data Retention box saves them.
+function routes(body: object) {
+  return {
+    "GET /api/model-settings": body,
+    "PUT /api/model-settings/groq-zdr": { ...body, groq_zdr_confirmed: true, personal_work_waits: false },
+  };
 }
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 
 describe("ModelSettings", () => {
   it("says why free models are in use and that personal work waits until a free model is set up", async () => {
-    serve(free);
+    fakeApi(routes(free));
     render(<ModelSettings />);
 
     expect(await screen.findByText(/No Anthropic key is set/)).toBeTruthy();
@@ -36,7 +28,7 @@ describe("ModelSettings", () => {
   });
 
   it("confirms Groq's Zero Data Retention with a checkbox that starts unticked", async () => {
-    const calls = serve(free);
+    const { calls } = fakeApi(routes(free));
     render(<ModelSettings />);
 
     const box = (await screen.findByRole("checkbox", { name: /Zero Data Retention/ })) as HTMLInputElement;
@@ -44,12 +36,12 @@ describe("ModelSettings", () => {
     fireEvent.click(box);
 
     expect(await screen.findByRole("checkbox", { checked: true })).toBeTruthy();
-    expect(calls.at(-1)).toEqual({ url: "/api/model-settings/groq-zdr", method: "PUT", body: JSON.stringify({ confirmed: true }) });
+    expect(calls.at(-1)).toEqual({ method: "PUT", url: "/api/model-settings/groq-zdr", body: { confirmed: true } });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the Zero Data Retention pill only while the box is ticked", async () => {
-    serve(free);
+    fakeApi(routes(free));
     render(<ModelSettings />);
 
     const box = await screen.findByRole("checkbox", { name: /Zero Data Retention/ });
@@ -59,7 +51,7 @@ describe("ModelSettings", () => {
   });
 
   it("still shows what it holds when the settings can't be loaded", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    fakeApi({ "GET /api/model-settings": new Response("{}", { status: 500 }) });
     render(
       <ModelSettings>
         <p>Each step's model</p>
@@ -71,14 +63,14 @@ describe("ModelSettings", () => {
   });
 
   it("says paid models are in use when there is a key with credit", async () => {
-    serve({ ...free, mode: "paid", note: null, personal_work_waits: false });
+    fakeApi(routes({ ...free, mode: "paid", note: null, personal_work_waits: false }));
     render(<ModelSettings />);
 
     expect(await screen.findByText(/Claude Haiku is in use/)).toBeTruthy();
   });
 
   it("links each provider's data policy", async () => {
-    serve(free);
+    fakeApi(routes(free));
     render(<ModelSettings />);
 
     for (const name of [/Anthropic's data policy/, /Groq's data controls/, /Cloudflare's data policy/]) {

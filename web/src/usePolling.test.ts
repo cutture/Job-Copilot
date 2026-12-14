@@ -1,9 +1,8 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { POLL_MS, usePolling } from "./usePolling";
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
 
 const tick = () => vi.advanceTimersByTimeAsync(POLL_MS);
 

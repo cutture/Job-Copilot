@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Application } from "./Application";
 import type { ApplicationData } from "./Application";
+import { fakeApi } from "./test/fakeApi";
 
 const python = { text: "Python Developer, Example Co, Jan 2021 to present", origin: "resume" as const, id: 1 };
 const mentoring = { text: "I mentor two junior engineers each week", origin: "self_reported" as const, id: 2 };
@@ -101,30 +102,9 @@ function application(
   };
 }
 
-function serve(routes: Record<string, () => unknown>) {
-  const calls: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const key = `${init?.method ?? "GET"} ${url}`;
-      calls.push(key);
-      const body = routes[key];
-      if (body === undefined) return new Response("{}", { status: 404 });
-      const value = body();
-      return value instanceof Response ? value : new Response(JSON.stringify(value));
-    }),
-  );
-  return calls;
-}
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Application", () => {
   it("shows both verified documents, the Evidence and the Removed Claims", async () => {
-    serve({ "GET /api/applications/a": () => application("ready") });
+    fakeApi({ "GET /api/applications/a": () => application("ready") });
 
     render(<Application id="a" onBack={() => {}} />);
 
@@ -140,7 +120,7 @@ describe("Application", () => {
   });
 
   it("opens a Claim's Evidence from either document: source, quote and Requirement answered", async () => {
-    serve({ "GET /api/applications/a": () => application("ready") });
+    fakeApi({ "GET /api/applications/a": () => application("ready") });
     render(<Application id="a" onBack={() => {}} />);
     const panel = await screen.findByRole("tabpanel", { name: "Evidence" });
 
@@ -164,7 +144,7 @@ describe("Application", () => {
   });
 
   it("shows each Requirement's result and where the Pack uses it on the coverage tab", async () => {
-    serve({ "GET /api/applications/a": () => application("ready") });
+    fakeApi({ "GET /api/applications/a": () => application("ready") });
     const added: string[] = [];
     render(<Application id="a" onBack={() => {}} onAddToProfile={(draft) => added.push(draft)} />);
 
@@ -191,7 +171,7 @@ describe("Application", () => {
       ...older.pack!.cover_letter!.paragraphs.flat(),
     ])
       claim.evidence = claim.evidence.map((item) => ({ ...item, id: null }));
-    serve({ "GET /api/applications/a": () => older });
+    fakeApi({ "GET /api/applications/a": () => older });
     render(<Application id="a" onBack={() => {}} />);
 
     expect((await screen.findByRole("tabpanel", { name: "Evidence" })).textContent).toContain(
@@ -206,7 +186,7 @@ describe("Application", () => {
     const kept = application("ready");
     kept.pack!.removed_claims![0].kept = true;
     kept.pack!.resume!.sections[0].claims.push({ text: "Led a team of six engineers", evidence: [], kept: true });
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready"),
       "POST /api/applications/a/removed/e0b1/keep": () => kept,
     });
@@ -218,24 +198,23 @@ describe("Application", () => {
     expect(warning.textContent).toContain("We found no Evidence for it in your resume or Profile");
     expect(screen.queryByRole("button", { name: /keep all/i })).toBeNull();
     fireEvent.click(within(warning).getByRole("button", { name: "Cancel" }));
-    expect(calls).not.toContain("POST /api/applications/a/removed/e0b1/keep");
+    expect(api.calls).not.toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/removed/e0b1/keep" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Keep anyway" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep it, it's true" }));
 
     // Labelled in the resume and the list, with Stop keeping to undo it.
     expect(await screen.findByRole("button", { name: "Stop keeping" })).toBeTruthy();
-    expect(calls).toContain("POST /api/applications/a/removed/e0b1/keep");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/removed/e0b1/keep" }));
     // The API keeps nothing unless the request says the warning was confirmed.
-    const [, init] = vi.mocked(fetch).mock.calls.find(([, i]) => i?.method === "POST")!;
-    expect(JSON.parse(String(init?.body))).toEqual({ confirmed: true });
+    expect(api.calls.find((c) => c.method === "POST")!.body).toEqual({ confirmed: true });
     expect(within(screen.getByLabelText("Resume")).getByText("Kept by you")).toBeTruthy();
   });
 
   it("stops keeping a Claim, checks a Claim again and adds Evidence for one", async () => {
     const kept = application("ready");
     kept.pack!.removed_claims![0].kept = true;
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => kept,
       "DELETE /api/applications/a/removed/e0b1/keep": () => application("ready"),
       "POST /api/applications/a/removed/e0b1/check": () => application("ready"),
@@ -249,8 +228,8 @@ describe("Application", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Evidence" }));
 
     await screen.findByRole("button", { name: "Check again" });
-    expect(calls).toContain("DELETE /api/applications/a/removed/e0b1/keep");
-    expect(calls).toContain("POST /api/applications/a/removed/e0b1/check");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/removed/e0b1/keep" }));
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/removed/e0b1/check" }));
     expect(added).toEqual(["Led a team of six engineers"]);
   });
 
@@ -261,7 +240,7 @@ describe("Application", () => {
       cant_keep: "It's too long to keep.",
       can_check: false,
     };
-    serve({ "GET /api/applications/a": () => tooLong });
+    fakeApi({ "GET /api/applications/a": () => tooLong });
     render(<Application id="a" onBack={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
@@ -270,7 +249,7 @@ describe("Application", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
 
     cleanup();
-    serve({ "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }) });
+    fakeApi({ "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }) });
     render(<Application id="a" onBack={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
     expect(screen.getByText("Led a team of six engineers")).toBeTruthy();
@@ -280,13 +259,12 @@ describe("Application", () => {
   it("asks for changes below the documents and goes back to the previous version", async () => {
     const second = application("ready");
     second.pack = { ...second.pack!, version: 2, change_requests: ["Shorten the cover letter."], has_previous: true };
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready"),
       "POST /api/applications/a/changes": () => ({ ...second, pack: { ...second.pack!, status: "generating" } }),
       "POST /api/applications/a/previous": () => application("ready"),
     });
     const sent: unknown[] = [];
-    const fetchMock = vi.mocked(fetch);
     render(<Application id="a" onBack={() => {}} />);
 
     const box = await screen.findByLabelText("What should change?");
@@ -297,18 +275,17 @@ describe("Application", () => {
     fireEvent.click(screen.getByRole("button", { name: "Regenerate (about $0.0061)" }));
 
     expect(await screen.findByText(/Writing and checking your Application Pack/)).toBeTruthy();
-    const [, init] = fetchMock.mock.calls.find(([url]) => url === "/api/applications/a/changes")!;
-    sent.push(JSON.parse(init!.body as string));
+    sent.push(api.calls.find((c) => c.url === "/api/applications/a/changes")!.body);
     expect(sent).toEqual([{ request: "Shorten the cover letter." }]);
     fireEvent.click(screen.getByRole("button", { name: "Back to previous version" }));
     await screen.findByLabelText("What should change?");
-    expect(calls).toContain("POST /api/applications/a/previous");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/previous" }));
   });
 
   it("lists what each version was asked, keeps a request that failed to start, and hides once Submitted", async () => {
     const second = application("ready");
     second.pack = { ...second.pack!, version: 2, change_requests: ["Shorten the cover letter."], has_previous: true };
-    serve({
+    fakeApi({
       "GET /api/applications/a": () => second,
       "POST /api/applications/a/changes": () => new Response("{}", { status: 500 }),
     });
@@ -322,7 +299,7 @@ describe("Application", () => {
     expect(box.value).toBe("Warmer, please.");
 
     cleanup();
-    serve({
+    fakeApi({
       "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }),
     });
     render(<Application id="a" onBack={() => {}} />);
@@ -332,7 +309,7 @@ describe("Application", () => {
 
   it("asks for extra care on a Pack made while evals are failing, without blocking it", async () => {
     const ready = application("ready");
-    serve({ "GET /api/applications/a": () => ({ ...ready, pack: { ...ready.pack!, extra_care: true } }) });
+    fakeApi({ "GET /api/applications/a": () => ({ ...ready, pack: { ...ready.pack!, extra_care: true } }) });
     render(<Application id="a" onBack={() => {}} />);
 
     expect((await screen.findByRole("note")).textContent).toContain("Extra care: evals are failing");
@@ -340,7 +317,7 @@ describe("Application", () => {
   });
 
   it("shows no documents until the Pack is verified", async () => {
-    serve({ "GET /api/applications/a": () => application("generating") });
+    fakeApi({ "GET /api/applications/a": () => application("generating") });
 
     render(<Application id="a" onBack={() => {}} />);
 
@@ -349,7 +326,7 @@ describe("Application", () => {
   });
 
   it("warns when the Pack is waiting and retries it", async () => {
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("waiting"),
       "POST /api/applications/a/retry": () => application("generating"),
     });
@@ -358,11 +335,11 @@ describe("Application", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText("Writing and checking your Application Pack…")).toBeTruthy();
-    expect(calls).toContain("POST /api/applications/a/retry");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/retry" }));
   });
 
   it("offers every way forward when the Pack can't be written", async () => {
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("waiting", { apply_url: "https://jobs.example.com/apply" }),
       "POST /api/applications/a/submitted": () => ({
         ...application("waiting", { submitted_at: "2026-11-16T10:00:00Z" }),
@@ -382,13 +359,13 @@ describe("Application", () => {
 
     fireEvent.click(within(card).getByRole("button", { name: "I submitted it on their site" }));
     expect(await screen.findByText(/Submitted with your own resume/)).toBeTruthy();
-    expect(calls).toContain("POST /api/applications/a/submitted");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/submitted" }));
     // Marking it Submitted offers the Check-in email, which is off until set up.
     expect(await screen.findByRole("region", { name: "Check-in email offer" })).toBeTruthy();
   });
 
   it("keeps downloads and Submitted locked until the review is ticked", async () => {
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready"),
       "PUT /api/applications/a/review": () => application("ready", { reviewed: true }),
     });
@@ -406,11 +383,11 @@ describe("Application", () => {
     expect(screen.getByRole("button", { name: "Cover letter DOCX" }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("link", { name: "Open employer's application page" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "I submitted it on their site" }).hasAttribute("disabled")).toBe(false);
-    expect(calls).toContain("PUT /api/applications/a/review");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "PUT", url: "/api/applications/a/review" }));
   });
 
   it("splits each document's download into PDF and DOCX, and says why they're locked", async () => {
-    serve({
+    fakeApi({
       "GET /api/applications/a": () => application("ready"),
       "PUT /api/applications/a/review": () => application("ready", { reviewed: true }),
     });
@@ -445,7 +422,7 @@ describe("Application", () => {
   it("keeps the Removed Claims closed behind their banner until asked", async () => {
     const two = application("ready");
     two.pack!.removed_claims!.push({ ...two.pack!.removed_claims![0], id: "f2c3", text: "Ran a 40-person org", kept: true });
-    serve({ "GET /api/applications/a": () => two });
+    fakeApi({ "GET /api/applications/a": () => two });
     render(<Application id="a" onBack={() => {}} />);
 
     const review = await screen.findByRole("button", { name: "Review 2 Claims" });
@@ -463,7 +440,7 @@ describe("Application", () => {
 
   it("reports an Outcome with one click once Submitted", async () => {
     const submitted = { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" };
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready", submitted),
       "PUT /api/applications/a/outcome": () => application("ready", { ...submitted, outcome: "interview" }),
     });
@@ -474,11 +451,11 @@ describe("Application", () => {
     expect((await screen.findByRole("button", { name: "Interview", pressed: true })).textContent).toBe("Interview");
     expect(screen.getByRole("button", { name: /✓ Submitted/ }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByLabelText(/I've reviewed this Application Pack/).hasAttribute("disabled")).toBe(true);
-    expect(calls).toContain("PUT /api/applications/a/outcome");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "PUT", url: "/api/applications/a/outcome" }));
   });
 
   it("offers a new Pack once the Pack is deleted, and deletes the Application", async () => {
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready"),
       "DELETE /api/applications/a/pack": () => ({ ...application("ready"), pack: null }),
       "POST /api/applications/a/pack": () => application("generating"),
@@ -495,13 +472,13 @@ describe("Application", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete this Application" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await vi.waitFor(() => expect(onBack).toHaveBeenCalled());
-    expect(calls).toEqual(expect.arrayContaining(["DELETE /api/applications/a/pack", "DELETE /api/applications/a"]));
+    expect(api.calls.map((c) => `${c.method} ${c.url}`)).toEqual(expect.arrayContaining(["DELETE /api/applications/a/pack", "DELETE /api/applications/a"]));
   });
 
   it("marks Evidence deleted after a Pack was Submitted", async () => {
     const sent = application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" });
     sent.pack!.resume!.sections[0].claims[0].evidence = [{ ...python, deleted: true }];
-    serve({ "GET /api/applications/a": () => sent });
+    fakeApi({ "GET /api/applications/a": () => sent });
 
     render(<Application id="a" onBack={() => {}} />);
 
@@ -511,7 +488,7 @@ describe("Application", () => {
   });
 
   it("offers Back to Job Postings at the top and the bottom of the page", async () => {
-    serve({ "GET /api/applications/a": () => application("ready") });
+    fakeApi({ "GET /api/applications/a": () => application("ready") });
     const onBack = vi.fn();
     render(<Application id="a" onBack={onBack} />);
 
@@ -523,7 +500,7 @@ describe("Application", () => {
   });
 
   it("shows the photo round beside the name on the styled resume only", async () => {
-    serve({ "GET /api/applications/a": () => application("ready", { has_photo: true }) });
+    fakeApi({ "GET /api/applications/a": () => application("ready", { has_photo: true }) });
     render(<Application id="a" onBack={() => {}} />);
 
     const photo = within(await screen.findByLabelText("Resume")).getByRole("img", { name: "Your photo" });
@@ -537,13 +514,12 @@ describe("Application", () => {
   });
 
   it("previews the styled pair by default and switches to the plain pair, downloading the one shown", async () => {
-    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
     const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const file = () =>
       new Response("docx", {
         headers: { "content-disposition": "attachment; filename*=UTF-8''Sam-Rivera-Resume-plain.docx" },
       });
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready", { reviewed: true }),
       "GET /api/applications/a/resume.docx?pair=plain": file,
     });
@@ -561,12 +537,11 @@ describe("Application", () => {
     expect(resume.textContent).toContain(python.text);
     fireEvent.click(screen.getByRole("button", { name: "Resume DOCX (plain)" }));
     await vi.waitFor(() => expect(saved).toHaveBeenCalled());
-    expect(calls).toContain("GET /api/applications/a/resume.docx?pair=plain");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "GET", url: "/api/applications/a/resume.docx?pair=plain" }));
     saved.mockRestore();
   });
 
   it("downloads the PDF of the pair shown, and copies the cover letter once reviewed", async () => {
-    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
     const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
@@ -578,7 +553,7 @@ describe("Application", () => {
       new Response("%PDF-", {
         headers: { "content-disposition": "attachment; filename*=UTF-8''Sam-Rivera-Cover-letter.pdf" },
       });
-    const calls = serve({
+    const api = fakeApi({
       "GET /api/applications/a": () => application("ready"),
       // Ticked, then unticked again.
       "PUT /api/applications/a/review": () => application("ready", { reviewed: (reviews += 1) === 1 }),
@@ -596,7 +571,7 @@ describe("Application", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Cover letter PDF" }));
     await vi.waitFor(() => expect(saved).toHaveBeenCalled());
-    expect(calls).toContain("GET /api/applications/a/cover-letter.pdf?pair=styled");
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "GET", url: "/api/applications/a/cover-letter.pdf?pair=styled" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Copy cover letter" }));
     expect(await screen.findByText("Cover letter copied.")).toBeTruthy();
@@ -614,7 +589,7 @@ describe("Application", () => {
   });
 
   it("explains a file the ATS check refused instead of downloading it", async () => {
-    serve({
+    fakeApi({
       "GET /api/applications/a": () => application("ready", { reviewed: true }),
       "GET /api/applications/a/resume.docx?pair=styled": () =>
         new Response(JSON.stringify({ detail: "This file didn't pass the ATS check, so it can't be downloaded: x" }), {
@@ -629,7 +604,7 @@ describe("Application", () => {
   });
 
   it("asks for a name when the Profile has none", async () => {
-    serve({ "GET /api/applications/a": () => application("ready", { name: null, contact: null }) });
+    fakeApi({ "GET /api/applications/a": () => application("ready", { name: null, contact: null }) });
 
     render(<Application id="a" onBack={() => {}} />);
 

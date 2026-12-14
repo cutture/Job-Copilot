@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { fakeApi } from "./test/fakeApi";
 import { POLL_MS } from "./usePolling";
 
 const posting = {
@@ -23,35 +24,32 @@ const profile = {
   location_arrangements: ["remote"], location_places: [], custom_sections: [], show_photo: false, has_photo: false, photo_from_resume: false, evidence: [],
 };
 
-function respondWith(listed: unknown[][]) {
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/search") return new Response(JSON.stringify({ runs_left: 5, daily_limit: 5, searching }));
-    if (url === "/api/watchlist") return new Response("[]");
-    if (url === "/api/evals/status") return new Response(JSON.stringify({ failing: false, failing_since: null }));
-    if (url === "/api/spending") return new Response(JSON.stringify({ level: "ok", warning: null }));
-    if (url === "/api/paused-steps") return new Response(JSON.stringify(paused));
-    if (url === "/api/check-ins") return new Response("[]");
-    if (url === "/api/profile") return new Response(JSON.stringify({ ...profile, name: profileName }));
-    if (url.startsWith("/api/job-postings/from/")) return new Response(JSON.stringify({ copies: 0 }));
-    return init?.method === "POST"
-      ? new Response("{}", { status: 201 })
-      : new Response(JSON.stringify(listed.shift() ?? []));
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+// Each read of a list (Job Postings, or another page's) takes the next one given.
+function routes(listed: unknown[][]) {
+  const next = () => listed.shift() ?? [];
+  return {
+    "GET /api/search": () => ({ runs_left: 5, daily_limit: 5, searching }),
+    "GET /api/watchlist": [],
+    "GET /api/paused-steps": () => paused,
+    "GET /api/check-ins": [],
+    "GET /api/profile": () => ({ ...profile, name: profileName }),
+    "GET /api/job-postings/from/4dayweek.io": { copies: 0 },
+    "GET /api/job-postings": next,
+    "GET /api/funnel": next,
+    "GET /api/applications": next,
+    "POST /api/job-postings": new Response("{}", { status: 201 }),
+    "POST /api/job-postings/4/retry-rating": new Response("{}", { status: 201 }),
+  };
 }
 
 afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
   searching = false;
   profileName = null;
 });
 
 describe("pasting a Job Posting", () => {
   it("shows the required notice directly above the field", async () => {
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
     const paste = await screen.findByRole("button", { name: "Paste a Job Posting" });
     expect(paste.getAttribute("aria-expanded")).toBe("false");
@@ -70,7 +68,7 @@ describe("pasting a Job Posting", () => {
   });
 
   it("sends the text and lists the new posting with its Source", async () => {
-    const fetchMock = respondWith([[], [posting]]);
+    const api = fakeApi(routes([[], [posting]]));
     render(<App />);
     await screen.findByText("No Job Postings yet");
     fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
@@ -82,15 +80,12 @@ describe("pasting a Job Posting", () => {
 
     expect(await screen.findByText("Senior GenAI Engineer")).toBeTruthy();
     expect(screen.getByText("Manual Source")).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/job-postings",
-      expect.objectContaining({ body: JSON.stringify({ text: "Senior GenAI Engineer" }) }),
-    );
+    expect(api.calls).toContainEqual({ method: "POST", url: "/api/job-postings", body: { text: "Senior GenAI Engineer" } });
   });
 
   it("updates the title by itself once the worker has processed the posting", async () => {
     const processed = { ...posting, title: "GenAI Developer at Northwind Labs", status: "received" };
-    const fetchMock = respondWith([[], [posting], [processed]]);
+    const api = fakeApi(routes([[], [posting], [processed]]));
     render(<App />);
     await screen.findByText("No Job Postings yet");
     fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
@@ -107,66 +102,67 @@ describe("pasting a Job Posting", () => {
     expect(screen.queryByText("Working on the title…")).toBeNull();
 
     // Polling for the title stops; other panels' one-off loads may still land on a slow machine.
-    const polls = () => fetchMock.mock.calls.filter(([url, init]) => url === "/api/job-postings" && !init).length;
+    const polls = () => api.calls.filter(({ method, url }) => method === "GET" && url === "/api/job-postings").length;
     const pollsWhenDone = polls();
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(polls()).toBe(pollsWhenDone);
   }, 10000);
 
   // Fetches of the list, which is what the server sees; posts and deletes don't count.
-  const listFetches = (fetchMock: ReturnType<typeof respondWith>) =>
-    fetchMock.mock.calls.filter(([url, init]) => url === "/api/job-postings" && !init).length;
+  const listFetches = (api: ReturnType<typeof fakeApi>) =>
+    api.calls.filter(({ method, url }) => method === "GET" && url === "/api/job-postings").length;
 
   it("fetches the list once a tick while a search runs and postings are processed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     searching = true;
-    const fetchMock = respondWith(Array.from({ length: 20 }, () => [posting]));
+    const api = fakeApi(routes(Array.from({ length: 20 }, () => [posting])));
     render(<App />);
     await screen.findByText("Working on the title…");
-    const before = listFetches(fetchMock);
+    const before = listFetches(api);
 
     // Both the search and the queued posting want the list refreshed; one fetch serves both.
     await vi.advanceTimersByTimeAsync(2 * POLL_MS);
-    expect(listFetches(fetchMock) - before).toBe(2);
+    expect(listFetches(api) - before).toBe(2);
   });
 
   it("polls the list while a search runs, reads it once more as it ends, then stops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     searching = true;
     const rated = { ...posting, status: "received", rating_state: "waiting" };
-    const fetchMock = respondWith(Array.from({ length: 20 }, () => [rated]));
+    const api = fakeApi(routes(Array.from({ length: 20 }, () => [rated])));
     render(<App />);
     await screen.findByText(/Searching your Watchlist/);
     // The dashboard starts polling once Search reports the search, a moment later.
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    const before = listFetches(fetchMock);
+    const before = listFetches(api);
 
     // Each Source's postings are saved as the search goes, so they show while it runs.
     await vi.advanceTimersByTimeAsync(POLL_MS);
     // A tick's read lands a moment after the tick.
-    await waitFor(() => expect(listFetches(fetchMock) - before).toBe(1));
+    await waitFor(() => expect(listFetches(api) - before).toBe(1));
 
     searching = false;
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await waitFor(() => expect(screen.queryByText(/Searching your Watchlist/)).toBeNull());
     // The read as it ends follows the notice going, a render later.
-    await waitFor(() => expect(listFetches(fetchMock) - before).toBe(3));
-    const ended = listFetches(fetchMock);
+    await waitFor(() => expect(listFetches(api) - before).toBe(3));
+    const ended = listFetches(api);
     await vi.advanceTimersByTimeAsync(2 * POLL_MS);
-    expect(listFetches(fetchMock)).toBe(ended);
+    expect(listFetches(api)).toBe(ended);
   });
 
   it("clears the text and doesn't invite a retry when only the refresh fails", async () => {
     let lists = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (init?.method === "POST") return new Response("{}", { status: 201 });
-        if (url !== "/api/job-postings") return new Response(url === "/api/watchlist" ? "[]" : "{}");
-        lists += 1;
-        return lists === 1 ? new Response("[]") : new Response("{}", { status: 500 });
-      }),
-    );
+    fakeApi({
+      "GET /api/search": {},
+      "GET /api/watchlist": [],
+      "GET /api/paused-steps": {},
+      "GET /api/check-ins": {},
+      "GET /api/profile": {},
+      "GET /api/job-postings/from/4dayweek.io": {},
+      "GET /api/job-postings": () => (++lists === 1 ? [] : new Response("{}", { status: 500 })),
+      "POST /api/job-postings": new Response("{}", { status: 201 }),
+    });
     render(<App />);
     await screen.findByText("No Job Postings yet");
     fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
@@ -181,7 +177,7 @@ describe("pasting a Job Posting", () => {
 
   it("says when a step is paused and when it tries again", async () => {
     paused = [{ label: "Rating Matches", until: "2026-11-16T14:30:00Z", can_retry: true }];
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
 
     expect(await screen.findByText(/Rating Matches is paused because its models kept failing/)).toBeTruthy();
@@ -190,7 +186,7 @@ describe("pasting a Job Posting", () => {
   });
 
   it("welcomes a first run with no postings at all", async () => {
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
 
     expect(await screen.findByText("No Job Postings yet")).toBeTruthy();
@@ -201,7 +197,7 @@ describe("pasting a Job Posting", () => {
 
   it("says when every posting was filtered out", async () => {
     const filteredOut = { ...posting, id: "5", title: "Entwickler", status: "filtered", filter_reason: "Not written in English" };
-    respondWith([[filteredOut, { ...filteredOut, id: "6" }]]);
+    fakeApi(routes([[filteredOut, { ...filteredOut, id: "6" }]]));
     render(<App />);
 
     expect(await screen.findByText("No Matches this time")).toBeTruthy();
@@ -218,7 +214,7 @@ describe("pasting a Job Posting", () => {
       rating_state: "rated",
       match: { band: "High", nice_met: 0, reasons: [], gaps: [], profile_prompts: [], requirements: [], rubric_version: 2, profile_changed: true },
     };
-    respondWith([[stale]]);
+    fakeApi(routes([[stale]]));
     render(<App />);
 
     expect(
@@ -228,13 +224,13 @@ describe("pasting a Job Posting", () => {
 
   it("retries rating a posting that couldn't be rated", async () => {
     const notRated = { ...posting, id: "4", title: "Platform Engineer", status: "not_rated" };
-    const fetchMock = respondWith([[notRated], [{ ...notRated, status: "received" }]]);
+    const api = fakeApi(routes([[notRated], [{ ...notRated, status: "received" }]]));
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
 
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/job-postings/4/retry-rating", { method: "POST" }),
+      expect(api.calls).toContainEqual({ method: "POST", url: "/api/job-postings/4/retry-rating", body: undefined }),
     );
   });
 
@@ -242,7 +238,7 @@ describe("pasting a Job Posting", () => {
     const passed = { ...posting, id: "2", title: "GenAI Engineer", status: "received", posting_type: "freelance", salary_note: "Slightly below your minimum" };
     const inThreeDays = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     const filtered = { ...posting, id: "3", title: "Entwickler", status: "filtered", filter_reason: "Not written in English", deletes_on: inThreeDays };
-    respondWith([[passed, filtered]]);
+    fakeApi(routes([[passed, filtered]]));
     render(<App />);
 
     expect(await screen.findByText("GenAI Engineer")).toBeTruthy();
@@ -259,7 +255,7 @@ describe("pasting a Job Posting", () => {
 
   it("counts postings waiting to be rated and shows postings being rated", async () => {
     const waiting = { ...posting, status: "received", rating_state: "waiting" };
-    respondWith([[{ ...waiting, id: "8" }, { ...waiting, id: "9" }, { ...posting, id: "7", status: "received", rating_state: "rating" }]]);
+    fakeApi(routes([[{ ...waiting, id: "8" }, { ...waiting, id: "9" }, { ...posting, id: "7", status: "received", rating_state: "rating" }]]));
     render(<App />);
 
     expect(await screen.findByText("2 postings waiting to be rated")).toBeTruthy();
@@ -267,7 +263,7 @@ describe("pasting a Job Posting", () => {
   });
 
   it("says a posting no model could read is tried again on the next search", async () => {
-    respondWith([[{ ...posting, status: "model_unavailable" }]]);
+    fakeApi(routes([[{ ...posting, status: "model_unavailable" }]]));
     render(<App />);
 
     expect(await screen.findByText(/We'll try again on your next search\./)).toBeTruthy();
@@ -278,12 +274,16 @@ describe("pasting a Job Posting", () => {
       band: "Medium", nice_met: 0, reasons: [], gaps: [], profile_prompts: [],
       requirements: [{ requirement: "Kubernetes", kind: "must_have", quote: "Kubernetes", result: "missing", evidence: [], gap: null }],
     };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) =>
-        new Response(JSON.stringify(url === "/api/profile" ? profile : [{ ...posting, status: "received", rating_state: "rated", match }])),
-      ),
-    );
+    const postings = [{ ...posting, status: "received", rating_state: "rated", match }];
+    fakeApi({
+      "GET /api/profile": profile,
+      "GET /api/job-postings": postings,
+      "GET /api/search": postings,
+      "GET /api/watchlist": postings,
+      "GET /api/paused-steps": postings,
+      "GET /api/check-ins": postings,
+      "GET /api/job-postings/from/4dayweek.io": postings,
+    });
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Add to Profile" }));
@@ -292,14 +292,16 @@ describe("pasting a Job Posting", () => {
   });
 
   it("shows an error and keeps the text when saving fails", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) =>
-        init?.method === "POST"
-          ? new Response("{}", { status: 500 })
-          : new Response("[]"),
-      ),
-    );
+    fakeApi({
+      "GET /api/search": [],
+      "GET /api/watchlist": [],
+      "GET /api/paused-steps": [],
+      "GET /api/check-ins": [],
+      "GET /api/profile": [],
+      "GET /api/job-postings": [],
+      "GET /api/job-postings/from/4dayweek.io": [],
+      "POST /api/job-postings": new Response("{}", { status: 500 }),
+    });
     render(<App />);
     await screen.findByText("No Job Postings yet");
     fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));
@@ -317,7 +319,7 @@ describe("the icon bar", () => {
   const pages = ["Job Postings", "Applications", "Funnel", "Profile", "Eval Runs", "Settings"];
 
   it("names every page and marks the one that's open", async () => {
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
     await screen.findByText("No Job Postings yet");
     const bar = screen.getByRole("navigation", { name: "Pages" });
@@ -334,7 +336,7 @@ describe("the icon bar", () => {
 
   it("shows the Profile name's initials, which open the Profile", async () => {
     profileName = "Alex van Example";
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
 
     const avatar = await screen.findByRole("button", { name: "Your Profile" });
@@ -346,7 +348,7 @@ describe("the icon bar", () => {
   });
 
   it("shows a person icon when the Profile has no name", async () => {
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
     await screen.findByText("No Job Postings yet");
 
@@ -356,7 +358,7 @@ describe("the icon bar", () => {
   });
 
   it("reads the name again when the page changes, so a saved name shows", async () => {
-    respondWith([[]]);
+    fakeApi(routes([[]]));
     render(<App />);
     await screen.findByText("No Job Postings yet");
 

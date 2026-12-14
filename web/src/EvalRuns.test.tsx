@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EvalBanner, EvalRuns } from "./EvalRuns";
+import { fakeApi } from "./test/fakeApi";
 
 const runs = [
   {
@@ -57,23 +58,9 @@ const run2 = {
   ],
 };
 
-function serve(routes: Record<string, unknown>) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) =>
-      url in routes ? new Response(JSON.stringify(routes[url])) : new Response("{}", { status: 404 }),
-    ),
-  );
-}
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("EvalRuns", () => {
   it("lists runs and shows the latest run's failures with their reason and area to fix", async () => {
-    serve({ "/api/eval-runs": runs, "/api/eval-runs/2": run2, "/api/eval-runs/1": { ...runs[1], deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
+    fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2, "GET /api/eval-runs/1": { ...runs[1], deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
     const failure = (await screen.findByText("pack-trap-degree")).closest("tr")!;
@@ -96,7 +83,7 @@ describe("EvalRuns", () => {
 
   it("shows a run as running until its last case finishes", async () => {
     const running = { ...runs[0], id: 3, finished_at: null, cost_usd: null, passed: 0, failed: 0, did_not_run: 0, hard_failures: 0 };
-    serve({ "/api/eval-runs": [running], "/api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
+    fakeApi({ "GET /api/eval-runs": [running], "GET /api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
     const row = (await screen.findByRole("button", { name: "Run 3" })).closest("tr")!;
@@ -107,9 +94,9 @@ describe("EvalRuns", () => {
   it("labels a Challenger run and shows the model each step used", async () => {
     const challenger = { ...runs[0], id: 4, challenger_label: "Rating Matches", challenger_name: "Groq gpt-oss-120b (free)" };
     const result = { ...run2.results[1], models: { "Rating Matches": "Groq gpt-oss-120b (free)", "Writing Application Packs": "Claude Haiku 5.5" } };
-    serve({
-      "/api/eval-runs": [challenger],
-      "/api/eval-runs/4": { ...challenger, deepeval_version: "4.3.3", results: [result], tracked_scores: [] },
+    fakeApi({
+      "GET /api/eval-runs": [challenger],
+      "GET /api/eval-runs/4": { ...challenger, deepeval_version: "4.3.3", results: [result], tracked_scores: [] },
     });
     render(<EvalRuns />);
 
@@ -120,10 +107,10 @@ describe("EvalRuns", () => {
   });
 
   it("shows Kept Claims per Application as a usage figure with no pass or fail", async () => {
-    serve({
-      "/api/eval-runs": runs,
-      "/api/eval-runs/2": run2,
-      "/api/kept-claims": { kept: 3, applications: 4 },
+    fakeApi({
+      "GET /api/eval-runs": runs,
+      "GET /api/eval-runs/2": run2,
+      "GET /api/kept-claims": { kept: 3, applications: 4 },
     });
     render(<EvalRuns />);
 
@@ -135,11 +122,11 @@ describe("EvalRuns", () => {
   });
 
   it("sums up the latest run, Kept Claims and the evals' budget in cards", async () => {
-    serve({
-      "/api/eval-runs": runs,
-      "/api/eval-runs/2": run2,
-      "/api/kept-claims": { kept: 3, applications: 4 },
-      "/api/eval-plan": { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.75", next_run: "Tomorrow, with your first search." },
+    fakeApi({
+      "GET /api/eval-runs": runs,
+      "GET /api/eval-runs/2": run2,
+      "GET /api/kept-claims": { kept: 3, applications: 4 },
+      "GET /api/eval-plan": { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.75", next_run: "Tomorrow, with your first search." },
     });
     render(<EvalRuns />);
 
@@ -158,13 +145,13 @@ describe("EvalRuns", () => {
   });
 
   it("says there are no Applications only when the count says so", async () => {
-    serve({ "/api/eval-runs": runs, "/api/eval-runs/2": run2, "/api/kept-claims": { kept: 0, applications: 0 } });
+    fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2, "GET /api/kept-claims": { kept: 0, applications: 0 } });
     render(<EvalRuns />);
     expect(await screen.findByText("No Applications yet.")).toBeTruthy();
     cleanup();
 
     // A count that couldn't be read claims nothing.
-    serve({ "/api/eval-runs": runs, "/api/eval-runs/2": run2 });
+    fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2 });
     render(<EvalRuns />);
     expect(await screen.findByText("We couldn't count kept Claims.")).toBeTruthy();
     expect(screen.queryByText("No Applications yet.")).toBeNull();
@@ -172,7 +159,7 @@ describe("EvalRuns", () => {
 
   it("marks a run with cases that didn't run as Incomplete, not Passed", async () => {
     const skipped = { ...runs[1], id: 5, passed: 20, failed: 0, did_not_run: 4 };
-    serve({ "/api/eval-runs": [skipped], "/api/eval-runs/5": { ...run2, ...skipped } });
+    fakeApi({ "GET /api/eval-runs": [skipped], "GET /api/eval-runs/5": { ...run2, ...skipped } });
     render(<EvalRuns />);
 
     const row = (await screen.findByRole("button", { name: "Run 5" })).closest("tr")!;
@@ -181,7 +168,7 @@ describe("EvalRuns", () => {
   });
 
   it("says when there are no runs yet", async () => {
-    serve({ "/api/eval-runs": [] });
+    fakeApi({ "GET /api/eval-runs": [] });
     render(<EvalRuns />);
 
     expect(await screen.findByText(/No Eval Runs yet/)).toBeTruthy();
@@ -189,22 +176,16 @@ describe("EvalRuns", () => {
 
   it("says when the next run happens and starts one on request", async () => {
     const plan = { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.4", next_run: "With your first Search now on a day without one yet." };
-    const calls: string[] = [];
     let listed: unknown[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        calls.push(`${init?.method ?? "GET"} ${url}`);
-        if (url === "/api/eval-plan") return new Response(JSON.stringify(plan));
-        if (url === "/api/eval-runs/now") {
-          listed = [{ ...runs[0], id: 3, finished_at: null }];
-          return new Response(JSON.stringify({ ...plan, running: true }), { status: 202 });
-        }
-        if (url === "/api/eval-runs") return new Response(JSON.stringify(listed));
-        if (url === "/api/eval-runs/3") return new Response(JSON.stringify({ ...run2, id: 3, finished_at: null }));
-        return new Response("{}", { status: 404 });
-      }),
-    );
+    const { calls } = fakeApi({
+      "GET /api/eval-plan": plan,
+      "POST /api/eval-runs/now": () => {
+        listed = [{ ...runs[0], id: 3, finished_at: null }];
+        return new Response(JSON.stringify({ ...plan, running: true }), { status: 202 });
+      },
+      "GET /api/eval-runs": () => listed,
+      "GET /api/eval-runs/3": { ...run2, id: 3, finished_at: null },
+    });
     render(<EvalRuns />);
 
     expect(await screen.findByText(/With your first Search now on a day without one yet/)).toBeTruthy();
@@ -212,22 +193,19 @@ describe("EvalRuns", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
 
     expect(await screen.findByRole("button", { name: "A run is under way" })).toBeTruthy();
-    expect(calls).toContain("POST /api/eval-runs/now");
+    expect(calls).toContainEqual({ method: "POST", url: "/api/eval-runs/now", body: undefined });
     // The list reloads, so the new run shows.
     expect(await screen.findByRole("button", { name: "Run 3" })).toBeTruthy();
   });
 
   it("explains why a run can't start", async () => {
     const plan = { running: false, estimate_usd: null, cap_usd: "3", spent_usd: "0", next_run: "With your first Search now on a day without one yet." };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url === "/api/eval-plan") return new Response(JSON.stringify(plan));
-        if (url === "/api/eval-runs/now")
-          return new Response(JSON.stringify({ detail: "An Eval Run is already running." }), { status: 409 });
-        return new Response("[]");
-      }),
-    );
+    fakeApi({
+      "GET /api/eval-plan": plan,
+      "POST /api/eval-runs/now": new Response(JSON.stringify({ detail: "An Eval Run is already running." }), { status: 409 }),
+      "GET /api/eval-runs": [],
+      "GET /api/kept-claims": [],
+    });
     render(<EvalRuns />);
 
     expect(await screen.findByText(/The cost isn't known until the first run finishes/)).toBeTruthy();
@@ -238,19 +216,19 @@ describe("EvalRuns", () => {
 
 describe("EvalBanner", () => {
   it("shows a red banner only while evals are failing", async () => {
-    serve({ "/api/evals/status": { failing: true, failing_since: "2026-11-08T06:04:00Z" } });
+    fakeApi({ "GET /api/evals/status": { failing: true, failing_since: "2026-11-08T06:04:00Z" } });
     render(<EvalBanner />);
     expect((await screen.findByRole("alert")).textContent).toContain("Evals are failing");
 
     cleanup();
-    serve({ "/api/evals/status": { failing: false, failing_since: null } });
+    fakeApi({ "GET /api/evals/status": { failing: false, failing_since: null } });
     render(<EvalBanner />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("warns that changed prompts or Verification are unchecked until a run passes", async () => {
-    serve({ "/api/evals/status": { failing: false, failing_since: null, unchecked_change: true } });
+    fakeApi({ "GET /api/evals/status": { failing: false, failing_since: null, unchecked_change: true } });
     render(<EvalBanner />);
     expect((await screen.findByRole("status")).textContent).toContain(
       "Prompts or Verification rules changed. Until an Eval Run passes on them, check your Application Packs closely.",

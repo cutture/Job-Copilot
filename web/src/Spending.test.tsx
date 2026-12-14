@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Spending, SpendingBanner } from "./Spending";
+import { fakeApi } from "./test/fakeApi";
 
 const shown = {
   spent_usd: "8.40",
@@ -15,28 +16,9 @@ const shown = {
   ],
 };
 
-type Call = { url: string; method: string; body: unknown };
-
-function serve(body: object = shown) {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, method: init?.method ?? "GET", body: init?.body });
-      return new Response(JSON.stringify(body));
-    }),
-  );
-  return calls;
-}
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 describe("Spending", () => {
   it("shows this month's paid use against the cap, evals included, and each month", async () => {
-    serve();
+    fakeApi({ "GET /api/spending": shown });
     render(<Spending />);
 
     expect(await screen.findByText(/\$8\.40 of your \$10\.00 monthly cap/)).toBeTruthy();
@@ -49,7 +31,7 @@ describe("Spending", () => {
   });
 
   it("changes the cap", async () => {
-    const calls = serve();
+    const { calls } = fakeApi({ "GET /api/spending": shown, "PUT /api/spending/cap": shown });
     render(<Spending />);
 
     fireEvent.change(await screen.findByLabelText("Monthly cap, in US dollars"), { target: { value: "20" } });
@@ -58,23 +40,23 @@ describe("Spending", () => {
     await vi.waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
     const put = calls.find((call) => call.method === "PUT")!;
     expect(put.url).toBe("/api/spending/cap");
-    expect(JSON.parse(String(put.body))).toEqual({ monthly_cap_usd: 20 });
+    expect(put.body).toEqual({ monthly_cap_usd: 20 });
   });
 });
 
 describe("SpendingBanner", () => {
   it("warns at 80% and at the cap, and says nothing below", async () => {
-    serve();
+    fakeApi({ "GET /api/spending": shown });
     render(<SpendingBanner />);
     expect((await screen.findByRole("status")).textContent).toContain("80% of this month's $10.00 cap");
 
     cleanup();
-    serve({ ...shown, level: "reached", warning: "You've reached this month's $10.00 cap." });
+    fakeApi({ "GET /api/spending": { ...shown, level: "reached", warning: "You've reached this month's $10.00 cap." } });
     render(<SpendingBanner />);
     expect((await screen.findByRole("alert")).textContent).toContain("reached this month's $10.00 cap");
 
     cleanup();
-    serve({ ...shown, level: "ok", warning: null });
+    fakeApi({ "GET /api/spending": { ...shown, level: "ok", warning: null } });
     render(<SpendingBanner />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole("status")).toBeNull();
