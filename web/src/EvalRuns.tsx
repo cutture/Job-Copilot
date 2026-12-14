@@ -299,7 +299,7 @@ export function EvalRuns() {
                 {plan.estimate_usd
                   ? `A run costs about ${dollars(plan.estimate_usd)}`
                   : "The cost isn't known until the first run finishes"}
-                , counted against the evals' own monthly cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)}{" "}
+                , counted against the Eval Runs cap of {dollars(plan.cap_usd, 2)} ({dollars(plan.spent_usd, 2)}{" "}
                 spent so far).
               </p>
             </>

@@ -250,7 +250,7 @@ def test_a_run_still_finishes_when_recording_a_failed_case_fails_too(
     assert counts().case_jobs == 0
 
 
-def test_queued_cases_stop_at_the_eval_cap(client: TestClient, provider: FakeProvider) -> None:
+def test_queued_cases_stop_at_the_eval_runs_cap(client: TestClient, provider: FakeProvider) -> None:
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("UPDATE users SET monthly_cap_usd = 0 WHERE id = %s", (EVAL_USER_ID,))
     try:
@@ -263,7 +263,7 @@ def test_queued_cases_stop_at_the_eval_cap(client: TestClient, provider: FakePro
     # Filter's free model isn't capped, so only the 22 cases that reach a paid step stop.
     results = statuses(client)
     assert len(results) == 27
-    assert results.count(("did_not_run", "Did not run: the eval budget is used up")) == 22
+    assert results.count(("did_not_run", "Did not run: the Eval Runs cap is used up")) == 22
 
 
 def test_a_case_that_crashes_fails_alone_and_the_run_still_finishes(

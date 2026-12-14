@@ -380,7 +380,7 @@ def _result(case: dict[str, Any], profile: dict[str, Any]) -> CaseResult:
     try:
         outcome = run_case(case, profile)
     except gateway.CapReached:
-        return CaseResult("did_not_run", False, "Did not run: the eval budget is used up", None)
+        return CaseResult("did_not_run", False, "Did not run: the Eval Runs cap is used up", None)
     except gateway.StepPaused as error:
         return CaseResult("did_not_run", False, f"Did not run: {error}", None)
     except gateway.ModelUnavailable as error:

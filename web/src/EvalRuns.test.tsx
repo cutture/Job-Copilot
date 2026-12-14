@@ -142,7 +142,7 @@ describe("EvalRuns", () => {
     expect(card.textContent).toContain("it has no pass or fail");
   });
 
-  it("sums up the latest run, Kept Claims and the evals' budget in cards", async () => {
+  it("sums up the latest run, Kept Claims and the Eval Runs cap in cards", async () => {
     fakeApi({
       "GET /api/eval-runs": runs,
       "GET /api/eval-runs/2": run2,
@@ -242,7 +242,7 @@ describe("EvalRuns", () => {
     render(<EvalRuns />);
 
     expect(await screen.findByText(/With your first Search now on a day without one yet/)).toBeTruthy();
-    expect(screen.getByText(/A run costs about \$0\.0863, counted against the evals' own monthly cap of \$3\.00/)).toBeTruthy();
+    expect(screen.getByText(/A run costs about \$0\.0863, counted against the Eval Runs cap of \$3\.00/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
 
     expect(await screen.findByRole("button", { name: "A run is under way" })).toBeTruthy();

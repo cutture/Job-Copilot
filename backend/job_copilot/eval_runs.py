@@ -3,7 +3,7 @@ runs past their retention period, and the runs Challengers compare.
 
 It never runs a case, so it doesn't import DeepEval. A run fails when a case whose
 labels the owner has checked fails; unchecked cases show but aren't trusted yet. A run where
-nothing checked passed or failed, as when the budget is used up, changes nothing.
+nothing checked passed or failed, as when the Eval Runs cap is used up, changes nothing.
 """
 
 import json
@@ -453,7 +453,7 @@ class EvalPlan(BaseModel):
     running: bool
     # About what a run costs, from the last few; None before any finished.
     estimate_usd: Decimal | None
-    # The evals' own monthly cap, which the invented eval person holds, and what's spent towards
+    # The Eval Runs cap, which the invented eval person holds, and what's spent towards
     # it this month.
     cap_usd: Decimal
     spent_usd: Decimal
