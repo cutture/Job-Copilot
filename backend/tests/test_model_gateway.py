@@ -375,9 +375,12 @@ def test_a_step_with_its_own_parser_has_its_answer_read_by_it(provider: FakeProv
     assert answer == "AN ANSWER"
 
 
+@pytest.mark.parametrize(
+    "host", ["https://eu.langfuse.example.com/", "https://eu.langfuse.example.com"]
+)
 @pytest.mark.parametrize(("status", "gone"), [(200, True), (204, True), (404, True), (500, False)])
 def test_a_trace_deletion_asks_langfuse_and_says_whether_the_trace_is_gone(
-    monkeypatch: pytest.MonkeyPatch, status: int, gone: bool
+    monkeypatch: pytest.MonkeyPatch, host: str, status: int, gone: bool
 ) -> None:
     sent: dict[str, Any] = {}
 
@@ -386,7 +389,7 @@ def test_a_trace_deletion_asks_langfuse_and_says_whether_the_trace_is_gone(
         return httpx.Response(status, request=httpx.Request("DELETE", url))
 
     monkeypatch.setattr(httpx, "delete", capture)
-    settings = gateway.TraceSettings("pk-lf-test", "sk-lf-test", "https://eu.langfuse.example.com/")
+    settings = gateway.TraceSettings("pk-lf-test", "sk-lf-test", host)
 
     assert gateway.delete_trace(settings, "0af7651916cd43dd8448eb211c80319c") is gone
     assert sent["url"] == (

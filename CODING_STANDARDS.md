@@ -44,5 +44,6 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 ## Tests
 
 - Tests sit at the agreed seams: API and worker journeys that fake only model providers and Source responses, and pure rules tested directly.
+- Langfuse is faked by replacing the gateway's `send_trace` and `delete_trace`; only those functions' own tests fake the HTTP calls beneath them.
 - Tests check what a person or caller can observe (responses, rows, opened files), never prompt wording or how many internal calls were made.
 - A broken input may be swapped in only to reach a guard no honest input can reach, such as the ATS check refusing a file, with a comment saying so.
