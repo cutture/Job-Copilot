@@ -17,9 +17,9 @@ from tests.conftest import OTHER, TEST_DB, FakeProvider
 from tests.test_application_pack import apply, by_kind, rated_match, run_worker, write
 from tests.test_filter import prefer
 from tests.test_rating import POSTING, answer, rate_posting, three_met
-from tests.test_search import FakeBoards, boards, job, listed, search, watch
+from tests.test_search import FakeSources, fake_sources, job, listed, search, watch
 
-__all__ = ["boards"]  # A fixture the Source journey below uses.
+__all__ = ["fake_sources"]  # A fixture the Source journey below uses.
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
 RETRIEVAL_LINE = "Shipped retrieval systems to production"
@@ -60,10 +60,12 @@ def test_deleting_a_job_posting_deletes_its_match_application_and_pack(
     assert client.delete(f"/api/job-postings/{posting_id}").status_code == 404
 
 
-def test_a_deleted_source_posting_isnt_added_back(client: TestClient, boards: FakeBoards) -> None:
+def test_a_deleted_source_posting_isnt_added_back(
+    client: TestClient, fake_sources: FakeSources
+) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2), job(2, 3, "Data Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2), job(2, 3, "Data Engineer")]
     search(client)
 
     client.delete(f"/api/job-postings/{listed(client)['Data Engineer']['id']}")
@@ -267,12 +269,15 @@ def test_deleting_evidence_changes_unsubmitted_packs_and_marks_submitted_ones_an
 
 
 def test_delete_everything_needs_delete_typed_and_leaves_no_row_for_the_person(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    fake_sources: FakeSources,
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
     monkeypatch.setenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     search(client)
     posting_id, application_id = ready_application(client, provider)
     client.delete(f"/api/job-postings/{posting_id}")

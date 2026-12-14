@@ -129,7 +129,7 @@ function EvidencePanel({
   pack: Pack;
   selected: Claim | null;
   onSelect: (claim: Claim) => void;
-  onAddToProfile?: (draft: string) => void;
+  onAddToProfile?: (evidenceDraft: string) => void;
 }) {
   const [view, setView] = useState<View>("evidence");
   const requirements = pack.requirements ?? [];
@@ -257,7 +257,7 @@ type RemovedClaimsProps = {
   onKeep: (claimId: string) => Promise<unknown>;
   onUnkeep: (claimId: string) => Promise<unknown>;
   onCheck: (claimId: string) => Promise<unknown>;
-  onAddToProfile?: (draft: string) => void;
+  onAddToProfile?: (evidenceDraft: string) => void;
 };
 
 // Claims Verification took out, behind a banner that opens them: add Evidence and check again, or

@@ -39,8 +39,8 @@ def job(job_id: int, days_old: int | None, title: str = "Applied AI Engineer") -
 
 
 @dataclass
-class FakeBoards:
-    """Greenhouse boards by token: a name and jobs, or an error to raise."""
+class FakeSources:
+    """Greenhouse Sources by token: a name and jobs, or an error to raise."""
 
     names: dict[str, str] = field(default_factory=dict)
     jobs: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -62,8 +62,8 @@ class FakeBoards:
 
 
 @pytest.fixture
-def boards(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> FakeBoards:
-    fake = FakeBoards()
+def fake_sources(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> FakeSources:
+    fake = FakeSources()
     monkeypatch.setattr(sources, "fetch_json", fake.fetch)
     # Searches in a test run back to back, so no Source waits for its poll interval.
     monkeypatch.setattr(sources.GREENHOUSE, "poll_interval", timedelta(seconds=0))
@@ -72,8 +72,8 @@ def boards(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> FakeBoard
     return fake
 
 
-def watch(client: TestClient, boards: FakeBoards, token: str, name: str) -> dict[str, Any]:
-    boards.names[token] = name
+def watch(client: TestClient, fake_sources: FakeSources, token: str, name: str) -> dict[str, Any]:
+    fake_sources.names[token] = name
     response = client.post(
         "/api/watchlist", json={"url": f"https://job-boards.greenhouse.io/{token}"}
     )
@@ -112,8 +112,10 @@ def listed(client: TestClient) -> dict[str, dict[str, Any]]:
     return {p["title"]: p for p in client.get("/api/job-postings").json()}
 
 
-def test_an_employer_is_added_from_its_careers_url(client: TestClient, boards: FakeBoards) -> None:
-    entry = watch(client, boards, "northwindlabs", "Northwind Labs")
+def test_an_employer_is_added_from_its_careers_url(
+    client: TestClient, fake_sources: FakeSources
+) -> None:
+    entry = watch(client, fake_sources, "northwindlabs", "Northwind Labs")
 
     assert (entry["name"], entry["source"]) == ("Northwind Labs", "Greenhouse")
     assert client.get("/api/watchlist").json() == [entry]
@@ -135,7 +137,7 @@ def test_an_employer_is_added_from_its_careers_url(client: TestClient, boards: F
     ],
 )
 def test_an_unsupported_or_missing_employer_is_explained(
-    client: TestClient, boards: FakeBoards, url: str, message: str
+    client: TestClient, fake_sources: FakeSources, url: str, message: str
 ) -> None:
     response = client.post("/api/watchlist", json={"url": url})
 
@@ -145,11 +147,11 @@ def test_an_unsupported_or_missing_employer_is_explained(
 
 
 def test_search_now_adds_new_postings_within_the_search_window_through_filter(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [
         job(1, 3, "Applied AI Engineer"),
         job(2, 15, "Edge Of Window Engineer"),
         job(3, 16, "Too Old Engineer"),
@@ -174,15 +176,15 @@ def test_search_now_adds_new_postings_within_the_search_window_through_filter(
 
 
 def test_a_search_adds_only_postings_not_seen_before_and_keeps_delayed_ones(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
     # The next search sees the same posting again, plus one published 10 days ago that the
     # board only listed now.
-    boards.jobs["northwindlabs"] = [job(1, 2), job(2, 10, "Delayed Engineer")]
+    fake_sources.jobs["northwindlabs"] = [job(1, 2), job(2, 10, "Delayed Engineer")]
 
     search(client)
 
@@ -191,13 +193,16 @@ def test_a_search_adds_only_postings_not_seen_before_and_keeps_delayed_ones(
 
 
 def test_a_shorter_search_window_is_respected_and_15_is_the_most(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client, search_window_days=7)
     assert client.get("/api/profile").json()["search_window_days"] == 7
     assert client.put("/api/profile", json={"search_window_days": 16}).status_code == 422
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 7, "Week Old Engineer"), job(2, 8, "Older Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [
+        job(1, 7, "Week Old Engineer"),
+        job(2, 8, "Older Engineer"),
+    ]
 
     search(client)
 
@@ -205,13 +210,13 @@ def test_a_shorter_search_window_is_respected_and_15_is_the_most(
 
 
 def test_one_failing_source_doesnt_stop_the_others_and_its_failure_is_shown(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    watch(client, boards, "contoso", "Contoso")
-    boards.jobs["contoso"] = [job(1, 1, "Contoso Engineer")]
-    boards.down.add("northwindlabs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "contoso", "Contoso")
+    fake_sources.jobs["contoso"] = [job(1, 1, "Contoso Engineer")]
+    fake_sources.down.add("northwindlabs")
 
     search(client)
 
@@ -224,14 +229,14 @@ def test_one_failing_source_doesnt_stop_the_others_and_its_failure_is_shown(
 
 
 def test_postings_from_a_source_that_was_down_arent_lost(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 5)]
-    boards.down.add("northwindlabs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 5)]
+    fake_sources.down.add("northwindlabs")
     search(client)
-    boards.down.clear()
+    fake_sources.down.clear()
 
     search(client)
 
@@ -240,13 +245,13 @@ def test_postings_from_a_source_that_was_down_arent_lost(
 
 
 def test_an_expired_posting_leaves_results_but_is_kept(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2), job(2, 2, "Closing Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2), job(2, 2, "Closing Engineer")]
     search(client)
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
 
     search(client)
 
@@ -263,10 +268,12 @@ def expired_titles() -> list[str]:
     return [row[0] for row in rows]
 
 
-def test_removing_an_employer_expires_its_postings(client: TestClient, boards: FakeBoards) -> None:
+def test_removing_an_employer_expires_its_postings(
+    client: TestClient, fake_sources: FakeSources
+) -> None:
     prefer(client)
-    entry = watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    entry = watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
 
     assert client.delete(f"/api/watchlist/{entry['id']}").status_code == 204
@@ -276,12 +283,12 @@ def test_removing_an_employer_expires_its_postings(client: TestClient, boards: F
 
 
 def test_a_posting_without_an_https_apply_link_isnt_added(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     plain = {**job(2, 1, "Plain Link Engineer"), "absolute_url": "http://example.com/jobs/2"}
-    boards.jobs["northwindlabs"] = [job(1, 1), plain]
+    fake_sources.jobs["northwindlabs"] = [job(1, 1), plain]
 
     search(client)
 
@@ -290,9 +297,9 @@ def test_a_posting_without_an_https_apply_link_isnt_added(
 
 
 def test_a_search_left_unfinished_frees_search_now_after_30_minutes(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     assert client.post("/api/search").status_code == 202
     assert client.get("/api/search").json()["searching"] is True
 
@@ -303,10 +310,10 @@ def test_a_search_left_unfinished_frees_search_now_after_30_minutes(
 
 
 def test_search_now_respects_the_daily_run_limit(
-    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake_sources: FakeSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SEARCHES_PER_DAY", "2")
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     assert client.get("/api/search").json() == {
         "runs_left": 2,
         "daily_limit": 2,
@@ -325,7 +332,7 @@ def test_search_now_respects_the_daily_run_limit(
     )
 
 
-def test_the_daily_limit_defaults_to_5(client: TestClient, boards: FakeBoards) -> None:
+def test_the_daily_limit_defaults_to_5(client: TestClient, fake_sources: FakeSources) -> None:
     assert client.get("/api/search").json()["daily_limit"] == 5
 
 
@@ -337,11 +344,11 @@ def test_search_needs_an_employer_on_the_watchlist(client: TestClient) -> None:
 
 
 def test_a_source_is_polled_no_more_often_than_it_declares(
-    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake_sources: FakeSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sources.GREENHOUSE, "poll_interval", timedelta(hours=1))
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.fetched.clear()
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.fetched.clear()
 
     search(client)
     refused = client.post("/api/search")
@@ -351,15 +358,15 @@ def test_a_source_is_polled_no_more_often_than_it_declares(
         "Your Sources were all checked a moment ago. Search again in 60 minutes."
     )
     assert client.get("/api/search").json()["runs_left"] == 4
-    assert len([url for url in boards.fetched if "/jobs" in url]) == 1
+    assert len([url for url in fake_sources.fetched if "/jobs" in url]) == 1
 
 
 def test_after_a_preference_change_the_next_search_rechecks_postings_in_the_window(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
     prefer(client, work_type="employment")
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2, "Freelance AI Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2, "Freelance AI Engineer")]
     provider.text = facts(title="Freelance AI Engineer", posting_type="freelance")
     search(client)
     assert listed(client)["Freelance AI Engineer"]["status"] == "filtered"
@@ -371,11 +378,11 @@ def test_after_a_preference_change_the_next_search_rechecks_postings_in_the_wind
 
 
 def test_a_preference_filter_doesnt_read_triggers_no_recheck(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
     calls = len(provider.received)
 
@@ -386,11 +393,11 @@ def test_a_preference_filter_doesnt_read_triggers_no_recheck(
 
 
 def test_a_recheck_leaves_postings_with_an_application_alone(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
     posting = listed(client)["Applied AI Engineer"]
     add_evidence(client, "Built retrieval systems with Python")
@@ -406,11 +413,11 @@ def test_a_recheck_leaves_postings_with_an_application_alone(
 
 
 def test_a_recheck_includes_postings_a_model_couldnt_process(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
     prefer(client, work_type="employment")
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     good = provider.text
     provider.text = "Looks like a great job!"
     search(client)
@@ -424,7 +431,7 @@ def test_a_recheck_includes_postings_a_model_couldnt_process(
 
 
 def test_a_pasted_posting_is_always_added_and_has_no_posting_date(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     created = client.post("/api/job-postings", json={"text": "Applied AI Engineer\nRemote"})
 
@@ -436,8 +443,8 @@ def test_a_pasted_posting_is_always_added_and_has_no_posting_date(
     )
 
 
-def test_each_person_has_their_own_watchlist(client: TestClient, boards: FakeBoards) -> None:
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+def test_each_person_has_their_own_watchlist(client: TestClient, fake_sources: FakeSources) -> None:
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     other = UUID("00000000-0000-0000-0000-000000000002")
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("INSERT INTO users (id) VALUES (%s) ON CONFLICT DO NOTHING", (other,))
@@ -450,7 +457,7 @@ def test_each_person_has_their_own_watchlist(client: TestClient, boards: FakeBoa
 
 
 def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
-    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake_sources: FakeSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from job_copilot import eval_runs
 
@@ -459,7 +466,7 @@ def test_a_search_still_starts_when_its_eval_run_cant_be_queued(
         raise OSError("the cases file is missing")
 
     monkeypatch.setattr(eval_runs, "start", broken)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
 
     response = client.post("/api/search")
 
@@ -472,11 +479,13 @@ def rating_states(client: TestClient) -> dict[str, str]:
 
 
 def test_a_search_rates_its_newest_postings_up_to_the_limit_and_the_next_rates_the_rest(
-    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake_sources: FakeSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(rating, "RATINGS_PER_RUN", 2)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(n, n, f"Engineer posted {n} days ago") for n in range(5)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [
+        job(n, n, f"Engineer posted {n} days ago") for n in range(5)
+    ]
 
     search(client)
 
@@ -496,11 +505,11 @@ def test_a_search_rates_its_newest_postings_up_to_the_limit_and_the_next_rates_t
 
 
 def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
-    client: TestClient, boards: FakeBoards, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake_sources: FakeSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(rating, "RATINGS_PER_RUN", 0)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 1, "Engineer from the search")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 1, "Engineer from the search")]
     search(client)
     # The search now has a rating left to spend, which a paste must not spend.
     monkeypatch.setattr(rating, "RATINGS_PER_RUN", 1)
@@ -517,10 +526,10 @@ def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
 
 
 def test_a_preference_change_doesnt_rate_a_rated_pasted_posting_again(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
     client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
     search(client)
     ratings = len([c for c in provider.received if c["step"] == "rating"])
@@ -533,10 +542,10 @@ def test_a_preference_change_doesnt_rate_a_rated_pasted_posting_again(
 
 
 def test_the_next_search_tries_again_postings_no_model_could_read(
-    client: TestClient, boards: FakeBoards, provider: FakeProvider
+    client: TestClient, fake_sources: FakeSources, provider: FakeProvider
 ) -> None:
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2, "Found engineer"), job(2, 5, "Older engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2, "Found engineer"), job(2, 5, "Older engineer")]
     good = provider.text
     provider.text = "Looks like a great job!"
     search(client)

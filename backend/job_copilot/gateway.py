@@ -692,9 +692,10 @@ def has_keys(model: str) -> bool:
     return all(os.environ.get(name) for name in PROVIDER_KEYS[provider])
 
 
-def _is_paid(model: str) -> bool:
+def is_free(model: str) -> bool:
+    """Whether the model costs nothing at its rates, so it never counts against the cap."""
     rule = _MODELS[model]
-    return bool(rule.input_usd_per_million or rule.output_usd_per_million)
+    return not (rule.input_usd_per_million or rule.output_usd_per_million)
 
 
 def approved_model(user_id: UUID, step: str) -> str | None:
@@ -732,7 +733,7 @@ def _skip(model: str, data_class: DataClass, settings: Any) -> bool:
     if model.startswith("groq/") and data_class is DataClass.PERSONAL:
         return not settings["groq_zdr_confirmed"]
     until = settings["paid_unavailable_until"]
-    return _is_paid(model) and until is not None and until > datetime.now(UTC)
+    return not is_free(model) and until is not None and until > datetime.now(UTC)
 
 
 def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
@@ -763,7 +764,7 @@ def model_status(user_id: UUID) -> ModelStatus:
     free_ready = any(
         not _skip(model, DataClass.PERSONAL, settings)
         for model in PERSONAL_MODELS
-        if not _is_paid(model)
+        if is_free(model)
     )
     return ModelStatus(
         paid=note is None,
@@ -823,6 +824,7 @@ class Estimate:
     # The model that would take the calls now, or None when none can.
     model: str | None
     cost_usd: Decimal
+    # Whether these calls cost nothing; with none to price, even a paid model's do.
     free: bool
 
 
@@ -837,7 +839,7 @@ def estimate(user_id: UUID, step: str, calls: Sequence[tuple[int, int]]) -> Esti
             (_price_of(rule, _tokens_of(chars), out) for chars, out in calls),
             Decimal(0),
         )
-        if _is_paid(model) and cost > room:
+        if not is_free(model) and cost > room:
             continue
         return Estimate(model, cost, not cost)
     return Estimate(None, Decimal(0), False)
@@ -939,7 +941,7 @@ def complete_first(
                     # on, but share the limit. Rate-limit per provider if many people use it.
                     time.sleep(RATE_LIMIT_WAIT_SECONDS)
                     continue
-                if error.out_of_credit and _is_paid(model):
+                if error.out_of_credit and not is_free(model):
                     _paid_out_until_tomorrow(user_id)
                 reasons.append(error.reason)
                 called_and_failed = True
@@ -956,20 +958,23 @@ def ask_json(
     user_id: UUID,
     step: str,
     system: str,
-    task: dict[str, Any] | str,
+    message: dict[str, Any] | str,
     max_output_tokens: int,
     *,
     application_id: UUID | None = None,
     parse: Callable[[str], Any] = parse_json,
 ) -> tuple[Any, str]:
-    """Send a system prompt and a task, a dict as JSON or a text as it is, on the step's
+    """Send a system prompt and a message, a dict as JSON or a text as it is, on the step's
     Fallback List, and return the parsed answer and the model that gave it."""
     completion = complete_first(
         user_id=user_id,
         step=step,
         messages=[
             {"role": "system", "content": system},
-            {"role": "user", "content": task if isinstance(task, str) else json.dumps(task)},
+            {
+                "role": "user",
+                "content": message if isinstance(message, str) else json.dumps(message),
+            },
         ],
         max_output_tokens=max_output_tokens,
         application_id=application_id,

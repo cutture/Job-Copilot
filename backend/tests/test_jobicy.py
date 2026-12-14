@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from job_copilot import sources
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB
-from tests.test_search import TODAY, FakeBoards, boards, listed, saved_text, search
+from tests.test_search import TODAY, FakeSources, fake_sources, listed, saved_text, search
 
-__all__ = ["boards"]  # The fixture the searches below use.
+__all__ = ["fake_sources"]  # The fixture the searches below use.
 
 
 def feed_job(job_id: int, days_old: int, title: str) -> dict[str, Any]:
@@ -30,10 +30,10 @@ def feed_job(job_id: int, days_old: int, title: str) -> dict[str, Any]:
 
 
 class FakeJobicy:
-    """Jobicy's feed and status check, beside the fake Greenhouse boards."""
+    """Jobicy's feed and status check, beside the fake Greenhouse Sources."""
 
-    def __init__(self, boards: FakeBoards) -> None:
-        self.boards = boards
+    def __init__(self, fake_sources: FakeSources) -> None:
+        self.fake_sources = fake_sources
         self.jobs: list[dict[str, Any]] = []
         self.closed: set[int] = set()
         self.asked: list[str] = []
@@ -41,7 +41,7 @@ class FakeJobicy:
 
     def fetch(self, url: str) -> Any:
         if not url.startswith("https://jobicy.com/"):
-            return self.boards.fetch(url)
+            return self.fake_sources.fetch(url)
         self.asked.append(url)
         if "/status" in url:
             if self.status_down:
@@ -57,8 +57,8 @@ class FakeJobicy:
 
 
 @pytest.fixture
-def jobicy(monkeypatch: pytest.MonkeyPatch, boards: FakeBoards) -> FakeJobicy:
-    fake = FakeJobicy(boards)
+def jobicy(monkeypatch: pytest.MonkeyPatch, fake_sources: FakeSources) -> FakeJobicy:
+    fake = FakeJobicy(fake_sources)
     monkeypatch.setattr(sources, "fetch_json", fake.fetch)
     monkeypatch.setattr(sources.JOBICY, "poll_interval", timedelta(seconds=0))
     with psycopg.connect(TEST_DB, autocommit=True) as conn:

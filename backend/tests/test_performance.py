@@ -22,7 +22,7 @@ from tests.test_application_pack import EDUCATION, apply, rated_match, run_worke
 from tests.test_filter import facts
 from tests.test_rating import set_profile
 from tests.test_review_and_record import ready_pack, review
-from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
+from tests.test_search import FakeSources, fake_sources, job, watch  # noqa: F401
 
 pytestmark = pytest.mark.perf
 
@@ -146,19 +146,19 @@ def test_the_worker_picks_its_next_job_quickly_from_a_long_queue() -> None:
 
 def test_search_now_takes_in_a_thousand_new_postings_quickly(
     client: TestClient,
-    boards: FakeBoards,  # noqa: F811
+    fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     tokens = {f"board{n}": (n + 1) * 10_000 for n in range(10)}
     for token, base in tokens.items():
-        watch(client, boards, token, f"Example Employer {token}")
-        boards.jobs[token] = [job(base + i, 1) for i in range(500)]
+        watch(client, fake_sources, token, f"Example Employer {token}")
+        fake_sources.jobs[token] = [job(base + i, 1) for i in range(500)]
     # The first search sees 5,000 postings; their processing isn't what's measured.
     assert client.post("/api/search").status_code == 202
     assert worker.run_once()
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("DELETE FROM jobs")
     for token, base in tokens.items():
-        boards.jobs[token] += [job(base + 5_000 + i, 0) for i in range(100)]
+        fake_sources.jobs[token] += [job(base + 5_000 + i, 0) for i in range(100)]
 
     assert client.post("/api/search").status_code == 202
     assert timed("Search now, 1,000 new of 6,000", 15.0, worker.run_once)
@@ -169,11 +169,11 @@ def test_search_now_takes_in_a_thousand_new_postings_quickly(
 
 def test_a_recheck_queues_a_windows_postings_quickly(
     client: TestClient,
-    boards: FakeBoards,  # noqa: F811
+    fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     # One Source listing nothing, so the search job is almost all recheck.
-    watch(client, boards, "emptyboard", "Example Employer")
-    boards.jobs["emptyboard"] = []
+    watch(client, fake_sources, "emptyboard", "Example Employer")
+    fake_sources.jobs["emptyboard"] = []
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute(
             """INSERT INTO profiles (user_id, recheck_due) VALUES (%s, true)

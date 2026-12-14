@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from job_copilot import filter, worker
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import ENGLISH, facts, filter_posting, prefer
-from tests.test_search import FakeBoards, boards, job, listed, search, watch  # noqa: F401
+from tests.test_search import FakeSources, fake_sources, job, listed, search, watch  # noqa: F401
 
 AUSTIN = "Austin, Texas"
 DALLAS = "Dallas, Texas, United States"
@@ -69,11 +69,11 @@ def test_a_posting_in_another_state_or_a_remote_one_is_never_nearby(
 def test_a_search_shows_two_nearby_postings_and_files_the_rest_with_the_reason(
     client: TestClient,
     provider: FakeProvider,
-    boards: FakeBoards,  # noqa: F811
+    fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     prefer(client, location_places=[AUSTIN])
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [
         job(1, 3, "Oldest Engineer"),
         job(2, 1, "Newest Engineer"),
         job(3, 2, "Middle Engineer"),
@@ -112,11 +112,11 @@ def test_a_pasted_nearby_posting_is_labelled_but_never_counted_against_a_search(
 def test_an_expired_nearby_posting_no_longer_takes_one_of_its_searchs_places(
     client: TestClient,
     provider: FakeProvider,
-    boards: FakeBoards,  # noqa: F811
+    fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     prefer(client, location_places=[AUSTIN])
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 1, "First Engineer"), job(2, 2, "Second Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 1, "First Engineer"), job(2, 2, "Second Engineer")]
     provider.text = facts(work_arrangement="on_site", locations=[DALLAS])
     search(client)
     with psycopg.connect(TEST_DB, autocommit=True) as conn:

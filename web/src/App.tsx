@@ -50,7 +50,7 @@ export function App() {
       {view === "postings" && <JobPostings go={go} section={section} />}
       {view === "applications" && <Applications go={go} />}
       {view === "funnel" && <Funnel />}
-      {view === "profile" && <Profile key={evidenceDraft} draft={evidenceDraft} />}
+      {view === "profile" && <Profile key={evidenceDraft} evidenceDraft={evidenceDraft} />}
       {view === "evals" && <EvalRuns />}
       {view === "spending" && (
         <div className="settings-grid">

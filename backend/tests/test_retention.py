@@ -15,9 +15,9 @@ from tests.test_evals import OWNER, cases_file
 from tests.test_filter import facts, filter_posting, prefer
 from tests.test_my_sections import ready_pack
 from tests.test_rating import POSTING
-from tests.test_search import FakeBoards, boards, job, listed, search, watch
+from tests.test_search import FakeSources, fake_sources, job, listed, search, watch
 
-__all__ = ["boards"]  # A fixture the Source journey below uses.
+__all__ = ["fake_sources"]  # A fixture the Source journey below uses.
 
 
 def today() -> date:
@@ -101,11 +101,11 @@ def test_a_posting_with_no_application_goes_90_days_after_it_expires(
 
 
 def test_a_source_posting_retention_deletes_isnt_added_back(
-    client: TestClient, boards: FakeBoards
+    client: TestClient, fake_sources: FakeSources
 ) -> None:
     prefer(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(1, 2), job(2, 3, "Data Engineer")]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(1, 2), job(2, 3, "Data Engineer")]
     search(client)
     gone = listed(client)["Data Engineer"]["id"]
     age("job_postings", "expired_at", 91, "id = %s", (gone,))

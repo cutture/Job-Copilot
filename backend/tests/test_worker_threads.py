@@ -12,7 +12,7 @@ from job_copilot import jobs, rating, worker
 from job_copilot.db import SEEDED_USER_ID, connect
 from tests.conftest import FakeProvider
 from tests.test_rating import add_evidence, set_profile
-from tests.test_search import FakeBoards, boards, job, watch  # noqa: F401
+from tests.test_search import FakeSources, fake_sources, job, watch  # noqa: F401
 
 OWNER = SEEDED_USER_ID
 
@@ -20,12 +20,12 @@ OWNER = SEEDED_USER_ID
 def test_three_threads_filter_every_posting_once_and_rate_each_at_most_once(
     client: TestClient,
     provider: FakeProvider,
-    boards: FakeBoards,  # noqa: F811
+    fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     set_profile(client)
     add_evidence(client)
-    watch(client, boards, "northwindlabs", "Northwind Labs")
-    boards.jobs["northwindlabs"] = [job(n, 1, f"Applied AI Engineer {n}") for n in range(12)]
+    watch(client, fake_sources, "northwindlabs", "Northwind Labs")
+    fake_sources.jobs["northwindlabs"] = [job(n, 1, f"Applied AI Engineer {n}") for n in range(12)]
     for n in range(5):
         text = f"Invented role {n}\nExample Employer\nYou have shipped LLM features."
         assert client.post("/api/job-postings", json={"text": text}).status_code == 201

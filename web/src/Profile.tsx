@@ -321,10 +321,10 @@ function Card({
   );
 }
 
-export function Profile({ draft = "" }: { draft?: string }) {
+export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [form, setForm] = useState<Form | null>(null);
-  const [newItem, setNewItem] = useState(draft);
+  const [newItem, setNewItem] = useState(evidenceDraft);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [confirmingAll, setConfirmingAll] = useState(false);
