@@ -99,8 +99,7 @@ def claim(conn: Any) -> Any:
     return job
 
 
-# Anyone's Eval Case is running: DeepEval isn't known to be thread-safe, and cases share the
-# Eval Runs cap.
+# Anyone's Eval Case is running: DeepEval may not be thread-safe, and cases share the Eval Runs cap.
 EVAL_CASE_RUNNING = "SELECT 1 FROM jobs WHERE kind = %s AND claimed_at IS NOT NULL LIMIT 1"
 
 

@@ -102,7 +102,7 @@ function RunPill({ run }: { run: EvalRunSummary }) {
 
 const CASE_PILLS = { passed: "pill pill-green", failed: "pill pill-amber", did_not_run: "pill" };
 
-// The three cards over the history: the latest run, Kept Claims, and the Eval Runs' own cap.
+// The three cards over the history: the latest run, Kept Claims, and the Eval Runs cap.
 // Kept Claims is null while it loads, and a message when it couldn't be counted.
 function Summary({ latest, kept, plan }: { latest: EvalRunSummary; kept: KeptCounts | string | null; plan: EvalPlan | null }) {
   const total = latest.passed + latest.failed + latest.did_not_run;

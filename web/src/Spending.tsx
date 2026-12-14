@@ -7,7 +7,7 @@ type SpendingData = {
   // Part of spent_usd, from Eval Runs.
   evals_usd: string;
   cap_usd: string;
-  // Evals stop at their own cap first, inside yours.
+  // Evals stop at the Eval Runs cap first, inside yours.
   eval_cap_usd: string | null;
   level: "ok" | "warning" | "reached";
   warning: string | null;
@@ -67,8 +67,9 @@ export function Spending() {
       <CapBar spent={spending.spent_usd} cap={spending.cap_usd} level={spending.level} />
       {spending.eval_cap_usd && (
         <p className="small muted">
-          {money(spending.evals_usd)} of it from Eval Runs. They stop at their own {money(spending.eval_cap_usd)}, or at
-          your cap if that comes first. Changing your cap doesn't change theirs.
+          {money(spending.evals_usd)} of it from Eval Runs. They stop at the Eval Runs cap of{" "}
+          {money(spending.eval_cap_usd)}, or at your Monthly cap if that comes first. Changing your Monthly cap doesn't
+          change the Eval Runs cap.
         </p>
       )}
       <div>

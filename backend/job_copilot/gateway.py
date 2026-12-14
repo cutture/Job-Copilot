@@ -534,8 +534,8 @@ def spenders(user_id: UUID) -> tuple[UUID, ...]:
 
 
 def caps_for(user_id: UUID) -> tuple[UUID, ...]:
-    """Each cap a person's paid call counts against: an eval call is held to evals' own cap
-    first, and to the owner's."""
+    """Each cap a person's paid call counts against: an eval call is held to the Eval Runs
+    cap first, and to the owner's."""
     return (EVAL_USER_ID, SEEDED_USER_ID) if user_id == EVAL_USER_ID else (user_id,)
 
 
@@ -887,7 +887,7 @@ def complete_first(
 
     A model is passed over without its keys, for Groq with personal data until Zero Data
     Retention is confirmed, and for a paid model at the cap or when its credit ran out today.
-    Eval Cases stop at their own cap instead, so they never test a model the person isn't using.
+    Eval Cases stop at the Eval Runs cap instead, so they never test a model the person isn't using.
     """
     on_step = model_step(step)
     record = STEPS.get(on_step)

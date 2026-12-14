@@ -22,7 +22,7 @@ describe("Spending", () => {
     render(<Spending />);
 
     expect(await screen.findByText(/\$8\.40 of your \$10\.00 monthly cap/)).toBeTruthy();
-    expect(screen.getByText(/\$1\.20 of it from Eval Runs\. They stop at their own \$3\.00/)).toBeTruthy();
+    expect(screen.getByText(/\$1\.20 of it from Eval Runs\. They stop at the Eval Runs cap of \$3\.00, or at your Monthly cap if that comes first\. Changing your Monthly cap doesn't change the Eval Runs cap\./)).toBeTruthy();
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
       ["November 2026", "$8.40", "$1.20"],

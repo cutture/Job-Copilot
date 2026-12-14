@@ -34,7 +34,7 @@ class Spending(BaseModel):
     spent_usd: Decimal
     evals_usd: Decimal
     cap_usd: Decimal
-    # Evals stop at their own cap first, inside the person's.
+    # Evals stop at the Eval Runs cap first, inside the person's.
     eval_cap_usd: Decimal | None
     level: Level
     warning: str | None
