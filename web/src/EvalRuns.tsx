@@ -89,14 +89,14 @@ function HardFailures({ count }: { count: number }) {
   );
 }
 
-// What a finished run found, as a pill: Hard Failures first, since they turn on the warning.
-// Passed only when every case ran and passed.
+// What a run's cases did, as a pill: Hard Failures first, since they turn on the warning. It
+// never says the run passed or failed: the list has no verdict, as unchecked cases don't count.
 function RunPill({ run }: { run: EvalRunSummary }) {
   if (run.finished_at === null) return <span className="pill pill-cyan">Running</span>;
   if (run.hard_failures > 0) return <HardFailures count={run.hard_failures} />;
-  if (run.failed > 0) return <span className="pill pill-amber">Failed</span>;
-  if (run.did_not_run > 0) return <span className="pill pill-amber">Incomplete</span>;
-  return <span className="pill pill-green">Passed</span>;
+  if (run.failed > 0) return <span className="pill pill-amber">{run.failed} failed</span>;
+  if (run.did_not_run > 0) return <span className="pill pill-amber">{run.did_not_run} didn't run</span>;
+  return <span className="pill pill-green">All passed</span>;
 }
 
 const CASE_PILLS = { passed: "pill pill-green", failed: "pill pill-amber", did_not_run: "pill" };
@@ -348,7 +348,7 @@ export function EvalRuns() {
           <table className="table" aria-labelledby="history-heading">
             <thead>
               <tr>
-                {["Run", "Time", "Configuration", "Result", "Cost"].map((heading) => (
+                {["Run", "Time", "Models", "Result", "Cost"].map((heading) => (
                   <th key={heading} scope="col" className={heading === "Cost" ? "num" : undefined}>
                     {heading}
                   </th>
@@ -383,7 +383,7 @@ export function EvalRuns() {
                         Challenger: {summary.challenger_name} for {summary.challenger_label}
                       </>
                     ) : (
-                      <span className="muted">Default suite</span>
+                      <span className="muted">Models in use</span>
                     )}
                   </td>
                   <td>

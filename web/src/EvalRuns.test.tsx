@@ -178,14 +178,46 @@ describe("EvalRuns", () => {
     expect(screen.queryByText("No Applications yet.")).toBeNull();
   });
 
-  it("marks a run with cases that didn't run as Incomplete, not Passed", async () => {
-    const skipped = { ...runs[1], id: 5, passed: 20, failed: 0, did_not_run: 4 };
-    fakeApi({ "GET /api/eval-runs": [skipped], "GET /api/eval-runs/5": { ...run2, ...skipped } });
+  it("says what each run's cases did, never that the run passed or failed", async () => {
+    const finished = { ...runs[1], passed: 24, failed: 0, did_not_run: 0, hard_failures: 0 };
+    const listed = [
+      { ...finished, id: 15, finished_at: null },
+      { ...finished, id: 14, passed: 21, failed: 2, did_not_run: 1, hard_failures: 1 },
+      { ...finished, id: 13, passed: 21, failed: 3 },
+      { ...finished, id: 12, passed: 20, did_not_run: 4 },
+      { ...finished, id: 11 },
+    ];
+    fakeApi({ "GET /api/eval-runs": listed, "GET /api/eval-runs/15": { ...run2, ...listed[0] } });
     render(<EvalRuns />);
+    await screen.findByRole("button", { name: "Run 15" });
 
-    const row = (await screen.findByRole("button", { name: "Run 5" })).closest("tr")!;
-    expect(within(row).getByText("Incomplete").className).toBe("pill pill-amber");
-    expect(within(row).queryByText("Passed")).toBeNull();
+    const pill = (id: number) => {
+      const row = screen.getByRole("button", { name: `Run ${id}` }).closest("tr")!;
+      return row.querySelector(".pill")!;
+    };
+    expect([15, 14, 13, 12, 11].map((id) => [pill(id).textContent, pill(id).className])).toEqual([
+      ["Running", "pill pill-cyan"],
+      ["1 Hard Failure", "pill pill-red"],
+      ["3 failed", "pill pill-amber"],
+      ["4 didn't run", "pill pill-amber"],
+      ["All passed", "pill pill-green"],
+    ]);
+    const history = screen.getByRole("table", { name: "Run History" });
+    for (const claim of ["Passed", "Failed", "Incomplete"]) expect(within(history).queryByText(claim)).toBeNull();
+  });
+
+  it("names the models each run used", async () => {
+    const challenger = { ...runs[1], id: 7, challenger_label: "Rating", challenger_name: "Example Model" };
+    fakeApi({ "GET /api/eval-runs": [challenger, runs[1]], "GET /api/eval-runs/7": { ...run2, ...challenger } });
+    render(<EvalRuns />);
+    await screen.findByRole("button", { name: "Run 7" });
+
+    const history = screen.getByRole("table", { name: "Run History" });
+    expect(within(history).getByRole("columnheader", { name: "Models" })).toBeTruthy();
+    expect(within(history).queryByRole("columnheader", { name: "Configuration" })).toBeNull();
+    const cell = (id: number) => screen.getByRole("button", { name: `Run ${id}` }).closest("tr")!.querySelectorAll("td")[1];
+    expect(cell(7).textContent).toBe("Challenger: Example Model for Rating");
+    expect(cell(1).textContent).toBe("Models in use");
   });
 
   it("says when there are no runs yet", async () => {
