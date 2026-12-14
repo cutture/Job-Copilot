@@ -48,7 +48,9 @@ describe("useResource", () => {
     await waitFor(() => expect(result.current.error).toBe(LOAD_FAILED));
 
     api.set("GET /api/cap", { cap: 10 });
-    await act(() => result.current.reload());
+    await act(async () => {
+      expect(await result.current.reload()).toEqual({ cap: 10 });
+    });
 
     expect(result.current.error).toBe("");
     expect(result.current.data).toEqual({ cap: 10 });
@@ -73,17 +75,34 @@ describe("useResource", () => {
   });
 
   it("loads nothing until it has a path, and loads again when the path changes", async () => {
-    const api = fakeApi({ "GET /api/runs/1": { cap: 1 }, "GET /api/runs/2": { cap: 2 } });
-    const { result, rerender } = renderHook(({ path }) => useResource<Cap>(path, LOAD_FAILED), {
+    type Run = { run: number };
+    fakeApi({ "GET /api/runs/1": { run: 1 }, "GET /api/runs/2": { run: 2 } });
+    const { result, rerender } = renderHook(({ path }) => useResource<Run>(path, LOAD_FAILED), {
       initialProps: { path: null as `/api/${string}` | null },
     });
+    // A load would find no answer here and fail, so no error means nothing was loaded.
     await act(async () => {});
-    expect(api.calls.filter((c) => c.url.startsWith("/api/runs"))).toEqual([]);
+    expect(result.current.data).toBeNull();
+    expect(result.current.error).toBe("");
 
     rerender({ path: "/api/runs/1" });
-    await waitFor(() => expect(result.current.data).toEqual({ cap: 1 }));
+    await waitFor(() => expect(result.current.data).toEqual({ run: 1 }));
     rerender({ path: "/api/runs/2" });
-    await waitFor(() => expect(result.current.data).toEqual({ cap: 2 }));
+    await waitFor(() => expect(result.current.data).toEqual({ run: 2 }));
+  });
+
+  it("never lets a load for an earlier path overwrite the current one", async () => {
+    type Run = { run: number };
+    let answer: (run: Run) => void = () => {};
+    fakeApi({ "GET /api/runs/1": () => new Promise<Run>((resolve) => (answer = resolve)), "GET /api/runs/2": { run: 2 } });
+    const { result, rerender } = renderHook(({ path }) => useResource<Run>(path, LOAD_FAILED), {
+      initialProps: { path: "/api/runs/1" as `/api/${string}` },
+    });
+    rerender({ path: "/api/runs/2" });
+    await waitFor(() => expect(result.current.data).toEqual({ run: 2 }));
+
+    await act(async () => answer({ run: 1 }));
+    expect(result.current.data).toEqual({ run: 2 });
   });
 
   it("never lets an older load overwrite a change saved after it started", async () => {
@@ -92,7 +111,7 @@ describe("useResource", () => {
     const { result } = await loaded();
     api.set("GET /api/cap", () => new Promise<Cap>((resolve) => (answer = resolve)));
 
-    let reloading: Promise<void> = Promise.resolve();
+    let reloading: Promise<unknown> = Promise.resolve();
     act(() => {
       reloading = result.current.reload();
     });

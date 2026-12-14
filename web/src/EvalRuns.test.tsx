@@ -81,6 +81,27 @@ describe("EvalRuns", () => {
     expect(await screen.findByText(/No case results: the run stopped/)).toBeTruthy();
   });
 
+  it("fetches the open run again when it's picked again or the list reloads", async () => {
+    const plan = { running: false, estimate_usd: "0.0863", cap_usd: "3", spent_usd: "0.4", next_run: "Later." };
+    const api = fakeApi({
+      "GET /api/eval-runs": [runs[0]],
+      "GET /api/eval-runs/2": run2,
+      "GET /api/eval-plan": plan,
+      "POST /api/eval-runs/now": { ...plan, running: true },
+    });
+    render(<EvalRuns />);
+    await screen.findByText("pack-trap-degree");
+    const caseNamed = (id: string) => ({ ...run2, results: [{ ...run2.results[1], case_id: id }] });
+
+    api.set("GET /api/eval-runs/2", caseNamed("picked-again"));
+    fireEvent.click(screen.getByRole("button", { name: "Run 2" }));
+    expect(await screen.findByText("picked-again")).toBeTruthy();
+
+    api.set("GET /api/eval-runs/2", caseNamed("after-the-start"));
+    fireEvent.click(screen.getByRole("button", { name: "Run evals now" }));
+    expect(await screen.findByText("after-the-start")).toBeTruthy();
+  });
+
   it("shows a run as running until its last case finishes", async () => {
     const running = { ...runs[0], id: 3, finished_at: null, cost_usd: null, passed: 0, failed: 0, did_not_run: 0, hard_failures: 0 };
     fakeApi({ "GET /api/eval-runs": [running], "GET /api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });

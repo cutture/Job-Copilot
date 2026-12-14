@@ -250,34 +250,38 @@ function RunDetail({ run }: { run: EvalRun }) {
 
 // Nothing runs on its own: a run starts with the first search of a day, or from this screen's header.
 export function EvalRuns() {
-  const listed = useResource<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.");
-  const runs = listed.data;
-  // The run shown: the latest each time the list loads, until another is picked.
+  const {
+    data: runs,
+    error: listError,
+    reload: reloadRuns,
+  } = useResource<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.");
+  // The run shown: the latest when the list loads, until another is picked.
   const [openId, setOpenId] = useState<number | null>(null);
-  const opened = useResource<EvalRun>(
-    openId === null ? null : `/api/eval-runs/${openId}`,
-    "We couldn't load this Eval Run. Try again.",
-  );
-  const run = opened.data;
+  const {
+    data: run,
+    error: runError,
+    reload: reloadRun,
+  } = useResource<EvalRun>(openId === null ? null : `/api/eval-runs/${openId}`, "We couldn't load this Eval Run. Try again.");
   useEffect(() => {
-    if (runs?.length) setOpenId(runs[0].id);
-  }, [runs]);
-  const error = listed.error || opened.error;
+    if (openId === null && runs?.length) setOpenId(runs[0].id);
+  }, [openId, runs]);
+  const error = listError || runError;
   // A start answers with the plan as it stands, so it's read from here only once.
-  const planned = useResource<EvalPlan>(
-    "/api/eval-plan",
-    "We couldn't load when the next Eval Run happens. Try refreshing the page.",
-  );
-  const plan = planned.data;
-  const planError = planned.error;
+  const {
+    data: plan,
+    error: planError,
+    change: changePlan,
+  } = useResource<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.");
   const counted = useResource<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.");
   const kept = counted.data ?? (counted.error || null);
 
-  const open = (id: number) => setOpenId(id);
+  // Picking the run already open fetches it again, as it may have moved on.
+  const open = (id: number) => (id === openId ? reloadRun() : setOpenId(id));
 
   async function start() {
-    if (await planned.change("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again."))
-      listed.reload();
+    if (!(await changePlan("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again."))) return;
+    const latest = await reloadRuns();
+    if (latest?.length) open(latest[0].id);
   }
 
   const header = (

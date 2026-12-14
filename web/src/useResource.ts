@@ -9,24 +9,31 @@ type ChangeOptions<T> = {
   update?: (data: T) => T;
 };
 
-// A resource a screen loads on mount and saves changes to, with its error and busy state. With no
-// path yet, it loads nothing; when the path changes, it loads the new one.
+// A resource a screen loads and saves changes to, so each screen's loading and errors work the same.
 export function useResource<T>(path: ApiPath | null, failureMessage: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Counts changes, so a load that started before one can't overwrite what it saved.
   const changes = useRef(0);
+  // The path shown, so a load for one picked earlier can't overwrite it.
+  const shown = useRef(path);
+  useEffect(() => {
+    shown.current = path;
+  }, [path]);
 
   // A quiet reload, as polling does, leaves the error line alone and tries again next time.
+  // It answers with what it loaded, or null, for a screen that acts on the result.
   const reload = useCallback(
     async ({ quiet = false } = {}) => {
-      if (!path) return;
+      if (!path) return null;
       const started = changes.current;
       const result = await load<T>(path, failureMessage);
-      if (started !== changes.current) return;
-      if (result.ok) setData(result.data);
+      if (started !== changes.current || path !== shown.current) return null;
       if (!quiet) setError(result.ok ? "" : result.message);
+      if (!result.ok) return null;
+      setData(result.data);
+      return result.data;
     },
     [path, failureMessage],
   );
