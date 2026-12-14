@@ -17,7 +17,7 @@ type Evidence = {
   confirmed: boolean;
 };
 
-type ProfileData = {
+export type ProfileData = {
   resume_filename: string | null;
   resume_text: string | null;
   extraction_status: "queued" | "done" | "failed" | null;
@@ -67,6 +67,26 @@ type Form = {
 };
 
 type PayRow = { currency: string; yearly: string; hourly: string };
+// The Profile's fields the save sends; the rest are the server's or have their own actions.
+type ProfilePayload = Pick<
+  ProfileData,
+  | "name"
+  | "contact"
+  | "work_authorization"
+  | "lives_in"
+  | "education"
+  | "languages"
+  | "seniority"
+  | "roles"
+  | "work_type"
+  | "min_pay"
+  | "location_arrangements"
+  | "location_places"
+  | "search_window_days"
+  | "accent_colour"
+  | "custom_sections"
+  | "show_photo"
+>;
 
 // As the server allows.
 const MAX_CUSTOM_SECTIONS = 5;
@@ -78,7 +98,7 @@ const ARRANGEMENTS = [
   ["on_site", "On-site"],
 ] as const;
 
-function toForm(profile: ProfileData): Form {
+export function toForm(profile: ProfileData): Form {
   return {
     name: profile.name ?? "",
     contact: profile.contact ?? "",
@@ -108,6 +128,34 @@ const list = (value: string) =>
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+
+// What the save sends: the form read back with the same trimming, list, number and Minimum Pay rules.
+export function fromForm(form: Form): ProfilePayload {
+  return {
+    name: form.name.trim() || null,
+    contact: form.contact.trim() || null,
+    work_authorization: form.work_authorization.trim() || null,
+    lives_in: form.lives_in.trim() || null,
+    education: form.education.trim() || null,
+    languages: list(form.languages),
+    seniority: form.seniority || null,
+    roles: list(form.roles),
+    work_type: form.work_type,
+    min_pay: form.min_pay
+      .filter((pay) => pay.currency.trim() || pay.yearly.trim() || pay.hourly.trim())
+      .map((pay) => ({
+        currency: pay.currency.trim().toUpperCase() || null,
+        yearly: pay.yearly.trim() ? Number(pay.yearly) : null,
+        hourly: pay.hourly.trim() ? Number(pay.hourly) : null,
+      })),
+    location_arrangements: form.location_arrangements,
+    location_places: list(form.location_places),
+    search_window_days: Number(form.search_window_days) || 15,
+    accent_colour: form.accent_colour,
+    custom_sections: form.custom_sections.map((heading) => heading.trim()).filter(Boolean),
+    show_photo: form.show_photo,
+  };
+}
 
 function EvidenceRow({
   item,
@@ -380,30 +428,7 @@ export function Profile({ draft = "" }: { draft?: string }) {
     const result = await send(
       "PUT",
       "/api/profile",
-      {
-        name: form.name.trim() || null,
-        contact: form.contact.trim() || null,
-        work_authorization: form.work_authorization.trim() || null,
-        lives_in: form.lives_in.trim() || null,
-        education: form.education.trim() || null,
-        languages: list(form.languages),
-        seniority: form.seniority || null,
-        roles: list(form.roles),
-        work_type: form.work_type,
-        min_pay: form.min_pay
-          .filter((pay) => pay.currency.trim() || pay.yearly.trim() || pay.hourly.trim())
-          .map((pay) => ({
-            currency: pay.currency.trim().toUpperCase() || null,
-            yearly: pay.yearly.trim() ? Number(pay.yearly) : null,
-            hourly: pay.hourly.trim() ? Number(pay.hourly) : null,
-          })),
-        location_arrangements: form.location_arrangements,
-        location_places: list(form.location_places),
-        search_window_days: Number(form.search_window_days) || 15,
-        accent_colour: form.accent_colour,
-        custom_sections: form.custom_sections.map((heading) => heading.trim()).filter(Boolean),
-        show_photo: form.show_photo,
-      },
+      fromForm(form),
       "We couldn't save your Profile. Check the values and try again.",
     );
     if (result.ok) {
