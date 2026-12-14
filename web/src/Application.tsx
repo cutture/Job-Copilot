@@ -8,11 +8,63 @@ import { CheckInEmailOffer } from "./CheckInEmail";
 import type { Go } from "./Frame";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
-import { ClaimLink, KINDS, Kept, PackDocuments } from "./PackDocuments";
-import type { Claim, EvidenceRef, Pack, Pair, RemovedClaim, Requirement } from "./PackDocuments";
+import { ClaimLink, Kept, PackDocuments } from "./PackDocuments";
+import type { Claim, Documents, EvidenceRef, Pair } from "./PackDocuments";
 import { KINDS as REQUIREMENT_KINDS, OUTCOMES, RESULTS, dollars } from "./labels";
-import type { AccentColour, Outcome } from "./labels";
+import type { AccentColour, Kind, Outcome, Result } from "./labels";
 
+// One of the Application's Requirements and the Evidence its Result rests on.
+type Requirement = {
+  requirement: string;
+  kind: Kind;
+  result: Result;
+  evidence_ids: number[];
+  // The Profile field that decides it, such as a Hard Blocker; no Claim answers those.
+  profile_field?: string | null;
+};
+type RemovedClaim = {
+  text: string;
+  kind: "stretched" | "invented" | "unchecked" | "with_heading" | "evidence_deleted";
+  reason: string;
+  next_step: string;
+  // Its draft ID, which its actions use; null on Packs written before drafts were saved.
+  id: string | null;
+  // Kept with Keep Anyway, so it's in the resume or cover letter too.
+  kept: boolean;
+  // Why Keep Anyway isn't offered, or null when it is.
+  cant_keep: string | null;
+  // Whether Check again could bring it back once Evidence is added.
+  can_check: boolean;
+};
+type CountedRequirement = {
+  requirement: string;
+  kind: Exclude<Kind, "hard_blocker">;
+  result: Result;
+  // Whether the resume cites Evidence the Result rests on; null for Missing or Unknown.
+  in_resume: boolean | null;
+};
+type Pack = {
+  version: number;
+  status: "generating" | "waiting" | "ready";
+  warning: string | null;
+  model: string | null;
+  resume: Documents["resume"];
+  cover_letter: Documents["cover_letter"];
+  removed_claims: RemovedClaim[] | null;
+  // For information only: nothing that writes or renders the Pack uses it.
+  coverage: { score: number; counted: CountedRequirement[] } | null;
+  requirements: Requirement[] | null;
+  // Made while evals are failing; it blocks nothing.
+  extra_care: boolean;
+  // The Change Requests this version was written with, oldest first.
+  change_requests: string[];
+  // Whether there's an earlier version to go back to.
+  has_previous: boolean;
+  // What a new version should cost, from this Application's versions so far.
+  estimate_usd: string | null;
+  // The longest Change Request, in characters.
+  change_request_limit: number;
+};
 export type ApplicationData = {
   id: string;
   title: string;
@@ -32,6 +84,14 @@ export type ApplicationData = {
   // None once the person deletes it.
   pack: Pack | null;
 };
+const KINDS = {
+  stretched: "Stretched",
+  invented: "No Evidence",
+  unchecked: "Not checked",
+  evidence_deleted: "Evidence deleted",
+  with_heading: "Removed with its job heading",
+};
+
 // How the panel labels each Evidence item, and where it came from.
 const ORIGINS = {
   resume: { badge: "Direct Evidence", from: "Your resume" },
@@ -63,7 +123,7 @@ type View = keyof typeof TABS;
 function EvidencePanel({
   pack,
   selected,
-  onSelect: select,
+  onSelect,
   onAddToProfile,
 }: {
   pack: Pack;
@@ -159,7 +219,7 @@ function EvidencePanel({
                           <li key={at}>
                             <ClaimLink
                               onClick={() => {
-                                select(claim);
+                                onSelect(claim);
                                 setView("evidence");
                               }}
                             >

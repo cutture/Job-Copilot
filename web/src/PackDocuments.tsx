@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CSSProperties } from "react";
 import { ACCENTS, PHOTO_STYLE, splitDates } from "./labels";
-import type { AccentColour, Kind, Result } from "./labels";
+import type { AccentColour } from "./labels";
 
 export type EvidenceRef = {
   text: string;
@@ -13,29 +13,6 @@ export type EvidenceRef = {
 };
 // kept: kept with Keep Anyway, so it has no Evidence; labelled here, never in the files.
 export type Claim = { text: string; evidence: EvidenceRef[]; kept?: boolean };
-// One of the Application's Requirements and the Evidence its Result rests on.
-export type Requirement = {
-  requirement: string;
-  kind: Kind;
-  result: Result;
-  evidence_ids: number[];
-  // The Profile field that decides it, such as a Hard Blocker; no Claim answers those.
-  profile_field?: string | null;
-};
-export type RemovedClaim = {
-  text: string;
-  kind: "stretched" | "invented" | "unchecked" | "with_heading" | "evidence_deleted";
-  reason: string;
-  next_step: string;
-  // Its draft ID, which its actions use; null on Packs written before drafts were saved.
-  id: string | null;
-  // Kept with Keep Anyway, so it's in the resume or cover letter too.
-  kept: boolean;
-  // Why Keep Anyway isn't offered, or null when it is.
-  cant_keep: string | null;
-  // Whether Check again could bring it back once Evidence is added.
-  can_check: boolean;
-};
 type Role = { heading: Claim; lines: Claim[] };
 // Experience holds roles; every other kind holds Claims.
 type SectionKind =
@@ -49,35 +26,8 @@ type SectionKind =
   | "custom";
 type Group = { heading: Claim; claims: Claim[] };
 type Section = { kind: SectionKind; heading: string; claims: Claim[]; groups: Group[]; roles: Role[] };
-type CountedRequirement = {
-  requirement: string;
-  kind: Exclude<Kind, "hard_blocker">;
-  result: Result;
-  // Whether the resume cites Evidence the Result rests on; null for Missing or Unknown.
-  in_resume: boolean | null;
-};
-export type Pack = {
-  version: number;
-  status: "generating" | "waiting" | "ready";
-  warning: string | null;
-  model: string | null;
-  resume: { sections: Section[] } | null;
-  cover_letter: { paragraphs: Claim[][] } | null;
-  removed_claims: RemovedClaim[] | null;
-  // For information only: nothing that writes or renders the Pack uses it.
-  coverage: { score: number; counted: CountedRequirement[] } | null;
-  requirements: Requirement[] | null;
-  // Made while evals are failing; it blocks nothing.
-  extra_care: boolean;
-  // The Change Requests this version was written with, oldest first.
-  change_requests: string[];
-  // Whether there's an earlier version to go back to.
-  has_previous: boolean;
-  // What a new version should cost, from this Application's versions so far.
-  estimate_usd: string | null;
-  // The longest Change Request, in characters.
-  change_request_limit: number;
-};
+// The part of a Pack the documents draw; either is null until the Pack is ready.
+export type Documents = { resume: { sections: Section[] } | null; cover_letter: { paragraphs: Claim[][] } | null };
 // What both files start with, and the letter is signed with: from the Profile.
 export type Signature = { name: string | null; contact: string | null; has_photo: boolean };
 export type Pair = "styled" | "plain";
@@ -87,8 +37,7 @@ type Props<T> = { signature: Signature; pair: Pair; accent: AccentColour } & T;
 const pageClass = (pair: Pair) => `doc-page doc-${pair}`;
 
 const sectionHeading: CSSProperties = { margin: "12px 0 2px", borderBottom: "1px solid #52606d", fontSize: 14 };
-// The Claim open in the Evidence panel, and how a Claim in the documents opens it; private to
-// the documents, which the screen tells which Claim is picked.
+// The picked Claim, shared with each Claim in the documents; the screen passes it in as props.
 const ClaimPicker = createContext<{ selected: Claim | null; select: (claim: Claim) => void } | null>(null);
 
 // A Claim with Evidence, underlined on screen only; label is a heading without its dates.
@@ -147,14 +96,6 @@ function Joined({ claims, separator }: { claims: Claim[]; separator: string }) {
     </>
   );
 }
-export const KINDS = {
-  stretched: "Stretched",
-  invented: "No Evidence",
-  unchecked: "Not checked",
-  evidence_deleted: "Evidence deleted",
-  with_heading: "Removed with its job heading",
-};
-
 // The top of both files, as they download: the styled pair's name is two-tone, its surname and
 // a thin rule in the accent colour.
 function Header({ signature: { name, contact }, pair, accent, photo = false }: Props<{ photo?: boolean }>) {
@@ -218,7 +159,7 @@ function Skills({ skills, styled }: { skills: Claim[]; styled: boolean }) {
   );
 }
 
-function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable<Pack["resume"]> }>) {
+function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable<Documents["resume"]> }>) {
   const styled = pair === "styled";
   return (
     <div className={pageClass(pair)} aria-label="Resume">
@@ -276,7 +217,7 @@ function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable
   );
 }
 
-function CoverLetter({ letter, signature, pair, accent }: Props<{ letter: NonNullable<Pack["cover_letter"]> }>) {
+function CoverLetter({ letter, signature, pair, accent }: Props<{ letter: NonNullable<Documents["cover_letter"]> }>) {
   return (
     <div className={pageClass(pair)} aria-label="Cover letter">
       <Header signature={signature} pair={pair} accent={accent} />
@@ -299,7 +240,7 @@ export function PackDocuments({
   accent,
   selected,
   onSelect,
-}: Props<{ pack: Pack; selected: Claim | null; onSelect: (claim: Claim) => void }>) {
+}: Props<{ pack: Documents; selected: Claim | null; onSelect: (claim: Claim) => void }>) {
   return (
     <ClaimPicker.Provider value={{ selected, select: onSelect }}>
       <section className="card preview-card">

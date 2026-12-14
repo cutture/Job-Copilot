@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PackDocuments } from "./PackDocuments";
-import type { Claim, Pack, Signature } from "./PackDocuments";
+import type { Claim, Documents, Signature } from "./PackDocuments";
 
 // Invented throughout; only what the documents draw is filled in.
 const evidence = [{ text: "Built a retrieval service", origin: "resume" as const, id: 1 }];
@@ -33,7 +33,7 @@ const pack = {
     ],
   },
   cover_letter: { paragraphs: [[claim("I'd like to join Example Labs.")]] },
-} as unknown as Pack;
+} as Documents;
 const signature: Signature = { name: "Alex Example", contact: "alex@example.com", has_photo: false };
 
 function draw(changes: { pair?: "styled" | "plain"; selected?: Claim | null; onSelect?: (claim: Claim) => void } = {}) {
