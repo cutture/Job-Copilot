@@ -178,6 +178,9 @@ describe("EvalRuns", () => {
     expect(screen.queryByText("No Applications yet.")).toBeNull();
   });
 
+  // A run's row in Run History.
+  const row = (id: number) => screen.getByRole("button", { name: `Run ${id}` }).closest("tr")!;
+
   it("says what each run's cases did, never that the run passed or failed", async () => {
     const finished = { ...runs[1], passed: 24, failed: 0, did_not_run: 0, hard_failures: 0 };
     const listed = [
@@ -191,10 +194,7 @@ describe("EvalRuns", () => {
     render(<EvalRuns />);
     await screen.findByRole("button", { name: "Run 15" });
 
-    const pill = (id: number) => {
-      const row = screen.getByRole("button", { name: `Run ${id}` }).closest("tr")!;
-      return row.querySelector(".pill")!;
-    };
+    const pill = (id: number) => row(id).querySelector(".pill")!;
     expect([15, 14, 13, 12, 11].map((id) => [pill(id).textContent, pill(id).className])).toEqual([
       ["Running", "pill pill-cyan"],
       ["1 Hard Failure", "pill pill-red"],
@@ -215,7 +215,7 @@ describe("EvalRuns", () => {
     const history = screen.getByRole("table", { name: "Run History" });
     expect(within(history).getByRole("columnheader", { name: "Models" })).toBeTruthy();
     expect(within(history).queryByRole("columnheader", { name: "Configuration" })).toBeNull();
-    const cell = (id: number) => screen.getByRole("button", { name: `Run ${id}` }).closest("tr")!.querySelectorAll("td")[1];
+    const cell = (id: number) => row(id).querySelectorAll("td")[1];
     expect(cell(7).textContent).toBe("Challenger: Example Model for Rating");
     expect(cell(1).textContent).toBe("Models in use");
   });

@@ -89,8 +89,9 @@ function HardFailures({ count }: { count: number }) {
   );
 }
 
-// What a run's cases did, as a pill: Hard Failures first, since they turn on the warning. It
-// never says the run passed or failed: the list has no verdict, as unchecked cases don't count.
+// What a run's cases did, as a pill: Hard Failures first, since they turn on Extra care. It never
+// says the run passed or failed: that verdict counts only cases with checked labels, and the list
+// doesn't carry it.
 function RunPill({ run }: { run: EvalRunSummary }) {
   if (run.finished_at === null) return <span className="pill pill-cyan">Running</span>;
   if (run.hard_failures > 0) return <HardFailures count={run.hard_failures} />;
