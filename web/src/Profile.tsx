@@ -67,25 +67,11 @@ type Form = {
 };
 
 type PayRow = { currency: string; yearly: string; hourly: string };
-// The Profile's fields the save sends; the rest are the server's or have their own actions.
-type ProfilePayload = Pick<
+// What the save sends: every Profile field except those the server fills or other actions change,
+// so a new field is sent unless it's left out here on purpose.
+type ProfilePayload = Omit<
   ProfileData,
-  | "name"
-  | "contact"
-  | "work_authorization"
-  | "lives_in"
-  | "education"
-  | "languages"
-  | "seniority"
-  | "roles"
-  | "work_type"
-  | "min_pay"
-  | "location_arrangements"
-  | "location_places"
-  | "search_window_days"
-  | "accent_colour"
-  | "custom_sections"
-  | "show_photo"
+  "resume_filename" | "resume_text" | "extraction_status" | "has_photo" | "photo_from_resume" | "github_username" | "evidence"
 >;
 
 // As the server allows.
@@ -129,7 +115,7 @@ const list = (value: string) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-// What the save sends: the form read back with the same trimming, list, number and Minimum Pay rules.
+// Shared by the save and its tests, so both read the form back the same way.
 export function fromForm(form: Form): ProfilePayload {
   return {
     name: form.name.trim() || null,

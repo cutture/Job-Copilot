@@ -32,17 +32,16 @@ const form = toForm(profile);
 
 describe("fromForm", () => {
   it("gives back a Profile's editable fields after reading it into the form", () => {
-    const { name, contact, work_authorization, lives_in, education, languages, seniority, roles, work_type } = profile;
     expect(fromForm(form)).toEqual({
-      name,
-      contact,
-      work_authorization,
-      lives_in,
-      education,
-      languages,
-      seniority,
-      roles,
-      work_type,
+      name: profile.name,
+      contact: profile.contact,
+      work_authorization: profile.work_authorization,
+      lives_in: profile.lives_in,
+      education: profile.education,
+      languages: profile.languages,
+      seniority: profile.seniority,
+      roles: profile.roles,
+      work_type: profile.work_type,
       min_pay: profile.min_pay,
       location_arrangements: profile.location_arrangements,
       location_places: profile.location_places,
@@ -61,7 +60,7 @@ describe("fromForm", () => {
     expect(saved.languages).toEqual(["English", "Spanish"]);
   });
 
-  it("reads numbers, falling back to 15 days for a blank or zero search window", () => {
+  it("reads numbers, falling back to 15 days for a blank or zero Search Window", () => {
     expect(fromForm({ ...form, search_window_days: "30" }).search_window_days).toBe(30);
     expect(fromForm({ ...form, search_window_days: "" }).search_window_days).toBe(15);
     expect(fromForm({ ...form, search_window_days: "0" }).search_window_days).toBe(15);
@@ -78,7 +77,7 @@ describe("fromForm", () => {
     expect(saved.min_pay).toEqual([{ currency: "EUR", yearly: null, hourly: 60 }]);
   });
 
-  it("keeps the Location Preference's arrangements and splits its places", () => {
+  it("keeps the Location Preference's arrangements and splits the countries or cities it lists", () => {
     const saved = fromForm({ ...form, location_arrangements: ["on_site"], location_places: "Example City,  Sample Town ," });
     expect(saved.location_arrangements).toEqual(["on_site"]);
     expect(saved.location_places).toEqual(["Example City", "Sample Town"]);
