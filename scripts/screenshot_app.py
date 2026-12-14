@@ -10,11 +10,12 @@ an invented Watchlist, Check-ins, runs left and Matches, from screenshot_posting
 Applications and the Funnel are shown with invented records, from screenshot_tracking.json, and
 the Profile filled in with an invented one, from screenshot_profile.json. Eval Runs and Settings are
 shown with invented runs and settings, from screenshot_settings.json, and the unsubscribe page with
-its request answered here, so the link turns nothing off. Run it
-against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
+its request answered here, so the link turns nothing off. Any other request that would write
+to the app is stopped and fails the run. Run it against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
 
+import contextlib
 import datetime
 import json
 import os
@@ -24,7 +25,15 @@ import sys
 from playwright.sync_api import Route, sync_playwright
 
 BASE = f"http://127.0.0.1:{os.environ.get('WEB_PORT', '8766')}"
-PAGES = ["Job Postings", "Applications", "Funnel", "Profile", "Eval Runs", "Settings"]
+# Each screen, with text it draws once its reads are back.
+PAGES = {
+    "Job Postings": "Paste a Job Posting",
+    "Applications": "Browse Postings",
+    "Funnel": "Stages by Source",
+    "Profile": "Facts About You",
+    "Eval Runs": "Run evals now",
+    "Settings": "Save cap",
+}
 WIDTHS = {"wide": 1280, "narrow": 900}
 INVENTED_NAME = "Alex Example"
 INITIALS = "AE"
@@ -59,99 +68,121 @@ PACK_STATES = {
 }
 
 
-# Reads of the Profile come back with the invented name; anything else goes to the app untouched.
+# Reads of the Profile come back with the invented name; anything else is handed on to the guard.
 def invent_name(route: Route):
     if route.request.method != "GET":
-        route.continue_()
+        route.fallback()
         return
     response = route.fetch()
     route.fulfill(response=response, json=response.json() | {"name": INVENTED_NAME})
+
+
+# Registered first, so it runs last: a request that would write to the app is stopped and fails the run.
+def guard(errors: list[str], size: str):
+    def stop_writes(route: Route):
+        if route.request.method == "GET":
+            route.continue_()
+            return
+        errors.append(f"{size}: stopped a {route.request.method} to {route.request.url}")
+        route.abort()
+
+    return stop_writes
+
+
+# Answers each pattern with its JSON body, or its own handler, and removes exactly those on exit.
+@contextlib.contextmanager
+def answering(page, routes: dict):
+    handlers = {
+        pattern: answer if callable(answer) else (lambda body: lambda route: route.fulfill(json=body))(answer)
+        for pattern, answer in routes.items()
+    }
+    for pattern, handler in handlers.items():
+        page.route(pattern, handler)
+    try:
+        yield
+    finally:
+        for pattern, handler in handlers.items():
+            page.unroute(pattern, handler)
+
+
+def rail(page, name: str):
+    page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
+
+
+# Opens a screen from the icon bar if named, waits for what it draws once loaded, saves it.
+def shoot(page, path: pathlib.Path, ready, screen: str | None = None):
+    if screen:
+        rail(page, screen)
+    ready.first.wait_for()
+    # Off the icon bar and out of its focus, so its tooltip doesn't cover the cards.
+    page.mouse.move(400, 0)
+    page.evaluate("document.activeElement && document.activeElement.blur()")
+    # Once the tooltip has faded out, and anything else moving has settled.
+    page.wait_for_function("document.getAnimations().every((a) => a.playState !== 'running')")
+    page.screenshot(path=str(path), full_page=True)
 
 
 # Opens the invented Application from the Applications list in each of its Pack's states.
 def screenshot_pack(page, out: pathlib.Path, size: str):
     state = {"pack": None}
     routes = {
-        "**/api/applications": lambda route: route.fulfill(json=[PACK["row"]]),
+        "**/api/applications": [PACK["row"]],
         f"**/api/applications/{PACK_ID}": lambda route: route.fulfill(json=PACK["application"] | state),
-        f"**/api/applications/{PACK_ID}/form-answers": lambda route: route.fulfill(json=PACK["form"]),
+        f"**/api/applications/{PACK_ID}/form-answers": PACK["form"],
     }
-    for pattern, handler in routes.items():
-        page.route(pattern, handler)
     title = f"{PACK['row']['title']}, {PACK['row']['employer']}"
-    for name, pack in PACK_STATES.items():
-        state["pack"] = pack
-        page.get_by_role("navigation", name="Pages").get_by_role("button", name="Applications", exact=True).click()
-        page.get_by_role("button", name=title).click()
-        page.get_by_role("heading", level=1, name=title).wait_for()
-        page.wait_for_load_state("networkidle")
-        page.screenshot(path=str(out / f"{size}-pack-{name}.png"), full_page=True)
-    for pattern in routes:
-        page.unroute(pattern)
+    with answering(page, routes):
+        for name, pack in PACK_STATES.items():
+            state["pack"] = pack
+            rail(page, "Applications")
+            page.get_by_role("button", name=title).click()
+            page.wait_for_load_state("networkidle")
+            shoot(page, out / f"{size}-pack-{name}.png", page.get_by_role("heading", level=1, name=title))
 
 
 # Job Postings with an invented Watchlist, Check-ins, runs left and Matches, in each state above.
 def screenshot_postings(page, out: pathlib.Path, size: str):
     listed = {"postings": POSTINGS["postings"]}
     routes = {
-        "**/api/search": lambda route: route.fulfill(json=POSTINGS["search"]),
-        "**/api/watchlist": lambda route: route.fulfill(json=POSTINGS["watchlist"]),
-        "**/api/check-ins": lambda route: route.fulfill(json=POSTINGS["check_ins"]),
+        "**/api/search": POSTINGS["search"],
+        "**/api/watchlist": POSTINGS["watchlist"],
+        "**/api/check-ins": POSTINGS["check_ins"],
         "**/api/job-postings": lambda route: route.fulfill(json=listed["postings"]),
     }
-    for pattern, handler in routes.items():
-        page.route(pattern, handler)
-    for name, (postings, opened) in POSTINGS_STATES.items():
-        listed["postings"] = postings
-        page.reload()  # The app opens on Job Postings.
-        page.get_by_role("region", name="Watchlist").wait_for()
-        page.wait_for_load_state("networkidle")
-        if opened:
-            page.get_by_role("button", name="Paste a Job Posting").click()
-            page.get_by_role("button", name=f"+{len(POSTINGS['check_ins']) - 1} more").click()
-        page.screenshot(path=str(out / f"{size}-{name}.png"), full_page=True)
-    for pattern in routes:
-        page.unroute(pattern)
+    with answering(page, routes):
+        for name, (postings, opened) in POSTINGS_STATES.items():
+            listed["postings"] = postings
+            page.reload()  # The app opens on Job Postings.
+            page.get_by_role("region", name="Watchlist").wait_for()
+            page.wait_for_load_state("networkidle")
+            if opened:
+                page.get_by_role("button", name="Paste a Job Posting").click()
+                page.get_by_role("button", name=f"+{len(POSTINGS['check_ins']) - 1} more").click()
+            shoot(page, out / f"{size}-{name}.png", page.get_by_role("region", name="Watchlist"))
     page.reload()
     page.wait_for_load_state("networkidle")
 
 
 # Applications and the Funnel with invented records.
 def screenshot_tracking(page, out: pathlib.Path, size: str):
-    routes = {
-        "**/api/applications": lambda route: route.fulfill(json=TRACKING["applications"]),
-        "**/api/funnel": lambda route: route.fulfill(json=TRACKING["funnel"]),
-    }
-    for pattern, handler in routes.items():
-        page.route(pattern, handler)
-    for name in TRACKING_SCREENS:
-        page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
-        page.get_by_role("region", name="Summary").wait_for()
-        page.wait_for_load_state("networkidle")
-        page.mouse.move(400, 0)  # Off the icon bar, so its tooltip doesn't cover the cards.
-        page.screenshot(path=str(out / f"{size}-tracking-{name.lower()}.png"), full_page=True)
-    for pattern in routes:
-        page.unroute(pattern)
+    routes = {"**/api/applications": TRACKING["applications"], "**/api/funnel": TRACKING["funnel"]}
+    with answering(page, routes):
+        for name in TRACKING_SCREENS:
+            path = out / f"{size}-tracking-{name.lower()}.png"
+            shoot(page, path, page.get_by_role("region", name="Summary"), screen=name)
 
 
 # The Profile filled in with an invented one, so no real resume or Evidence shows.
 def screenshot_profile(page, out: pathlib.Path, size: str):
-    def invented(route: Route):
-        route.fulfill(json=PROFILE)
-
-    page.route("**/api/profile", invented)
-    page.reload()  # Read again, so the screen and the avatar both get the invented Profile.
-    page.get_by_role("navigation", name="Pages").get_by_role("button", name="Profile", exact=True).click()
-    page.get_by_role("region", name="What We Understood").wait_for()
-    page.wait_for_load_state("networkidle")
-    page.mouse.move(400, 0)  # Off the icon bar, so its tooltip doesn't cover the cards.
-    page.screenshot(path=str(out / f"{size}-profile-filled.png"), full_page=True)
-    page.unroute("**/api/profile", invented)  # Only this one: the invented name stays.
+    with answering(page, {"**/api/profile": PROFILE}):  # Only this one goes: the invented name stays.
+        page.reload()  # Read again, so the screen and the avatar both get the invented Profile.
+        path = out / f"{size}-profile-filled.png"
+        shoot(page, path, page.get_by_role("region", name="What We Understood"), screen="Profile")
 
 
 # Eval Runs and Settings with invented runs and settings, then the unsubscribe page.
 def screenshot_config(page, out: pathlib.Path, size: str):
-    data = {
+    routes = {
         "**/api/eval-runs": SETTINGS["eval_runs"],
         f"**/api/eval-runs/{SETTINGS['eval_run']['id']}": SETTINGS["eval_run"],
         "**/api/kept-claims": SETTINGS["kept_claims"],
@@ -164,24 +195,13 @@ def screenshot_config(page, out: pathlib.Path, size: str):
         # The unsubscribe page's request is answered here, so nothing is turned off.
         "**/api/check-in-email/unsubscribe/*": {},
     }
-    routes = {pattern: (lambda body: lambda route: route.fulfill(json=body))(body) for pattern, body in data.items()}
-    for pattern, handler in routes.items():
-        page.route(pattern, handler)
-    page.reload()  # The spending banner reads its figures again too.
-    for name, region in CONFIG_SCREENS.items():
-        page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
-        page.get_by_role("region", name=region).wait_for()
-        page.wait_for_load_state("networkidle")
-        # Off the icon bar and out of its focus, so its tooltip doesn't cover the cards.
-        page.mouse.move(400, 0)
-        page.evaluate("document.activeElement.blur()")
-        slug = name.lower().replace(" ", "-")
-        page.screenshot(path=str(out / f"{size}-config-{slug}.png"), full_page=True)
-    page.goto(f"{BASE}/unsubscribe/invented-token")
-    page.get_by_text("Check-in emails are off").wait_for()
-    page.screenshot(path=str(out / f"{size}-unsubscribe.png"), full_page=True)
-    for pattern, handler in routes.items():
-        page.unroute(pattern, handler)
+    with answering(page, routes):
+        page.reload()  # The spending banner reads its figures again too.
+        for name, region in CONFIG_SCREENS.items():
+            slug = name.lower().replace(" ", "-")
+            shoot(page, out / f"{size}-config-{slug}.png", page.get_by_role("region", name=region), screen=name)
+        page.goto(f"{BASE}/unsubscribe/invented-token")
+        shoot(page, out / f"{size}-unsubscribe.png", page.get_by_text("Check-in emails are off"))
     page.goto(BASE)
     page.wait_for_load_state("networkidle")
 
@@ -197,16 +217,14 @@ def main():
         browser = p.chromium.launch()
         for size, width in WIDTHS.items():
             page = browser.new_page(viewport={"width": width, "height": 900})
+            page.route("**/api/**", guard(errors, size))
             page.route("**/api/profile", invent_name)
             page.on("pageerror", lambda e, s=size: errors.append(f"{s}: {e}"))
             page.on("console", lambda m, s=size: errors.append(f"{s}: {m.text}") if m.type == "error" else None)
             page.goto(BASE)
-            for name in PAGES:
-                page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
-                page.get_by_role("heading", level=1, name=name).wait_for()
-                page.wait_for_load_state("networkidle")
+            for name, ready in PAGES.items():
                 slug = name.lower().replace(" ", "-")
-                page.screenshot(path=str(out / f"{size}-{slug}.png"), full_page=True)
+                shoot(page, out / f"{size}-{slug}.png", page.get_by_text(ready), screen=name)
             screenshot_pack(page, out, size)
             screenshot_tracking(page, out, size)
             screenshot_profile(page, out, size)
