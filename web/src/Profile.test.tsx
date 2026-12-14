@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Profile } from "./Profile";
-import { fakeApi } from "./test/fakeApi";
+import { type Answer, fakeApi } from "./test/fakeApi";
 
 const baseProfile = {
   resume_filename: "resume.pdf",
@@ -33,7 +33,7 @@ const baseProfile = {
 };
 
 // What the Profile screen requests: each answers with the Profile, a delete with an empty 204.
-function routes(profile: object = baseProfile): Record<string, unknown> {
+function routes(profile: object = baseProfile): Record<string, Answer> {
   const deleted = new Response(null, { status: 204 });
   return {
     "GET /api/profile": profile,
@@ -192,15 +192,18 @@ describe("Profile setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await vi.waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
-    const saved = calls.find((call) => call.method === "PUT")!.body as Record<string, unknown>;
-    expect(saved.lives_in).toBe("Austin, US");
-    expect(saved.education).toBe("BSc Computer Science");
-    expect(saved.search_window_days).toBe(10);
-    expect(saved.accent_colour).toBe("teal");
-    expect(saved.location_places).toEqual(["US", "San Francisco"]);
-    expect(saved.location_arrangements).toEqual(["remote", "hybrid"]);
-    expect(saved.languages).toEqual(["English"]);
-    expect(saved.min_pay).toEqual([{ currency: "USD", yearly: 120000, hourly: 70 }]);
+    expect(calls.find((call) => call.method === "PUT")!.body).toEqual(
+      expect.objectContaining({
+        lives_in: "Austin, US",
+        education: "BSc Computer Science",
+        search_window_days: 10,
+        accent_colour: "teal",
+        location_places: ["US", "San Francisco"],
+        location_arrangements: ["remote", "hybrid"],
+        languages: ["English"],
+        min_pay: [{ currency: "USD", yearly: 120000, hourly: 70 }],
+      }),
+    );
   });
 
   it("adds, renames and removes custom resume sections", async () => {
@@ -214,8 +217,9 @@ describe("Profile setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await vi.waitFor(() => expect(calls.some((call) => call.method === "PUT")).toBe(true));
-    const saved = calls.find((call) => call.method === "PUT")!.body as Record<string, unknown>;
-    expect(saved.custom_sections).toEqual(["Community Work", "Talks"]);
+    expect(calls.find((call) => call.method === "PUT")!.body).toEqual(
+      expect.objectContaining({ custom_sections: ["Community Work", "Talks"] }),
+    );
   });
 
   it("shows the resume's own photo without asking", async () => {

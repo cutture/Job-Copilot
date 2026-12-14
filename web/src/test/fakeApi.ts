@@ -2,8 +2,9 @@
 import { vi } from "vitest";
 
 export type Call = { method: string; url: string; body: unknown };
-// A JSON body, a function of the call (it may return a Response or throw), or a Response.
-export type Answer = unknown;
+// A JSON body, a Response, or a function of the call returning either (it may throw).
+type Reply = string | number | boolean | null | object;
+export type Answer = Reply | ((call: Call) => Reply | Promise<Reply>);
 
 // Routes every page loads, answered quietly unless a test answers them.
 const BANNERS: Record<string, Answer> = {
@@ -30,9 +31,9 @@ export function fakeApi(routes: Record<string, Answer>) {
       calls.push(call);
       const key = `${call.method} ${url}`;
       if (!(key in answers)) return new Response("{}", { status: 404 });
-      let answer = answers[key];
-      if (typeof answer === "function") answer = answer(call);
-      return answer instanceof Response ? answer.clone() : new Response(JSON.stringify(answer));
+      const answer = answers[key];
+      const reply = typeof answer === "function" ? await answer(call) : answer;
+      return reply instanceof Response ? reply.clone() : new Response(JSON.stringify(reply));
     }),
   );
   // jsdom has no object URLs; a subclass keeps URL itself working.

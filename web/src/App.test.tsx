@@ -275,15 +275,7 @@ describe("pasting a Job Posting", () => {
       requirements: [{ requirement: "Kubernetes", kind: "must_have", quote: "Kubernetes", result: "missing", evidence: [], gap: null }],
     };
     const postings = [{ ...posting, status: "received", rating_state: "rated", match }];
-    fakeApi({
-      "GET /api/profile": profile,
-      "GET /api/job-postings": postings,
-      "GET /api/search": postings,
-      "GET /api/watchlist": postings,
-      "GET /api/paused-steps": postings,
-      "GET /api/check-ins": postings,
-      "GET /api/job-postings/from/4dayweek.io": postings,
-    });
+    fakeApi({ ...routes([]), "GET /api/job-postings": postings });
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Add to Profile" }));
@@ -292,16 +284,7 @@ describe("pasting a Job Posting", () => {
   });
 
   it("shows an error and keeps the text when saving fails", async () => {
-    fakeApi({
-      "GET /api/search": [],
-      "GET /api/watchlist": [],
-      "GET /api/paused-steps": [],
-      "GET /api/check-ins": [],
-      "GET /api/profile": [],
-      "GET /api/job-postings": [],
-      "GET /api/job-postings/from/4dayweek.io": [],
-      "POST /api/job-postings": new Response("{}", { status: 500 }),
-    });
+    fakeApi({ ...routes([[]]), "POST /api/job-postings": new Response("{}", { status: 500 }) });
     render(<App />);
     await screen.findByText("No Job Postings yet");
     fireEvent.click(screen.getByRole("button", { name: "Paste a Job Posting" }));

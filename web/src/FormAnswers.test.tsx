@@ -57,7 +57,7 @@ describe("FormAnswers", () => {
     expect(await screen.findAllByText(/I have shipped retrieval systems to production\./)).toHaveLength(2);
     expect(screen.getByText("I led a team of 20.").tagName).toBe("S");
     expect(screen.getByText(/From: “Shipped retrieval systems”/)).toBeTruthy();
-    expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/form-answers/prepare" }));
+    expect(api.calls).toContainEqual({ method: "POST", url: "/api/applications/a/form-answers/prepare", body: undefined });
     expect(screen.queryByRole("button", { name: "Prepare answers" })).toBeNull();
   });
 

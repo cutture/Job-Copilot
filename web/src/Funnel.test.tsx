@@ -16,7 +16,7 @@ const funnel = {
 
 describe("Funnel", () => {
   it("shows each stage and the rate between them, waiting Applications counted apart", async () => {
-    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify(funnel)) });
+    fakeApi({ "GET /api/funnel": funnel });
     render(<Funnel />);
 
     const table = await screen.findByRole("table", { name: "Stages by Source" });
@@ -26,7 +26,7 @@ describe("Funnel", () => {
   });
 
   it("sums up each stage from the All Sources row, with its rate and a bar as long as the rate", async () => {
-    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify({ ...funnel, total: { ...stages, interviews: 0, reported: 0 } })) });
+    fakeApi({ "GET /api/funnel": { ...funnel, total: { ...stages, interviews: 0, reported: 0 } } });
     render(<Funnel />);
 
     const summary = await screen.findByRole("region", { name: "Summary" });
@@ -43,7 +43,7 @@ describe("Funnel", () => {
 
   it("leaves the Matches bar empty when there are no Matches", async () => {
     const none = { matches: 0, apply_clicks: 0, submitted: 0, reported: 0, waiting: 0, interviews: 0, offers: 0 };
-    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify({ sources: [], total: none, bands: [] })) });
+    fakeApi({ "GET /api/funnel": { sources: [], total: none, bands: [] } });
     render(<Funnel />);
 
     const matches = within(await screen.findByRole("region", { name: "Summary" })).getByText("Matches").closest(".card")!;
@@ -51,7 +51,7 @@ describe("Funnel", () => {
   });
 
   it("counts Interviews by Band, never as a percentage, until 30 Outcomes are reported", async () => {
-    fakeApi({ "GET /api/funnel": () => new Response(JSON.stringify(funnel)) });
+    fakeApi({ "GET /api/funnel": funnel });
     render(<Funnel />);
 
     const table = await screen.findByRole("table", { name: "Interviews by Band" });

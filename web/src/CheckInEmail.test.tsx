@@ -17,11 +17,12 @@ const off = {
 };
 const saved = { ...off, enabled: true, address: "person@example.com", host: "smtp.example.com", port: 587, username: "person@example.com", password_saved: true, password_readable: true, offer_answered: true };
 
-const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
+// An answer with a status other than 200.
+const withStatus = (body: object, status: number) => new Response(JSON.stringify(body), { status });
 
 describe("CheckInEmailSettings", () => {
   it("is off by default and saves the account to turn it on", async () => {
-    const { calls } = fakeApi({ "GET /api/check-in-email": json(off), "PUT /api/check-in-email": json(saved) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": off, "PUT /api/check-in-email": saved });
     render(<CheckInEmailSettings />);
 
     expect(await screen.findByText("Off")).toBeTruthy();
@@ -50,14 +51,14 @@ describe("CheckInEmailSettings", () => {
   });
 
   it("asks for the password again when the key changed", async () => {
-    fakeApi({ "GET /api/check-in-email": json({ ...saved, password_readable: false }) });
+    fakeApi({ "GET /api/check-in-email": { ...saved, password_readable: false } });
     render(<CheckInEmailSettings />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("Type it again and save");
   });
 
   it("says what to do without the encryption key", async () => {
-    fakeApi({ "GET /api/check-in-email": json({ ...off, key_configured: false }) });
+    fakeApi({ "GET /api/check-in-email": { ...off, key_configured: false } });
     render(<CheckInEmailSettings />);
 
     expect(await screen.findByText(/need CHECK_IN_EMAIL_KEY in your .env file/)).toBeTruthy();
@@ -66,8 +67,8 @@ describe("CheckInEmailSettings", () => {
 
   it("says why a test email failed", async () => {
     fakeApi({
-      "GET /api/check-in-email": json(saved),
-      "POST /api/check-in-email/test": json({ detail: "The test email couldn't be sent (SMTPAuthenticationError)." }, 502),
+      "GET /api/check-in-email": saved,
+      "POST /api/check-in-email/test": withStatus({ detail: "The test email couldn't be sent (SMTPAuthenticationError)." }, 502),
     });
     render(<CheckInEmailSettings />);
 
@@ -79,7 +80,7 @@ describe("CheckInEmailSettings", () => {
 
 describe("CheckInEmailOffer", () => {
   it("offers email once, and opens Settings to set it up", async () => {
-    const { calls } = fakeApi({ "GET /api/check-in-email": json(off), "POST /api/check-in-email/offer-answered": json(saved) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": off, "POST /api/check-in-email/offer-answered": saved });
     const onSetUp = vi.fn();
     render(<CheckInEmailOffer onSetUp={onSetUp} />);
 
@@ -95,7 +96,7 @@ describe("CheckInEmailOffer", () => {
   });
 
   it("doesn't offer again once answered", async () => {
-    const { calls } = fakeApi({ "GET /api/check-in-email": json({ ...off, offer_answered: true }) });
+    const { calls } = fakeApi({ "GET /api/check-in-email": { ...off, offer_answered: true } });
     render(<CheckInEmailOffer />);
 
     await vi.waitFor(() => expect(calls).toContainEqual({ method: "GET", url: "/api/check-in-email", body: undefined }));
@@ -105,7 +106,7 @@ describe("CheckInEmailOffer", () => {
 
 describe("Unsubscribe", () => {
   it("turns Check-in emails off from the link", async () => {
-    const { calls } = fakeApi({ "POST /api/check-in-email/unsubscribe/abc": json(off) });
+    const { calls } = fakeApi({ "POST /api/check-in-email/unsubscribe/abc": off });
     render(<Unsubscribe token="abc" />);
 
     expect(await screen.findByText(/Check-in emails are off/)).toBeTruthy();

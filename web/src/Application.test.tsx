@@ -472,7 +472,8 @@ describe("Application", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete this Application" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await vi.waitFor(() => expect(onBack).toHaveBeenCalled());
-    expect(api.calls.map((c) => `${c.method} ${c.url}`)).toEqual(expect.arrayContaining(["DELETE /api/applications/a/pack", "DELETE /api/applications/a"]));
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/pack" }));
+    expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a" }));
   });
 
   it("marks Evidence deleted after a Pack was Submitted", async () => {

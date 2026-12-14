@@ -233,7 +233,7 @@ describe("Fit", () => {
 });
 
 describe("Rescore", () => {
-  const routes = (estimate: unknown) => ({
+  const routes = (estimate: object) => ({
     "POST /api/rescore/estimate": estimate,
     "POST /api/rescore": new Response(null, { status: 202 }),
   });

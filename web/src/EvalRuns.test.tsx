@@ -204,7 +204,7 @@ describe("EvalRuns", () => {
       "GET /api/eval-plan": plan,
       "POST /api/eval-runs/now": new Response(JSON.stringify({ detail: "An Eval Run is already running." }), { status: 409 }),
       "GET /api/eval-runs": [],
-      "GET /api/kept-claims": [],
+      "GET /api/kept-claims": { kept: 0, applications: 0 },
     });
     render(<EvalRuns />);
 

@@ -43,12 +43,19 @@ describe("fakeApi", () => {
   });
 
   it("keeps a body that isn't JSON as it was sent", async () => {
-    const api = fakeApi({ "POST /api/profile/resume": {} });
+    const api = fakeApi({ "POST /api/profile/resume": {}, "POST /api/notes": {} });
     const form = new FormData();
 
     await fetch("/api/profile/resume", { method: "POST", body: form });
+    await fetch("/api/notes", { method: "POST", body: "not json" });
 
-    expect(api.calls[0].body).toBe(form);
+    expect(api.calls.map((call) => call.body)).toEqual([form, "not json"]);
+  });
+
+  it("waits for an answer that takes time", async () => {
+    fakeApi({ "GET /api/profile": async () => ({ name: "Ada" }) });
+
+    expect(await (await fetch("/api/profile")).json()).toEqual({ name: "Ada" });
   });
 
   it("answers the banners every page loads quietly, unless a test answers them", async () => {

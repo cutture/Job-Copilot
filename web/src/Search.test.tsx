@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { describe, expect, it, vi } from "vitest";
 import { SearchNotices, SearchNow, Watchlist, useSearch } from "./Search";
 import { fakeApi } from "./test/fakeApi";
-import type { Call } from "./test/fakeApi";
 import { POLL_MS } from "./usePolling";
 
 // The header's Search now and the Watchlist card, sharing one search, as the Job Postings screen has them.
@@ -20,18 +19,19 @@ function Search({ onProgress, onSearching }: { onProgress: () => void; onSearchi
 // A Job feed's description, shown while it isn't on the Watchlist.
 const about = (feed: string) => screen.queryByText(new RegExp(`^${feed}: `))?.textContent ?? null;
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const status = (runs_left: number, searching = false) => json({ runs_left, daily_limit: 5, searching });
+// An answer with a status other than 200.
+const withStatus = (body: object, status: number) => new Response(JSON.stringify(body), { status });
+const status = (runs_left: number, searching = false) => ({ runs_left, daily_limit: 5, searching });
 
 describe("Search", () => {
   it("shows runs left and each failing Source", async () => {
     fakeApi({
       "GET /api/search": () => status(3),
       "GET /api/watchlist": () =>
-        json([
+        [
           { id: "a", name: "Northwind Labs", source: "Greenhouse", failure: "We couldn't reach Northwind Labs on Greenhouse." },
           { id: "b", name: "Contoso", source: "Greenhouse", failure: null },
-        ]),
+        ],
     });
 
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
@@ -49,14 +49,14 @@ describe("Search", () => {
   it("says a search is running, and when today's searches are used", async () => {
     fakeApi({
       "GET /api/search": () => status(2, true),
-      "GET /api/watchlist": () => json([{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }]),
+      "GET /api/watchlist": () => [{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }],
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Searching your Watchlist\. New Matches appear as they're rated\./)).toBeTruthy();
     expect(screen.getByRole("region", { name: "Watchlist" }).textContent).toContain("Searching…");
 
     cleanup();
-    fakeApi({ "GET /api/search": () => status(0), "GET /api/watchlist": () => json([]) });
+    fakeApi({ "GET /api/search": () => status(0), "GET /api/watchlist": () => [] });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     expect(await screen.findByText(/Today's 5 searches are used\. Search is available again tomorrow\./)).toBeTruthy();
   });
@@ -67,8 +67,8 @@ describe("Search", () => {
     const { calls } = fakeApi({
       // Running for the first check and the first tick, then done.
       "GET /api/search": () => status(4, (checks += 1) <= 2),
-      "GET /api/watchlist": () => json([]),
-      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
+      "GET /api/watchlist": () => [],
+      "GET /api/job-postings/from/4dayweek.io": () => ({ copies: 0 }),
     });
     const onSearching = vi.fn();
     render(<Search onProgress={() => {}} onSearching={onSearching} />);
@@ -79,7 +79,6 @@ describe("Search", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await waitFor(() => expect(onSearching).toHaveBeenLastCalledWith(false));
     expect(calls.filter((call) => call.url === "/api/job-postings")).toEqual([]);
-    vi.useRealTimers();
   });
 
   it("adds an employer from a careers URL and explains an unsupported one", async () => {
@@ -87,13 +86,13 @@ describe("Search", () => {
     fakeApi({
       "GET /api/search": () => status(5),
       "GET /api/watchlist": () =>
-        json(added ? [{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }] : []),
-      "POST /api/watchlist": ({ body }: Call) => {
-        if ((body as { url: string }).url.includes("smartrecruiters")) {
-          return json({ detail: "This careers page isn't supported yet. Supported Sources: Greenhouse, Ashby, Lever, Workable, Recruitee." }, 422);
+        added ? [{ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }] : [],
+      "POST /api/watchlist": ({ body }) => {
+        if (JSON.stringify(body).includes("smartrecruiters")) {
+          return withStatus({ detail: "This careers page isn't supported yet. Supported Sources: Greenhouse, Ashby, Lever, Workable, Recruitee." }, 422);
         }
         added = true;
-        return json({ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }, 201);
+        return withStatus({ id: "a", name: "Northwind Labs", source: "Greenhouse", failure: null }, 201);
       },
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
@@ -118,10 +117,10 @@ describe("Search", () => {
     let added = false;
     const { calls } = fakeApi({
       "GET /api/search": () => status(5),
-      "GET /api/watchlist": () => json(added ? [{ id: "j", name: "Jobicy", source: "Jobicy", failure: null }] : []),
+      "GET /api/watchlist": () => added ? [{ id: "j", name: "Jobicy", source: "Jobicy", failure: null }] : [],
       "POST /api/watchlist/feeds/jobicy": () => {
         added = true;
-        return json({ id: "j", name: "Jobicy", source: "Jobicy", failure: null }, 201);
+        return withStatus({ id: "j", name: "Jobicy", source: "Jobicy", failure: null }, 201);
       },
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
@@ -141,12 +140,12 @@ describe("Search", () => {
     const entry = { id: "f", name: "4dayweek.io", source: "4dayweek.io", failure: null };
     const { calls } = fakeApi({
       "GET /api/search": () => status(5),
-      "GET /api/watchlist": () => json(watched ? [entry] : []),
+      "GET /api/watchlist": () => watched ? [entry] : [],
       "DELETE /api/watchlist/f": () => {
         watched = false;
         return new Response(null, { status: 204 });
       },
-      "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 3, kept_for_applications: 1 }),
+      "DELETE /api/job-postings/from/4dayweek.io": () => ({ deleted: 3, kept_for_applications: 1 }),
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove 4dayweek.io" }));
@@ -170,8 +169,8 @@ describe("Search", () => {
   it("offers to delete 4dayweek.io copies only while some are held", async () => {
     fakeApi({
       "GET /api/search": () => status(5),
-      "GET /api/watchlist": () => json([]),
-      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 0 }),
+      "GET /api/watchlist": () => [],
+      "GET /api/job-postings/from/4dayweek.io": () => ({ copies: 0 }),
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
@@ -182,9 +181,9 @@ describe("Search", () => {
   it("deletes 4dayweek.io copies after its entry is gone, once confirmed", async () => {
     const { calls } = fakeApi({
       "GET /api/search": () => status(5),
-      "GET /api/watchlist": () => json([]),
-      "GET /api/job-postings/from/4dayweek.io": () => json({ copies: 2 }),
-      "DELETE /api/job-postings/from/4dayweek.io": () => json({ deleted: 2, kept_for_applications: 0 }),
+      "GET /api/watchlist": () => [],
+      "GET /api/job-postings/from/4dayweek.io": () => ({ copies: 2 }),
+      "DELETE /api/job-postings/from/4dayweek.io": () => ({ deleted: 2, kept_for_applications: 0 }),
     });
     render(<Search onProgress={() => {}} onSearching={() => {}} />);
 
@@ -200,10 +199,10 @@ describe("Search", () => {
     let runsLeft = 1;
     fakeApi({
       "GET /api/search": () => status(runsLeft),
-      "GET /api/watchlist": () => json([]),
+      "GET /api/watchlist": () => [],
       "POST /api/search": () => {
         if (runsLeft === 0) {
-          return json({ detail: "Today's 5 searches are used. Search is available again tomorrow." }, 429);
+          return withStatus({ detail: "Today's 5 searches are used. Search is available again tomorrow." }, 429);
         }
         runsLeft = 0;
         return status(0, true);
