@@ -10,8 +10,8 @@ an invented Watchlist, Check-ins, runs left and Matches, from screenshot_posting
 Applications and the Funnel are shown with invented records, from screenshot_tracking.json, and
 the Profile filled in with an invented one, from screenshot_profile.json. Eval Runs and Settings are
 shown with invented runs and settings, from screenshot_settings.json, and the unsubscribe page with
-its request answered here, so the link turns nothing off. Any other request that would write
-to the app is stopped and fails the run. Run it against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
+its request answered here, so the link turns nothing off. Every request that would write to the
+app is either answered here or stopped, and a stopped one fails the run. Run it against a branch's own Compose project. Screens are opened through the icon bar at a wide and a narrow window. It doesn't compare
 pixels: look at the screenshots. Needs: pip install playwright && playwright install chromium
 """
 
@@ -23,16 +23,18 @@ import pathlib
 import sys
 
 from playwright.sync_api import Route, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 BASE = f"http://127.0.0.1:{os.environ.get('WEB_PORT', '8766')}"
-# Each screen, with text it draws once its reads are back.
+# Each screen, with what it draws only once its reads are back, whatever the data.
 PAGES = {
-    "Job Postings": "Paste a Job Posting",
-    "Applications": "Browse Postings",
-    "Funnel": "Stages by Source",
-    "Profile": "Facts About You",
-    "Eval Runs": "Run evals now",
-    "Settings": "Save cap",
+    # The first-run card, a Match, or postings not rated yet or Filtered.
+    "Job Postings": lambda page: page.locator(".first-run, .match-row, .pending"),
+    "Applications": lambda page: page.get_by_text("No Applications yet").or_(page.get_by_role("region", name="Summary")),
+    "Funnel": lambda page: page.get_by_text("Stages by Source"),
+    "Profile": lambda page: page.get_by_text("Facts About You"),
+    "Eval Runs": lambda page: page.get_by_text("Run evals now"),
+    "Settings": lambda page: page.get_by_text("Save cap"),
 }
 WIDTHS = {"wide": 1280, "narrow": 900}
 INVENTED_NAME = "Alex Example"
@@ -68,7 +70,7 @@ PACK_STATES = {
 }
 
 
-# Reads of the Profile come back with the invented name; anything else is handed on to the guard.
+# Reads of the Profile come back with the invented name; a write is handed on, to the guard unless answered.
 def invent_name(route: Route):
     if route.request.method != "GET":
         route.fallback()
@@ -105,20 +107,22 @@ def answering(page, routes: dict):
             page.unroute(pattern, handler)
 
 
-def rail(page, name: str):
+def open_screen(page, name: str):
     page.get_by_role("navigation", name="Pages").get_by_role("button", name=name, exact=True).click()
 
 
 # Opens a screen from the icon bar if named, waits for what it draws once loaded, saves it.
 def shoot(page, path: pathlib.Path, ready, screen: str | None = None):
     if screen:
-        rail(page, screen)
+        open_screen(page, screen)
     ready.first.wait_for()
     # Off the icon bar and out of its focus, so its tooltip doesn't cover the cards.
     page.mouse.move(400, 0)
     page.evaluate("document.activeElement && document.activeElement.blur()")
     # Once the tooltip has faded out, and anything else moving has settled.
-    page.wait_for_function("document.getAnimations().every((a) => a.playState !== 'running')")
+    # ponytail: a looping animation never settles, so after 5 s the shot is taken anyway.
+    with contextlib.suppress(PlaywrightTimeout):
+        page.wait_for_function("document.getAnimations().every((a) => a.playState !== 'running')", timeout=5000)
     page.screenshot(path=str(path), full_page=True)
 
 
@@ -134,7 +138,7 @@ def screenshot_pack(page, out: pathlib.Path, size: str):
     with answering(page, routes):
         for name, pack in PACK_STATES.items():
             state["pack"] = pack
-            rail(page, "Applications")
+            open_screen(page, "Applications")
             page.get_by_role("button", name=title).click()
             page.wait_for_load_state("networkidle")
             shoot(page, out / f"{size}-pack-{name}.png", page.get_by_role("heading", level=1, name=title))
@@ -224,7 +228,7 @@ def main():
             page.goto(BASE)
             for name, ready in PAGES.items():
                 slug = name.lower().replace(" ", "-")
-                shoot(page, out / f"{size}-{slug}.png", page.get_by_text(ready), screen=name)
+                shoot(page, out / f"{size}-{slug}.png", ready(page), screen=name)
             screenshot_pack(page, out, size)
             screenshot_tracking(page, out, size)
             screenshot_profile(page, out, size)
