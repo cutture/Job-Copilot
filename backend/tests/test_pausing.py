@@ -7,12 +7,14 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, worker
-from job_copilot.db import SEEDED_USER_ID
+from job_copilot import gateway, jobs, worker
+from job_copilot.db import SEEDED_USER_ID, connect
 from job_copilot.gateway import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
+from tests.test_never_stuck import waiting_pack
 from tests.test_rating import POSTING, answer
+from tests.test_rescore import judged, listed, rated
 
 
 def ask(step: str = "rating") -> str:
@@ -85,7 +87,8 @@ def test_a_success_on_another_thread_leaves_a_pause_set_meanwhile(
     with pytest.raises(gateway.StepPaused):
         ask()
     # Retry still starts the step again at once.
-    gateway.resume_steps(SEEDED_USER_ID, ["rating"])
+    with connect() as conn:
+        jobs.retry(conn, SEEDED_USER_ID, "rate_match")
     assert ask() == gateway.HAIKU
 
 
@@ -170,3 +173,39 @@ def test_the_listings_say_which_step_is_paused_and_until_when(
     assert paused["label"] == "Rating Matches"
     assert paused["until"] is not None
     assert paused["can_retry"] is True
+
+
+def pause(step: str, provider: FakeProvider) -> None:
+    provider.error = TimeoutError()
+    fail_times(3, step)
+    provider.error = None
+    assert [paused for paused, _ in gateway.paused_steps(SEEDED_USER_ID)] == [step]
+
+
+def test_retrying_a_waiting_pack_starts_its_paused_step_at_once(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    application_id = waiting_pack(client, provider)
+    pause("pack", provider)
+
+    assert client.post(f"/api/applications/{application_id}/retry").status_code == 202
+    while worker.run_once():
+        pass
+
+    assert client.get(f"/api/applications/{application_id}").json()["pack"]["status"] == "ready"
+    assert client.get("/api/paused-steps").json() == []
+
+
+def test_a_rescore_starts_a_paused_rating_at_once(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting, _ = rated(client, provider)
+    pause("rating", provider)
+
+    provider.steps["rating"] = judged("missing", "missing", "missing")
+    assert client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]}).status_code == 202
+    while worker.run_once():
+        pass
+
+    assert listed(client, posting["id"])["rescoring"] is False
+    assert client.get("/api/paused-steps").json() == []

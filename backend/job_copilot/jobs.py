@@ -33,6 +33,15 @@ STEPS_OF: dict[JobKind, tuple[str, ...]] = {
     "eval_case": (),
 }
 
+# The kinds of work a person can Retry, which starts their paused model steps at once.
+RETRY_KINDS: tuple[JobKind, ...] = ("rate_match", "rescore_match", "generate_pack")
+
+
+def can_retry(step: str) -> bool:
+    """Whether a paused model step has a Retry: it's a step of work a person can Retry."""
+    return any(step in STEPS_OF[kind] for kind in RETRY_KINDS)
+
+
 # The record each kind of job is about, named by its key in the job's payload.
 RecordKey = Literal["job_posting_id", "resume_version", "search_id", "pack_id", "run_id"]
 KEY_OF: dict[JobKind, RecordKey] = {
@@ -60,6 +69,19 @@ def queue(conn: Any, user_id: UUID, kind: JobKind, *payloads: dict[str, Any]) ->
             "INSERT INTO jobs (user_id, kind, payload) VALUES (%s, %s, %s)",
             [(user_id, kind, Jsonb(payload)) for payload in payloads],
         )
+
+
+def retry(conn: Any, user_id: UUID, kind: JobKind, *payloads: dict[str, Any]) -> None:
+    """Queue work the person asked to try again, and start its paused model steps at once rather
+    than waiting out the pause, in the caller's transaction. With nothing to queue, the steps
+    still start, as the work is already waiting."""
+    if kind not in RETRY_KINDS:
+        raise ValueError(f"{kind} work has no Retry")
+    queue(conn, user_id, kind, *payloads)
+    conn.execute(
+        "DELETE FROM step_pauses WHERE user_id = %s AND step = ANY(%s)",
+        (user_id, list(STEPS_OF[kind])),
+    )
 
 
 def claim(conn: Any) -> Any:

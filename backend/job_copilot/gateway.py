@@ -785,14 +785,6 @@ def paused_steps(user_id: UUID) -> list[tuple[str, datetime]]:
     return [(row["step"], row["paused_until"]) for row in rows]
 
 
-def resume_steps(user_id: UUID, steps: Sequence[str]) -> None:
-    """Start these model steps again now, as Retry does, with their failure count cleared."""
-    with connect() as conn:
-        conn.execute(
-            "DELETE FROM step_pauses WHERE user_id = %s AND step = ANY(%s)", (user_id, list(steps))
-        )
-
-
 def _succeeded(user_id: UUID, step: str) -> None:
     """Clear a step's failure count, but not a pause another worker thread set meanwhile."""
     with connect() as conn:

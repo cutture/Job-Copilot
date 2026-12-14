@@ -22,7 +22,6 @@ from job_copilot import (
     funnel,
     gateway,
     github,
-    jobs,
     model_settings,
     postings,
     profile,
@@ -202,7 +201,6 @@ def rescore(request: RescoreRequest, user_id: UserId) -> None:
             "Only rated Matches you haven't applied to can be Rescored. An applied Match keeps "
             "the rating it had when you applied.",
         )
-    gateway.resume_steps(user_id, jobs.STEPS_OF["rescore_match"])
     rating.queue_rescores(user_id, request.job_posting_ids)
 
 

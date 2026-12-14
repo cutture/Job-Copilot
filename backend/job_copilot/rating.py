@@ -572,9 +572,11 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
 
 
 def queue_rescores(user_id: UUID, posting_ids: list[UUID]) -> int:
-    """Queue a Rescore for each Match asked for that may be Rescored and isn't queued yet."""
+    """Queue a Rescore for each Match asked for that may be Rescored and isn't queued yet. As a
+    Retry, it starts a paused rating step at once."""
     with connect() as conn:
         rows = conn.execute(RESCORABLE, (user_id, posting_ids)).fetchall()
+        payloads = []
         for row in rows:
             # A Match whose Rescore is still running isn't asked again.
             marked = conn.execute(
@@ -583,17 +585,26 @@ def queue_rescores(user_id: UUID, posting_ids: list[UUID]) -> int:
                 (row["job_posting_id"], user_id),
             ).rowcount
             if marked:
-                payload = {"job_posting_id": str(row["job_posting_id"])}
-                jobs.queue(conn, user_id, "rescore_match", payload)
+                payloads.append({"job_posting_id": str(row["job_posting_id"])})
+        jobs.retry(conn, user_id, "rescore_match", *payloads)
     return len(rows)
 
 
-def queue_rating(conn: Any, user_id: UUID, posting_id: UUID | str) -> None:
-    """Rate one posting the person asked for, outside any search's ratings per run, unless rated."""
-    if not conn.execute(
-        "SELECT 1 FROM matches WHERE job_posting_id = %s AND user_id = %s", (posting_id, user_id)
-    ).fetchone():
-        jobs.queue(conn, user_id, RATE_MATCH, {"job_posting_id": str(posting_id)})
+def queue_rating(conn: Any, user_id: UUID, posting_id: UUID | str, *, retry: bool = False) -> None:
+    """Rate one posting the person asked for, outside any search's ratings per run, unless rated.
+    A Retry also starts a paused rating step at once."""
+    payloads = (
+        []
+        if conn.execute(
+            "SELECT 1 FROM matches WHERE job_posting_id = %s AND user_id = %s",
+            (posting_id, user_id),
+        ).fetchone()
+        else [{"job_posting_id": str(posting_id)}]
+    )
+    if retry:
+        jobs.retry(conn, user_id, RATE_MATCH, *payloads)
+    else:
+        jobs.queue(conn, user_id, RATE_MATCH, *payloads)
 
 
 def queue_ratings(user_id: UUID) -> None:

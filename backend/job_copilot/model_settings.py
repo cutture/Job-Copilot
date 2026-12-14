@@ -60,7 +60,7 @@ def get_paused_steps(user_id: UserId) -> list[PausedStep]:
         PausedStep(
             label=gateway.step_label(step),
             until=until,
-            can_retry=step in jobs.STEPS_OF["rate_match"] + jobs.STEPS_OF["generate_pack"],
+            can_retry=jobs.can_retry(step),
         )
         for step, until in gateway.paused_steps(user_id)
     ]

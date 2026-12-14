@@ -10,7 +10,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from job_copilot import gateway, jobs
+from job_copilot import jobs
 from job_copilot.db import connect
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
@@ -385,8 +385,9 @@ PACK_NOT_WAITING = "This Application Pack isn't waiting. Reload the page to see 
 Failure = Literal["model_unavailable", "unusable_answer"]
 
 
-def _queue(conn: Any, user_id: UUID, pack_id: int) -> None:
-    """Queue writing a Pack. With no Confirmed Evidence, refuse: raising rolls back the caller."""
+def _queue(conn: Any, user_id: UUID, pack_id: int, *, retry: bool = False) -> None:
+    """Queue writing a Pack, as a Retry starting its paused steps at once. With no Confirmed
+    Evidence, refuse: raising rolls back the caller."""
     if not conn.execute(
         "SELECT 1 FROM evidence WHERE user_id = %s AND confirmed LIMIT 1", (user_id,)
     ).fetchone():
@@ -395,7 +396,7 @@ def _queue(conn: Any, user_id: UUID, pack_id: int) -> None:
             "Nothing was started: an Application Pack is written only from Confirmed Evidence. "
             "Add Evidence on your Profile, or confirm what's there, then try again.",
         )
-    jobs.queue(conn, user_id, "generate_pack", {"pack_id": pack_id})
+    (jobs.retry if retry else jobs.queue)(conn, user_id, "generate_pack", {"pack_id": pack_id})
 
 
 def start(
@@ -498,9 +499,7 @@ def retry(user_id: UUID, application_id: UUID) -> None:
                WHERE id = %s AND user_id = %s""",
             (latest["id"], user_id),
         )
-        _queue(conn, user_id, latest["id"])
-    # Retry starts paused steps again at once, rather than waiting out the pause.
-    gateway.resume_steps(user_id, jobs.STEPS_OF["generate_pack"])
+        _queue(conn, user_id, latest["id"], retry=True)
 
 
 def go_back(conn: Any, user_id: UUID, application_id: UUID) -> None:

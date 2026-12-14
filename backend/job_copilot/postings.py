@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
-from job_copilot import filter, gateway, jobs, profile, rating
+from job_copilot import filter, jobs, profile, rating
 from job_copilot.applied import has_application
 from job_copilot.db import connect
 from job_copilot.sources import MAX_TITLE_LENGTH
@@ -191,7 +191,6 @@ def retry_rating(user_id: UUID, posting_id: UUID) -> None:
             (posting_id, user_id),
         ).rowcount
         if updated:
-            rating.queue_rating(conn, user_id, posting_id)
+            rating.queue_rating(conn, user_id, posting_id, retry=True)
     if not updated:
         raise HTTPException(409, NOT_WAITING_TO_RATE)
-    gateway.resume_steps(user_id, jobs.STEPS_OF["rate_match"])
