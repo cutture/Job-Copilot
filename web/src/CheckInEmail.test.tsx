@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CheckInEmailOffer, CheckInEmailSettings, Unsubscribe } from "./CheckInEmail";
 import { fakeApi } from "./test/fakeApi";
+import { watchScrolls } from "./test/scrolls";
 
 const off = {
   key_configured: true,
@@ -78,6 +79,26 @@ describe("CheckInEmailSettings", () => {
   });
 });
 
+describe("CheckInEmailSettings when asked to show itself", () => {
+  it("scrolls into view once its settings load", async () => {
+    const scrolled = watchScrolls();
+    fakeApi({ "GET /api/check-in-email": off });
+    render(<CheckInEmailSettings scrollTo />);
+
+    await vi.waitFor(() => expect(scrolled).toEqual(["check-in-email"]));
+  });
+
+  it("stays where it is when not asked", async () => {
+    const scrolled = watchScrolls();
+    fakeApi({ "GET /api/check-in-email": off });
+    render(<CheckInEmailSettings />);
+
+    await screen.findByRole("heading", { name: "Check-in email" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scrolled).toEqual([]);
+  });
+});
+
 describe("CheckInEmailOffer", () => {
   it("offers email once, and opens Settings to set it up", async () => {
     const { calls } = fakeApi({ "GET /api/check-in-email": off, "POST /api/check-in-email/offer-answered": saved });
@@ -90,7 +111,8 @@ describe("CheckInEmailOffer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set up email" }));
 
     await vi.waitFor(() => expect(onSetUp).toHaveBeenCalled());
-    expect(window.location.hash).toBe("#check-in-email");
+    // The shell is told where to go; the address isn't used to steer it.
+    expect(window.location.hash).toBe("");
     expect(calls).toContainEqual({ method: "POST", url: "/api/check-in-email/offer-answered", body: undefined });
     expect(screen.queryByRole("region", { name: "Check-in email offer" })).toBeNull();
   });

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { fakeApi } from "./test/fakeApi";
+import { watchScrolls } from "./test/scrolls";
 import { POLL_MS } from "./usePolling";
 
 const posting = {
@@ -349,5 +350,36 @@ describe("the icon bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Applications" }));
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Your Profile" }).textContent).toBe("SS"));
+  });
+});
+
+describe("a link to a section", () => {
+  it("opens Job Postings at the Check-ins from a Check-in email's link", async () => {
+    const scrolled = watchScrolls();
+    window.history.replaceState(null, "", "/#check-in");
+    fakeApi({
+      ...routes([[]]),
+      "GET /api/check-ins": [
+        { application_id: "a", title: "Applied AI Engineer", employer: "Example Labs", submitted_at: "2026-11-01T10:00:00Z" },
+      ],
+    });
+    render(<App />);
+
+    expect(screen.getByRole("button", { name: "Job Postings" }).getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(scrolled).toEqual(["check-in"]));
+  });
+
+  it("opens Settings at the Check-in email card", async () => {
+    const scrolled = watchScrolls();
+    window.history.replaceState(null, "", "/#check-in-email");
+    fakeApi({
+      ...routes([[]]),
+      "GET /api/check-in-email": { key_configured: true, enabled: false, offer_answered: true, password_saved: false },
+      "GET /api/spending": { spent_usd: "0", evals_usd: "0", cap_usd: "10", eval_cap_usd: "3", level: "ok", warning: null, months: [] },
+    });
+    render(<App />);
+
+    expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(scrolled).toEqual(["check-in-email"]));
   });
 });

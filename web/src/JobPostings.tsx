@@ -5,6 +5,7 @@ import { usePolling } from "./usePolling";
 import { CheckIns } from "./Funnel";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { PageHeader } from "./Frame";
+import type { Go, Target } from "./Frame";
 import { deletionNotice } from "./labels";
 import { Matches, Origin, deleteQuestion } from "./Matches";
 import type { Match, PostingOrigin, RatedPosting, RatingState } from "./Matches";
@@ -204,13 +205,8 @@ const loadPostings = () =>
   load<JobPosting[]>("/api/job-postings", "We couldn't load your Job Postings. Try refreshing the page.");
 
 // Job Postings: the Matches, the postings still on their way, and the ways to add more.
-export function JobPostings({
-  onOpen,
-  onAddToProfile,
-}: {
-  onOpen: (applicationId: string) => void;
-  onAddToProfile: (draft: string) => void;
-}) {
+export function JobPostings({ go, section }: { go: Go; section?: Target["section"] }) {
+  const onOpen = (application: string) => go({ view: "postings", application });
   const [postings, setPostings] = useState<JobPosting[] | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -318,7 +314,7 @@ export function JobPostings({
         view="postings"
         actions={
       <>
-        <CheckIns />
+        <CheckIns scrollTo={section === "check-in"} />
         <button className="btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
           Paste a Job Posting
         </button>
@@ -392,7 +388,7 @@ export function JobPostings({
             )
           }
           explained={postings?.length === 0 || noMatchesThisTime}
-          onAddToProfile={onAddToProfile}
+          onAddToProfile={(draft) => go({ view: "profile", draft })}
           onApply={applyTo}
           onDelete={deletePosting}
           onRescored={refreshPostings}

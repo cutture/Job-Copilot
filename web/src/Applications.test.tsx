@@ -35,8 +35,8 @@ describe("Applications", () => {
         },
       ],
     });
-    const onOpen = vi.fn();
-    render(<Applications onOpen={onOpen} onBrowse={() => {}} />);
+    const go = vi.fn();
+    render(<Applications go={go} />);
 
     const opened = await screen.findByRole("button", { name: "ML Engineer, Northwind Labs" });
     const rows = screen.getAllByRole("row").map((r) => r.textContent);
@@ -49,12 +49,12 @@ describe("Applications", () => {
     expect(rows[2]).toContain("$0.0061");
 
     fireEvent.click(opened);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledWith("b");
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith({ view: "applications", application: "b" });
     // A click anywhere on the row opens its Pack too.
     fireEvent.click(screen.getByText("Greenhouse"));
-    expect(onOpen).toHaveBeenCalledTimes(2);
-    expect(onOpen).toHaveBeenLastCalledWith("b");
+    expect(go).toHaveBeenCalledTimes(2);
+    expect(go).toHaveBeenLastCalledWith({ view: "applications", application: "b" });
   });
 
   it("sums up the Applications: Submitted, Interviews, awaiting an Outcome, the average and total cost", async () => {
@@ -65,8 +65,8 @@ describe("Applications", () => {
       { ...row, id: "d", title: "D", status: "no_pack", submitted_at: "2026-11-06T10:00:00Z", own_resume: true, cost_usd: "0" },
     ];
     fakeApi({ "GET /api/applications": list });
-    const onBrowse = vi.fn();
-    render(<Applications onOpen={() => {}} onBrowse={onBrowse} />);
+    const go = vi.fn();
+    render(<Applications go={go} />);
 
     const summary = await screen.findByRole("region", { name: "Summary" });
     const stat = (label: string) => within(summary).getByText(label).parentElement?.textContent;
@@ -78,7 +78,7 @@ describe("Applications", () => {
     expect(screen.getByText("AI cost of these Applications").parentElement?.textContent).toContain("$0.0400");
 
     fireEvent.click(screen.getByRole("button", { name: "Browse Postings" }));
-    expect(onBrowse).toHaveBeenCalled();
+    expect(go).toHaveBeenCalledWith({ view: "postings" });
   });
 
   it("colours each status and Outcome by how it stands", async () => {
@@ -87,7 +87,7 @@ describe("Applications", () => {
     fakeApi({
       "GET /api/applications": statuses.map((status, i) => ({ ...row, id: status, title: status, status, outcome: outcomes[i] })),
     });
-    render(<Applications onOpen={() => {}} onBrowse={() => {}} />);
+    render(<Applications go={() => {}} />);
 
     await screen.findByText("Writing the Pack");
     const pill = (text: string) => screen.getByText(text, { selector: ".pill" }).className;
@@ -107,7 +107,7 @@ describe("Applications", () => {
   it("says when there are no Applications", async () => {
     fakeApi({ "GET /api/applications": [] });
 
-    render(<Applications onOpen={() => {}} onBrowse={() => {}} />);
+    render(<Applications go={() => {}} />);
 
     expect(await screen.findByText(/No Applications yet/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Summary" })).toBeNull();

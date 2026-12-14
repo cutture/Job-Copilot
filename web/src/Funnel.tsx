@@ -172,7 +172,7 @@ export function Funnel() {
 }
 
 // On the dashboard: Submitted Applications the API says have waited long enough for an Outcome.
-export function CheckIns() {
+export function CheckIns({ scrollTo = false }: { scrollTo?: boolean }) {
   const { data, error, reload, change } = useResource<CheckIn[]>(
     "/api/check-ins",
     "We couldn't check for Applications waiting on an Outcome.",
@@ -205,11 +205,13 @@ export function CheckIns() {
     if (checkIns.length < 2) setShowAll(false);
   }, [checkIns.length]);
 
-  // A Check-in email's link opens the app at #check-in.
+  // Opened at the Check-ins, as a Check-in email's link does, it scrolls here once there are some.
+  const scrolled = useRef(false);
   useEffect(() => {
-    if (checkIns.length && window.location.hash === "#check-in")
-      document.getElementById("check-in")?.scrollIntoView?.();
-  }, [checkIns.length]);
+    if (!scrollTo || !checkIns.length || scrolled.current) return;
+    scrolled.current = true;
+    document.getElementById("check-in")?.scrollIntoView?.();
+  }, [scrollTo, checkIns.length]);
 
   const report = (checkIn: CheckIn, outcome: Outcome) =>
     change("PUT", `/api/applications/${checkIn.application_id}/outcome`, { outcome }, "We couldn't save the Outcome. Try again.", {

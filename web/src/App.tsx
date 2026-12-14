@@ -11,59 +11,46 @@ import { CheckInEmailSettings } from "./CheckInEmail";
 import { StepModels } from "./Recommendations";
 import { Spending } from "./Spending";
 import { Frame } from "./Frame";
-import type { View } from "./Frame";
+import type { Target, View } from "./Frame";
 
 // The screens whose header carries actions of their own, so the frame leaves it to them.
 const OWN_HEADERS: View[] = ["postings", "applications", "profile", "evals"];
 
+// A link from outside, such as a Check-in email's, still opens at its section.
+function fromAddress(): Target {
+  if (window.location.hash === "#check-in") return { view: "postings", section: "check-in" };
+  if (window.location.hash === "#check-in-email") return { view: "spending", section: "check-in-email" };
+  return { view: "postings" };
+}
+
 export function App() {
-  const [view, setView] = useState<View>("postings");
+  // Each move replaces the whole target, so an Application, draft or section never outlives it.
+  const [target, go] = useState<Target>(fromAddress);
+  const { view, application, draft = "", section } = target;
   const [profileName, setProfileName] = useState<string | null>(null);
-  const [evidenceDraft, setEvidenceDraft] = useState("");
-  const [applicationId, setApplicationId] = useState<string | null>(null);
 
   // The avatar's initials; read again on each page change, so a name saved on the Profile shows.
   useEffect(() => {
     load<{ name?: unknown }>("/api/profile", "We couldn't load your Profile.").then((result) => {
       if (result.ok) setProfileName(typeof result.data?.name === "string" ? result.data.name : null);
     });
-  }, [view, applicationId]);
+  }, [view, application]);
 
-  function navigate(next: View) {
-    setApplicationId(null);
-    if (next === "profile") setEvidenceDraft("");
-    setView(next);
-  }
-
-  function addToProfile(draft: string) {
-    setApplicationId(null);
-    setEvidenceDraft(draft);
-    setView("profile");
-  }
-
-  if (applicationId) {
+  if (application) {
     return (
-      <Frame view={view} name={profileName} onNavigate={navigate} header={false}>
-        <Application
-          id={applicationId}
-          onBack={() => navigate("postings")}
-          onOpenSettings={() => {
-            setApplicationId(null);
-            setView("spending");
-          }}
-          onAddToProfile={addToProfile}
-        />
+      <Frame view={view} name={profileName} go={go} header={false}>
+        <Application id={application} go={go} />
       </Frame>
     );
   }
 
   return (
     // Job Postings, Applications, Profile and Eval Runs draw their own headers, for the actions only they hold.
-    <Frame view={view} name={profileName} onNavigate={navigate} header={!OWN_HEADERS.includes(view)}>
-      {view === "postings" && <JobPostings onOpen={setApplicationId} onAddToProfile={addToProfile} />}
-      {view === "applications" && <Applications onOpen={setApplicationId} onBrowse={() => navigate("postings")} />}
+    <Frame view={view} name={profileName} go={go} header={!OWN_HEADERS.includes(view)}>
+      {view === "postings" && <JobPostings go={go} section={section} />}
+      {view === "applications" && <Applications go={go} />}
       {view === "funnel" && <Funnel />}
-      {view === "profile" && <Profile key={evidenceDraft} draft={evidenceDraft} />}
+      {view === "profile" && <Profile key={draft} draft={draft} />}
       {view === "evals" && <EvalRuns />}
       {view === "spending" && (
         <div className="settings-grid">
@@ -71,7 +58,7 @@ export function App() {
           <ModelSettings>
             <StepModels />
           </ModelSettings>
-          <CheckInEmailSettings />
+          <CheckInEmailSettings scrollTo={section === "check-in-email"} />
         </div>
       )}
     </Frame>

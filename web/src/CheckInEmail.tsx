@@ -30,18 +30,24 @@ const formOf = (found: EmailSettings) => ({
 });
 
 // Settings: opt-in Check-in emails through the person's own SMTP account.
-export function CheckInEmailSettings() {
+export function CheckInEmailSettings({ scrollTo = false }: { scrollTo?: boolean }) {
   const { data: settings, error, busy, change } = useSettings();
   const [form, setForm] = useState({ enabled: false, address: "", host: "", port: "587", username: "", password: "" });
   const [status, setStatus] = useState("");
   const scrolled = useRef(false);
 
-  // The form shows the settings as loaded and as each change saved them, password cleared.
+  // The form shows the settings as loaded and as each save left them, password cleared. It's filled
+  // while drawing, not after, so nothing typed the moment they arrive is overwritten.
+  const [filledFrom, setFilledFrom] = useState(settings);
+  if (settings !== filledFrom) {
+    setFilledFrom(settings);
+    if (settings) setForm(formOf(settings));
+  }
+
   useEffect(() => {
     if (!settings) return;
-    setForm(formOf(settings));
-    // "Set up email" on the offer opens Settings at this section, once.
-    if (!scrolled.current && window.location.hash === "#check-in-email")
+    // Opened at this section, as "Set up email" on the offer does, it scrolls here once.
+    if (scrollTo && !scrolled.current)
       requestAnimationFrame(() => document.getElementById("check-in-email")?.scrollIntoView?.());
     scrolled.current = true;
   }, [settings]);
@@ -174,10 +180,7 @@ export function CheckInEmailOffer({ onSetUp }: { onSetUp?: () => void }) {
   async function answer(setUp: boolean) {
     setAnswered(true);
     await send("POST", "/api/check-in-email/offer-answered", undefined, "We couldn't save your answer. Try again.");
-    if (setUp) {
-      window.location.hash = "check-in-email";
-      onSetUp?.();
-    }
+    if (setUp) onSetUp?.();
   }
 
   if (!show) return null;

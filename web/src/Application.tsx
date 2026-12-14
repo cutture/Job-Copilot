@@ -5,6 +5,7 @@ import { usePolling } from "./usePolling";
 import { useResource } from "./useResource";
 import type { Method } from "./api";
 import { CheckInEmailOffer } from "./CheckInEmail";
+import type { Go } from "./Frame";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FormAnswers } from "./FormAnswers";
 import { ACCENTS, KINDS as REQUIREMENT_KINDS, OUTCOMES, PHOTO_STYLE, RESULTS, dollars, splitDates } from "./labels";
@@ -773,17 +774,10 @@ function OwnResume({ applyUrl, onSubmitted }: { applyUrl: string | null; onSubmi
   );
 }
 
-export function Application({
-  id,
-  onBack,
-  onOpenSettings,
-  onAddToProfile,
-}: {
-  id: string;
-  onBack: () => void;
-  onOpenSettings?: () => void;
-  onAddToProfile?: (draft: string) => void;
-}) {
+export function Application({ id, go }: { id: string; go: Go }) {
+  const onBack = () => go({ view: "postings" });
+  const onOpenSettings = () => go({ view: "spending" });
+  const onAddToProfile = (draft: string) => go({ view: "profile", draft });
   const {
     data: application,
     error,
@@ -807,7 +801,9 @@ export function Application({
   const review = (reviewed: boolean) =>
     update("review", "PUT", "We couldn't save your review. Try again.", { reviewed });
   const [justSubmitted, setJustSubmitted] = useState(false);
-  const offer = justSubmitted && <CheckInEmailOffer onSetUp={onOpenSettings} />;
+  const offer = justSubmitted && (
+    <CheckInEmailOffer onSetUp={() => go({ view: "spending", section: "check-in-email" })} />
+  );
   const submitted = async () => {
     if (await update("submitted", "POST", "We couldn't mark it as Submitted. Try again.")) setJustSubmitted(true);
   };

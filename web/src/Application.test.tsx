@@ -106,7 +106,7 @@ describe("Application", () => {
   it("shows both verified documents, the Evidence and the Removed Claims", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready") });
 
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     const resume = await screen.findByLabelText("Resume");
     expect([...resume.querySelectorAll("h4")].map((h) => h.textContent)).toEqual(["Skills", "Experience"]);
@@ -121,7 +121,7 @@ describe("Application", () => {
 
   it("opens a Claim's Evidence from either document: source, quote and Requirement answered", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready") });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
     const panel = await screen.findByRole("tabpanel", { name: "Evidence" });
 
     // The first Claim with Evidence is open to start with.
@@ -145,8 +145,8 @@ describe("Application", () => {
 
   it("shows each Requirement's result and where the Pack uses it on the coverage tab", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready") });
-    const added: string[] = [];
-    render(<Application id="a" onBack={() => {}} onAddToProfile={(draft) => added.push(draft)} />);
+    const go = vi.fn();
+    render(<Application id="a" go={go} />);
 
     fireEvent.click(await screen.findByRole("tab", { name: "Requirement coverage" }));
     const coverage = screen.getByRole("tabpanel", { name: "Requirement coverage" });
@@ -157,7 +157,7 @@ describe("Application", () => {
     expect(coverage.textContent).toContain("Right to work in the UK Hard Blocker, MetDecided by your Profile.");
     expect(coverage.textContent).toContain("Terraform Nice-to-have, Missing");
     fireEvent.click(within(coverage).getByRole("button", { name: "Add to Profile" }));
-    expect(added).toEqual(["Terraform"]);
+    expect(go).toHaveBeenCalledWith({ view: "profile", draft: "Terraform" });
 
     // A Claim that uses a Requirement opens its Evidence.
     fireEvent.click(within(coverage).getByRole("button", { name: "I mentor junior engineers every week." }));
@@ -172,7 +172,7 @@ describe("Application", () => {
     ])
       claim.evidence = claim.evidence.map((item) => ({ ...item, id: null }));
     fakeApi({ "GET /api/applications/a": () => older });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect((await screen.findByRole("tabpanel", { name: "Evidence" })).textContent).toContain(
       "Answers: not linked to a Requirement",
@@ -190,7 +190,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("ready"),
       "POST /api/applications/a/removed/e0b1/keep": () => kept,
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep anyway" }));
@@ -219,8 +219,8 @@ describe("Application", () => {
       "DELETE /api/applications/a/removed/e0b1/keep": () => application("ready"),
       "POST /api/applications/a/removed/e0b1/check": () => application("ready"),
     });
-    const added: string[] = [];
-    render(<Application id="a" onBack={() => {}} onAddToProfile={(draft) => added.push(draft)} />);
+    const go = vi.fn();
+    render(<Application id="a" go={go} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop keeping" }));
@@ -230,7 +230,7 @@ describe("Application", () => {
     await screen.findByRole("button", { name: "Check again" });
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/removed/e0b1/keep" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/removed/e0b1/check" }));
-    expect(added).toEqual(["Led a team of six engineers"]);
+    expect(go).toHaveBeenCalledWith({ view: "profile", draft: "Led a team of six engineers" });
   });
 
   it("says why a Removed Claim can't be kept, and nothing changes once Submitted", async () => {
@@ -241,7 +241,7 @@ describe("Application", () => {
       can_check: false,
     };
     fakeApi({ "GET /api/applications/a": () => tooLong });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
     expect(screen.getByText("It's too long to keep.")).toBeTruthy();
@@ -250,7 +250,7 @@ describe("Application", () => {
 
     cleanup();
     fakeApi({ "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }) });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 Claim" }));
     expect(screen.getByText("Led a team of six engineers")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Keep anyway" })).toBeNull();
@@ -265,7 +265,7 @@ describe("Application", () => {
       "POST /api/applications/a/previous": () => application("ready"),
     });
     const sent: unknown[] = [];
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     const box = await screen.findByLabelText("What should change?");
     // Below both documents, so it never covers them.
@@ -289,7 +289,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => second,
       "POST /api/applications/a/changes": () => new Response("{}", { status: 500 }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect(await screen.findByText("Asked: Shorten the cover letter.")).toBeTruthy();
     const box = screen.getByLabelText<HTMLTextAreaElement>("What should change?");
@@ -302,7 +302,7 @@ describe("Application", () => {
     fakeApi({
       "GET /api/applications/a": () => application("ready", { reviewed: true, submitted_at: "2026-11-04T10:00:00Z" }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
     await screen.findByLabelText("Resume");
     expect(screen.queryByLabelText("What should change?")).toBeNull();
   });
@@ -310,7 +310,7 @@ describe("Application", () => {
   it("asks for extra care on a Pack made while evals are failing, without blocking it", async () => {
     const ready = application("ready");
     fakeApi({ "GET /api/applications/a": () => ({ ...ready, pack: { ...ready.pack!, extra_care: true } }) });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect((await screen.findByRole("note")).textContent).toContain("Extra care: evals are failing");
     expect(screen.getByLabelText("Resume")).toBeTruthy();
@@ -319,7 +319,7 @@ describe("Application", () => {
   it("shows no documents until the Pack is verified", async () => {
     fakeApi({ "GET /api/applications/a": () => application("generating") });
 
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect(await screen.findByText("Writing and checking your Application Pack…")).toBeTruthy();
     expect(screen.queryByLabelText("Resume")).toBeNull();
@@ -330,7 +330,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("waiting"),
       "POST /api/applications/a/retry": () => application("generating"),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
 
@@ -347,12 +347,12 @@ describe("Application", () => {
       }),
       "GET /api/check-in-email": () => ({ offer_answered: false, enabled: false }),
     });
-    const openSettings = vi.fn();
-    render(<Application id="a" onBack={() => {}} onOpenSettings={openSettings} />);
+    const go = vi.fn();
+    render(<Application id="a" go={go} />);
 
     const card = (await screen.findByRole("button", { name: "Retry" })).closest("div")!;
     fireEvent.click(within(card).getByRole("button", { name: "Check model settings" }));
-    expect(openSettings).toHaveBeenCalled();
+    expect(go).toHaveBeenCalledWith({ view: "spending" });
     expect(
       within(card).getByRole("link", { name: "Open employer's application page" }).getAttribute("href"),
     ).toBe("https://jobs.example.com/apply");
@@ -369,7 +369,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("ready"),
       "PUT /api/applications/a/review": () => application("ready", { reviewed: true }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect((await screen.findByRole("button", { name: "Resume DOCX" })).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "I submitted it on their site" }).hasAttribute("disabled")).toBe(true);
@@ -391,7 +391,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("ready"),
       "PUT /api/applications/a/review": () => application("ready", { reviewed: true }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     const resume = await screen.findByRole("group", { name: "Resume downloads" });
     expect(within(resume).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
@@ -423,7 +423,7 @@ describe("Application", () => {
     const two = application("ready");
     two.pack!.removed_claims!.push({ ...two.pack!.removed_claims![0], id: "f2c3", text: "Ran a 40-person org", kept: true });
     fakeApi({ "GET /api/applications/a": () => two });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     const review = await screen.findByRole("button", { name: "Review 2 Claims" });
     expect(screen.getByText("2 Claims without Evidence")).toBeTruthy();
@@ -444,7 +444,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("ready", submitted),
       "PUT /api/applications/a/outcome": () => application("ready", { ...submitted, outcome: "interview" }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Interview" }));
 
@@ -462,7 +462,7 @@ describe("Application", () => {
       "DELETE /api/applications/a": () => ({}),
     });
     const onBack = vi.fn();
-    render(<Application id="a" onBack={onBack} />);
+    render(<Application id="a" go={onBack} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete this Pack" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
@@ -471,7 +471,7 @@ describe("Application", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete this Application" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
-    await vi.waitFor(() => expect(onBack).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onBack).toHaveBeenCalledWith({ view: "postings" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/pack" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a" }));
   });
@@ -481,7 +481,7 @@ describe("Application", () => {
     sent.pack!.resume!.sections[0].claims[0].evidence = [{ ...python, deleted: true }];
     fakeApi({ "GET /api/applications/a": () => sent });
 
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect(await screen.findByText("(Evidence deleted)")).toBeTruthy();
     // A Submitted Application keeps the Pack that was sent.
@@ -491,18 +491,18 @@ describe("Application", () => {
   it("offers Back to Job Postings at the top and the bottom of the page", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready") });
     const onBack = vi.fn();
-    render(<Application id="a" onBack={onBack} />);
+    render(<Application id="a" go={onBack} />);
 
     await screen.findByLabelText("Resume");
     const buttons = screen.getAllByRole("button", { name: "Back to Job Postings" });
     expect(buttons).toHaveLength(2);
     fireEvent.click(buttons[1]);
-    expect(onBack).toHaveBeenCalled();
+    expect(onBack).toHaveBeenCalledWith({ view: "postings" });
   });
 
   it("shows the photo round beside the name on the styled resume only", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready", { has_photo: true }) });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     const photo = within(await screen.findByLabelText("Resume")).getByRole("img", { name: "Your photo" });
     expect(photo.getAttribute("src")).toBe("/api/profile/photo");
@@ -524,7 +524,7 @@ describe("Application", () => {
       "GET /api/applications/a": () => application("ready", { reviewed: true }),
       "GET /api/applications/a/resume.docx?pair=plain": file,
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     // Styled: the surname in the accent colour, and the role's dates set apart at the right.
     const resume = await screen.findByLabelText("Resume");
@@ -560,7 +560,7 @@ describe("Application", () => {
       "PUT /api/applications/a/review": () => application("ready", { reviewed: (reviews += 1) === 1 }),
       "GET /api/applications/a/cover-letter.pdf?pair=styled": pdf,
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     // Locked until the review, like every way of taking the documents out.
     expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Copy cover letter" })).disabled).toBe(true);
@@ -597,7 +597,7 @@ describe("Application", () => {
           status: 409,
         }),
     });
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Resume DOCX" }));
 
@@ -607,7 +607,7 @@ describe("Application", () => {
   it("asks for a name when the Profile has none", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready", { name: null, contact: null }) });
 
-    render(<Application id="a" onBack={() => {}} />);
+    render(<Application id="a" go={() => {}} />);
 
     expect(await screen.findByText(/Add your name to your Profile/)).toBeTruthy();
   });

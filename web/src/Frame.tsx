@@ -3,6 +3,9 @@ import { EvalBanner } from "./EvalRuns";
 import { SpendingBanner } from "./Spending";
 
 export type View = "postings" | "applications" | "funnel" | "profile" | "evals" | "spending";
+// Where to go: a page, and on it an Application to open, an Evidence draft or a section to show.
+export type Target = { view: View; application?: string; draft?: string; section?: "check-in" | "check-in-email" };
+export type Go = (target: Target) => void;
 
 // Hand-drawn 20 px line icons; each button names itself, so the drawings stay hidden from screen readers.
 function Icon({ children }: { children: ReactNode }) {
@@ -100,7 +103,7 @@ export function initials(name: string | null | undefined): string {
 }
 
 // The icon bar: the app mark, a button per page, and the avatar that opens the Profile.
-function Rail({ view, name, onNavigate }: { view: View; name: string | null; onNavigate: (view: View) => void }) {
+function Rail({ view, name, go }: { view: View; name: string | null; go: Go }) {
   const letters = initials(name);
   return (
     <aside className="rail">
@@ -115,7 +118,7 @@ function Rail({ view, name, onNavigate }: { view: View; name: string | null; onN
             aria-label={page.label}
             data-tip={page.label}
             aria-pressed={view === page.view}
-            onClick={() => onNavigate(page.view)}
+            onClick={() => go({ view: page.view })}
           >
             {page.icon}
           </button>
@@ -125,7 +128,7 @@ function Rail({ view, name, onNavigate }: { view: View; name: string | null; onN
         className="rail-button avatar"
         aria-label="Your Profile"
         data-tip="Your Profile"
-        onClick={() => onNavigate("profile")}
+        onClick={() => go({ view: "profile" })}
       >
         {letters || PERSON}
       </button>
@@ -152,21 +155,21 @@ export function PageHeader({ view, actions }: { view: View; actions?: ReactNode 
 export function Frame({
   view,
   name,
-  onNavigate,
+  go,
   header = true,
   actions,
   children,
 }: {
   view: View;
   name: string | null;
-  onNavigate: (view: View) => void;
+  go: Go;
   header?: boolean;
   actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="shell">
-      <Rail view={view} name={name} onNavigate={onNavigate} />
+      <Rail view={view} name={name} go={go} />
       <main className="content">
         <EvalBanner />
         <SpendingBanner />

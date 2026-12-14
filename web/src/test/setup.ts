@@ -6,4 +6,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+  window.history.replaceState(null, "", "/");
 });

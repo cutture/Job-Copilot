@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CheckIns, Funnel } from "./Funnel";
 import { fakeApi } from "./test/fakeApi";
+import { watchScrolls } from "./test/scrolls";
 
 const stages = { matches: 10, apply_clicks: 4, submitted: 3, reported: 2, waiting: 1, interviews: 1, offers: 0 };
 const funnel = {
@@ -64,6 +65,18 @@ describe("Funnel", () => {
 });
 
 describe("CheckIns", () => {
+  it("scrolls into view once there are Check-ins, when asked", async () => {
+    const scrolled = watchScrolls();
+    fakeApi({
+      "GET /api/check-ins": [
+        { application_id: "a", title: "Applied AI Engineer", employer: "Example Labs", submitted_at: "2026-11-01T10:00:00Z" },
+      ],
+    });
+    render(<CheckIns scrollTo />);
+
+    await vi.waitFor(() => expect(scrolled).toEqual(["check-in"]));
+  });
+
   it("asks about an Application with no Outcome, and clears it once one is reported", async () => {
     const api = fakeApi({
       "GET /api/check-ins": () =>

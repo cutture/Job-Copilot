@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useResource } from "./useResource";
 import { PageHeader } from "./Frame";
+import type { Go } from "./Frame";
 import { OUTCOMES, deletionNotice, dollars } from "./labels";
 import type { Outcome } from "./labels";
 
@@ -75,7 +76,8 @@ function Summary({ rows }: { rows: ApplicationRow[] }) {
 }
 
 // Every Application, submitted or not; a row opens its Application Pack.
-export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => void; onBrowse: () => void }) {
+export function Applications({ go }: { go: Go }) {
+  const onOpen = (application: string) => go({ view: "applications", application });
   const { data: rows, error } = useResource<ApplicationRow[]>(
     "/api/applications",
     "We couldn't load your Applications. Try refreshing the page.",
@@ -95,7 +97,7 @@ export function Applications({ onOpen, onBrowse }: { onOpen: (id: string) => voi
                 <b className="mono">{dollars(String(total))}</b>
               </p>
             )}
-            <button className="btn" onClick={onBrowse}>
+            <button className="btn" onClick={() => go({ view: "postings" })}>
               Browse Postings
             </button>
           </>
