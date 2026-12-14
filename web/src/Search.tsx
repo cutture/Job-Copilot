@@ -25,8 +25,7 @@ async function getJson<T>(path: ApiPath): Promise<T> {
 
 // The search's state and actions, shared by the header's Search now and the Watchlist card.
 // onSearching: whether a search is running, so the dashboard polls the Job Postings list while it does.
-// active: whether Job Postings is open; off it, nothing is read or polled, and it starts afresh on return.
-export function useSearch(onProgress: () => void, onSearching: (searching: boolean) => void, active = true) {
+export function useSearch(onProgress: () => void, onSearching: (searching: boolean) => void) {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const [adding, setAdding] = useState(false);
@@ -38,7 +37,7 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
   const [copies, setCopies] = useState(0);
 
   // Whether Job Postings is open; a reply arriving after leaving it is dropped.
-  const open = useRef(active);
+  const open = useRef(true);
 
   async function refresh() {
     const [nextStatus, entries] = await Promise.all([
@@ -55,30 +54,19 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
   }
 
   useEffect(() => {
-    open.current = active;
-    if (!active) return;
+    open.current = true;
     refresh().catch(() => setMessage("We couldn't load your Watchlist. Try refreshing the page."));
-    // Off this screen, no search keeps the list polling.
     return () => {
       open.current = false;
-      onSearching(false);
-      setStatus(null);
-      setWatchlist([]);
-      setCopies(0);
-      setMessage("");
-      setAdding(false);
-      setUrl("");
-      setRemoving(null);
-      setAlsoDelete(false);
     };
-  }, [active]);
+  }, []);
 
   const searching = status?.searching ?? false;
   // Search's own status and Watchlist; the dashboard polls the Job Postings list, once a tick.
-  usePolling(active && searching, refresh);
+  usePolling(searching, refresh);
   useEffect(() => {
-    if (active) onSearching(searching);
-  }, [active, searching, onSearching]);
+    onSearching(searching);
+  }, [searching, onSearching]);
 
   async function searchNow() {
     setMessage("");

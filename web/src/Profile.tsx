@@ -287,7 +287,7 @@ function Card({
   );
 }
 
-export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; onEverythingDeleted?: () => void }) {
+export function Profile({ draft = "" }: { draft?: string }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [newItem, setNewItem] = useState(draft);
@@ -851,12 +851,7 @@ export function Profile({ draft = "", onEverythingDeleted }: { draft?: string; o
           )}
         </div>
       </div>
-      <DeleteEverything
-        onDeleted={(report) => {
-          setDeletion(report);
-          onEverythingDeleted?.();
-        }}
-      />
+      <DeleteEverything onDeleted={setDeletion} />
     </>
   );
 }

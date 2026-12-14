@@ -176,8 +176,7 @@ function PendingPostings({
   );
 }
 
-// The groups Job Postings shows: Matches, the postings not rated yet and those waiting, the
-// Filtered Postings, and what the banners count. Before the list loads, every group is empty.
+// One pure function, so the screen's groups and banner counts can be tested without rendering it.
 export function partitionPostings(postings: JobPosting[] | null) {
   const all = postings ?? [];
   const rated = all.filter((posting): posting is RatedPosting & JobPosting => !!posting.match);
