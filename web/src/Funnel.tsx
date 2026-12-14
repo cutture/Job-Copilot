@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useScrollOnce } from "./useScrollOnce";
 import { useResource } from "./useResource";
 import { BAND_PILLS, OUTCOMES } from "./labels";
 import type { Band, Outcome } from "./labels";
@@ -206,12 +207,7 @@ export function CheckIns({ scrollTo = false }: { scrollTo?: boolean }) {
   }, [checkIns.length]);
 
   // Opened at the Check-ins, as a Check-in email's link does, it scrolls here once there are some.
-  const scrolled = useRef(false);
-  useEffect(() => {
-    if (!scrollTo || !checkIns.length || scrolled.current) return;
-    scrolled.current = true;
-    document.getElementById("check-in")?.scrollIntoView?.();
-  }, [scrollTo, checkIns.length]);
+  useScrollOnce("check-in", scrollTo, checkIns.length > 0);
 
   const report = (checkIn: CheckIn, outcome: Outcome) =>
     change("PUT", `/api/applications/${checkIn.application_id}/outcome`, { outcome }, "We couldn't save the Outcome. Try again.", {

@@ -157,7 +157,7 @@ describe("Application", () => {
     expect(coverage.textContent).toContain("Right to work in the UK Hard Blocker, MetDecided by your Profile.");
     expect(coverage.textContent).toContain("Terraform Nice-to-have, Missing");
     fireEvent.click(within(coverage).getByRole("button", { name: "Add to Profile" }));
-    expect(go).toHaveBeenCalledWith({ view: "profile", draft: "Terraform" });
+    expect(go).toHaveBeenCalledWith({ view: "profile", evidenceDraft: "Terraform" });
 
     // A Claim that uses a Requirement opens its Evidence.
     fireEvent.click(within(coverage).getByRole("button", { name: "I mentor junior engineers every week." }));
@@ -230,7 +230,7 @@ describe("Application", () => {
     await screen.findByRole("button", { name: "Check again" });
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/removed/e0b1/keep" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/removed/e0b1/check" }));
-    expect(go).toHaveBeenCalledWith({ view: "profile", draft: "Led a team of six engineers" });
+    expect(go).toHaveBeenCalledWith({ view: "profile", evidenceDraft: "Led a team of six engineers" });
   });
 
   it("says why a Removed Claim can't be kept, and nothing changes once Submitted", async () => {
@@ -346,6 +346,7 @@ describe("Application", () => {
         pack: null,
       }),
       "GET /api/check-in-email": () => ({ offer_answered: false, enabled: false }),
+      "POST /api/check-in-email/offer-answered": {},
     });
     const go = vi.fn();
     render(<Application id="a" go={go} />);
@@ -362,6 +363,9 @@ describe("Application", () => {
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "POST", url: "/api/applications/a/submitted" }));
     // Marking it Submitted offers the Check-in email, which is off until set up.
     expect(await screen.findByRole("region", { name: "Check-in email offer" })).toBeTruthy();
+    // Setting it up opens Settings at the Check-in email card.
+    fireEvent.click(screen.getByRole("button", { name: "Set up email" }));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith({ view: "spending", section: "check-in-email" }));
   });
 
   it("keeps downloads and Submitted locked until the review is ticked", async () => {
@@ -461,8 +465,8 @@ describe("Application", () => {
       "POST /api/applications/a/pack": () => application("generating"),
       "DELETE /api/applications/a": () => ({}),
     });
-    const onBack = vi.fn();
-    render(<Application id="a" go={onBack} />);
+    const go = vi.fn();
+    render(<Application id="a" go={go} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete this Pack" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
@@ -471,7 +475,7 @@ describe("Application", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete this Application" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
-    await vi.waitFor(() => expect(onBack).toHaveBeenCalledWith({ view: "postings" }));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith({ view: "postings" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a/pack" }));
     expect(api.calls).toContainEqual(expect.objectContaining({ method: "DELETE", url: "/api/applications/a" }));
   });
@@ -490,14 +494,14 @@ describe("Application", () => {
 
   it("offers Back to Job Postings at the top and the bottom of the page", async () => {
     fakeApi({ "GET /api/applications/a": () => application("ready") });
-    const onBack = vi.fn();
-    render(<Application id="a" go={onBack} />);
+    const go = vi.fn();
+    render(<Application id="a" go={go} />);
 
     await screen.findByLabelText("Resume");
     const buttons = screen.getAllByRole("button", { name: "Back to Job Postings" });
     expect(buttons).toHaveLength(2);
     fireEvent.click(buttons[1]);
-    expect(onBack).toHaveBeenCalledWith({ view: "postings" });
+    expect(go).toHaveBeenCalledWith({ view: "postings" });
   });
 
   it("shows the photo round beside the name on the styled resume only", async () => {

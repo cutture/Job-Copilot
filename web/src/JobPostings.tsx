@@ -388,7 +388,7 @@ export function JobPostings({ go, section }: { go: Go; section?: Target["section
             )
           }
           explained={postings?.length === 0 || noMatchesThisTime}
-          onAddToProfile={(draft) => go({ view: "profile", draft })}
+          onAddToProfile={(evidenceDraft) => go({ view: "profile", evidenceDraft })}
           onApply={applyTo}
           onDelete={deletePosting}
           onRescored={refreshPostings}

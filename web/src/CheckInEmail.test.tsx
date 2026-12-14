@@ -94,7 +94,7 @@ describe("CheckInEmailSettings when asked to show itself", () => {
     render(<CheckInEmailSettings />);
 
     await screen.findByRole("heading", { name: "Check-in email" });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(scrolled).toEqual([]);
   });
 });

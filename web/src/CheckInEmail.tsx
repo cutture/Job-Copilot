@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useScrollOnce } from "./useScrollOnce";
 import { send } from "./api";
 import { useResource } from "./useResource";
 
@@ -34,23 +35,16 @@ export function CheckInEmailSettings({ scrollTo = false }: { scrollTo?: boolean 
   const { data: settings, error, busy, change } = useSettings();
   const [form, setForm] = useState({ enabled: false, address: "", host: "", port: "587", username: "", password: "" });
   const [status, setStatus] = useState("");
-  const scrolled = useRef(false);
 
-  // The form shows the settings as loaded and as each save left them, password cleared. It's filled
-  // while drawing, not after, so nothing typed the moment they arrive is overwritten.
+  // Filled while drawing, not in an effect after, so nothing typed as the settings arrive is lost.
   const [filledFrom, setFilledFrom] = useState(settings);
   if (settings !== filledFrom) {
     setFilledFrom(settings);
     if (settings) setForm(formOf(settings));
   }
 
-  useEffect(() => {
-    if (!settings) return;
-    // Opened at this section, as "Set up email" on the offer does, it scrolls here once.
-    if (scrollTo && !scrolled.current)
-      requestAnimationFrame(() => document.getElementById("check-in-email")?.scrollIntoView?.());
-    scrolled.current = true;
-  }, [settings]);
+  // Opened at this section, as "Set up email" on the offer does, it scrolls here once loaded.
+  useScrollOnce("check-in-email", scrollTo, !!settings);
 
   const save = () => {
     setStatus("");

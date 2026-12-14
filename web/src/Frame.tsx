@@ -4,7 +4,12 @@ import { SpendingBanner } from "./Spending";
 
 export type View = "postings" | "applications" | "funnel" | "profile" | "evals" | "spending";
 // Where to go: a page, and on it an Application to open, an Evidence draft or a section to show.
-export type Target = { view: View; application?: string; draft?: string; section?: "check-in" | "check-in-email" };
+export type Target = {
+  view: View;
+  application?: string;
+  evidenceDraft?: string;
+  section?: "check-in" | "check-in-email";
+};
 export type Go = (target: Target) => void;
 
 // Hand-drawn 20 px line icons; each button names itself, so the drawings stay hidden from screen readers.

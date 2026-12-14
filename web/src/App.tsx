@@ -24,9 +24,9 @@ function fromAddress(): Target {
 }
 
 export function App() {
-  // Each move replaces the whole target, so an Application, draft or section never outlives it.
+  // Each move replaces the whole target, so an Application, Evidence draft or section never outlives it.
   const [target, go] = useState<Target>(fromAddress);
-  const { view, application, draft = "", section } = target;
+  const { view, application, evidenceDraft = "", section } = target;
   const [profileName, setProfileName] = useState<string | null>(null);
 
   // The avatar's initials; read again on each page change, so a name saved on the Profile shows.
@@ -50,7 +50,7 @@ export function App() {
       {view === "postings" && <JobPostings go={go} section={section} />}
       {view === "applications" && <Applications go={go} />}
       {view === "funnel" && <Funnel />}
-      {view === "profile" && <Profile key={draft} draft={draft} />}
+      {view === "profile" && <Profile key={evidenceDraft} draft={evidenceDraft} />}
       {view === "evals" && <EvalRuns />}
       {view === "spending" && (
         <div className="settings-grid">

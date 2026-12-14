@@ -777,7 +777,7 @@ function OwnResume({ applyUrl, onSubmitted }: { applyUrl: string | null; onSubmi
 export function Application({ id, go }: { id: string; go: Go }) {
   const onBack = () => go({ view: "postings" });
   const onOpenSettings = () => go({ view: "spending" });
-  const onAddToProfile = (draft: string) => go({ view: "profile", draft });
+  const onAddToProfile = (evidenceDraft: string) => go({ view: "profile", evidenceDraft });
   const {
     data: application,
     error,
