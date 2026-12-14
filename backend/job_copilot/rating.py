@@ -23,6 +23,7 @@ from job_copilot.profile import (
     SENIORITY_LEVELS,
     confirmed_evidence,
     ensure_profile,
+    numbered_evidence,
     strip_controls,
 )
 
@@ -334,10 +335,7 @@ def rate_posting(
     user_id: UUID, posting: str, evidence: dict[int, str], facts: dict[str, Any]
 ) -> MatchView:
     """Rate one posting against this Evidence and these Profile facts."""
-    person = {
-        "evidence": [{"number": n, "text": text} for n, text in evidence.items()],
-        "facts": {name: facts[name] for name in FACT_NAMES},
-    }
+    person = _person(numbered_evidence(user_id, evidence), facts)
     answer, _ = gateway.ask_json(
         user_id, "rating", PROMPT, {"posting": posting, **person}, RATING_MAX_OUTPUT_TOKENS
     )
@@ -349,8 +347,12 @@ def _judged(requirements: list[RequirementView]) -> list[RequirementView]:
     return [r for r in requirements if r.profile_field != "languages"]
 
 
+def _person(numbered: list[dict[str, Any]], facts: dict[str, Any]) -> dict[str, Any]:
+    return {"evidence": numbered, "facts": {name: facts[name] for name in FACT_NAMES}}
+
+
 def _judging_task(
-    asked: list[RequirementView], evidence: dict[int, str], facts: dict[str, Any]
+    asked: list[RequirementView], numbered: list[dict[str, Any]], facts: dict[str, Any]
 ) -> dict[str, Any]:
     return {
         "requirements": [
@@ -363,8 +365,7 @@ def _judging_task(
             }
             for n, r in enumerate(asked)
         ],
-        "evidence": [{"number": n, "text": text} for n, text in evidence.items()],
-        "facts": {name: facts[name] for name in FACT_NAMES},
+        **_person(numbered, facts),
     }
 
 
@@ -379,7 +380,7 @@ def rejudge(
     """Judge a Match again: the same Requirements and seniority statement, read from the
     posting before, against this Evidence and these facts. Only judging calls a model."""
     asked = _judged(requirements)
-    task = _judging_task(asked, evidence, facts)
+    task = _judging_task(asked, numbered_evidence(user_id, evidence), facts)
     answer, _ = gateway.ask_json(user_id, "rescore", JUDGE_PROMPT, task, RATING_MAX_OUTPUT_TOKENS)
     judged = {
         item.get("id"): item
@@ -545,6 +546,7 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
     with connect() as conn:
         rows = conn.execute(RESCORABLE, (user_id, posting_ids)).fetchall()
     evidence = {item.id: item.text for item in confirmed_evidence(user_id)}
+    numbered = numbered_evidence(user_id, evidence)
     facts = _facts(user_id)
     # Each call's request, in characters, and its typical answer, in tokens.
     calls: list[tuple[int, int]] = []
@@ -553,12 +555,12 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
         saved = [RequirementView.model_validate(r) for r in row["requirements"]]
         if row["seniority"] is None:
             full += 1
-            person = {"evidence": evidence, "facts": {n: facts[n] for n in FACT_NAMES}}
+            person = _person(numbered, facts)
             chars = len(PROMPT) + len(row["posting"]) + len(json.dumps(person))
             calls.append((chars, RATED_TOKENS_PER_REQUIREMENT * len(saved) + ANSWER_TOKENS))
         else:
             asked = _judged(saved)
-            chars = len(JUDGE_PROMPT) + len(json.dumps(_judging_task(asked, evidence, facts)))
+            chars = len(JUDGE_PROMPT) + len(json.dumps(_judging_task(asked, numbered, facts)))
             calls.append((chars, JUDGED_TOKENS_PER_REQUIREMENT * len(asked) + ANSWER_TOKENS))
     found = gateway.estimate(user_id, "rescore", calls)
     return RescoreEstimate(

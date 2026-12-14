@@ -17,7 +17,7 @@ from uuid import UUID
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy
 
-from job_copilot import claims, evidence_changes, gateway, pack_versions
+from job_copilot import claims, evidence_changes, gateway, pack_versions, profile
 from job_copilot.db import connect
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
@@ -171,8 +171,8 @@ def _not_shown(detail: str, kind: RemovedKind) -> Removal:
 # --- Writing -----------------------------------------------------------------------------
 
 
-def numbered_evidence(evidence: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{"number": n, "text": e["text"]} for n, e in evidence.items()]
+def numbered_evidence(user_id: UUID, evidence: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    return profile.numbered_evidence(user_id, {n: e["text"] for n, e in evidence.items()})
 
 
 def _writing_task(state: PackState, task: str, kinds: set[str] | None = None) -> dict[str, Any]:
@@ -183,7 +183,7 @@ def _writing_task(state: PackState, task: str, kinds: set[str] | None = None) ->
         "requirements": [
             {"requirement": r["requirement"], "kind": r["kind"]} for r in requirements
         ],
-        "evidence": numbered_evidence(state["evidence"]),
+        "evidence": numbered_evidence(state["user_id"], state["evidence"]),
     }
     if state.get("change_requests"):
         written["change_requests"] = state["change_requests"]
@@ -366,7 +366,11 @@ def _judgements(
         state["user_id"],
         "pack_check_again" if state.get("check_again") else "pack_verification",
         VERIFY_PROMPT,
-        {"task": "verify", "evidence": numbered_evidence(evidence), "statements": statements},
+        {
+            "task": "verify",
+            "evidence": numbered_evidence(state["user_id"], evidence),
+            "statements": statements,
+        },
         VERIFY_MAX_OUTPUT_TOKENS,
         application_id=state["application_id"],
     )

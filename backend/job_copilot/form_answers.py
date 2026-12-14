@@ -207,7 +207,7 @@ def write_answers(
         "task": "form_answers",
         "posting": posting,
         "questions": [{"id": key, "question": text} for key, text in questions.items()],
-        "evidence": pack_writing.numbered_evidence(evidence),
+        "evidence": pack_writing.numbered_evidence(user_id, evidence),
     }
     answer, _ = gateway.ask_json(
         user_id,

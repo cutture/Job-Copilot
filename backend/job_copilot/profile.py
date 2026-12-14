@@ -5,6 +5,7 @@ import json
 import re
 import unicodedata
 import zipfile
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, NamedTuple, TypedDict, get_args
 from uuid import UUID
@@ -284,14 +285,30 @@ NAME_LINE = re.compile(rf"{NAME_WORD}(?:\s+{NAME_WORD}){{1,3}}(?:,\s*[A-Za-z][A-
 GITHUB_PROFILE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[\w-]+/?(?![\w/-])", re.I)
 
 
+def for_model(text: str, name: str | None, contact: str | None) -> str:
+    """Prose as a model may see it: no name, contact line, contact details or GitHub profile."""
+    masked = without_signature(text, name, contact, whole_document=True)
+    return gateway.strip_contacts(GITHUB_PROFILE.sub(gateway.REMOVED, masked))
+
+
 def resume_for_model(text: str, name: str | None, contact: str | None) -> str:
-    """A resume as a model may see it: no name, contact line or contact details."""
+    """A resume as a model may see it, its first line masked when shaped like a name."""
     lines = text.splitlines()
     first = next((n for n, line in enumerate(lines) if line.strip()), None)
     if first is not None and NAME_LINE.fullmatch(lines[first].strip()):
         lines[first] = NAME_MASK
-    masked = without_signature("\n".join(lines), name, contact, whole_document=True)
-    return gateway.strip_contacts(GITHUB_PROFILE.sub(gateway.REMOVED, masked))
+    return for_model("\n".join(lines), name, contact)
+
+
+def numbered_evidence(user_id: UUID, texts: Mapping[int, str]) -> list[dict[str, Any]]:
+    """Evidence numbered for a model, masked like a resume: an item may hold the name or
+    contact details too, and only the copy sent is masked."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT name, contact FROM profiles WHERE user_id = %s", (user_id,)
+        ).fetchone()
+    name, contact = (row["name"], row["contact"]) if row else (None, None)
+    return [{"number": n, "text": for_model(text, name, contact)} for n, text in texts.items()]
 
 
 def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
