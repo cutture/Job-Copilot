@@ -4,12 +4,11 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import retention, worker
+from job_copilot import gateway, retention, worker
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_evals import OWNER, cases_file
@@ -264,11 +263,11 @@ def tracing_on(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setenv("LANGFUSE_HOST", "https://langfuse.example.com")
     deleted: list[str] = []
 
-    def delete(url: str, **kwargs: Any) -> httpx.Response:
-        deleted.append(url.rsplit("/", 1)[1])
-        return httpx.Response(200, request=httpx.Request("DELETE", url))
+    def delete(settings: gateway.TraceSettings, trace_id: str) -> bool:
+        deleted.append(trace_id)
+        return True
 
-    monkeypatch.setattr(httpx, "delete", delete)
+    monkeypatch.setattr(gateway, "delete_trace", delete)
     return deleted
 
 
@@ -296,10 +295,7 @@ def test_traces_wait_while_tracing_isnt_set_up(monkeypatch: pytest.MonkeyPatch) 
 def test_a_failed_trace_deletion_stays_queued(monkeypatch: pytest.MonkeyPatch) -> None:
     tracing_on(monkeypatch)
 
-    def refuse(url: str, **kwargs: Any) -> httpx.Response:
-        return httpx.Response(500, request=httpx.Request("DELETE", url))
-
-    monkeypatch.setattr(httpx, "delete", refuse)
+    monkeypatch.setattr(gateway, "delete_trace", lambda settings, trace_id: False)
     queue_traces(2)
 
     retention.send_trace_deletions()
@@ -313,11 +309,11 @@ def test_failed_trace_deletions_count_towards_the_50_a_day(
     tracing_on(monkeypatch)
     tried: list[str] = []
 
-    def refuse(url: str, **kwargs: Any) -> httpx.Response:
-        tried.append(url)
-        return httpx.Response(500, request=httpx.Request("DELETE", url))
+    def refuse(settings: gateway.TraceSettings, trace_id: str) -> bool:
+        tried.append(trace_id)
+        return False
 
-    monkeypatch.setattr(httpx, "delete", refuse)
+    monkeypatch.setattr(gateway, "delete_trace", refuse)
     queue_traces(60)
 
     retention.send_trace_deletions()

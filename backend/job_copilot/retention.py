@@ -8,8 +8,6 @@ import logging
 from typing import Any
 from uuid import UUID
 
-import httpx
-
 from job_copilot import eval_runs, gateway, pack_versions, postings
 from job_copilot.applied import has_application
 from job_copilot.db import connect
@@ -21,7 +19,6 @@ EXPIRED_POSTING_DAYS = 90
 LEDGER_MONTHS = 13
 # Langfuse allows 50 trace deletions a day.
 TRACE_DELETIONS_PER_DAY = 50
-TRACE_TIMEOUT_SECONDS = 10
 
 # The day each thing is deleted. Clean-up deletes on that day, the day its notice names.
 # A pasted posting (no external ID) stays until deleted, so the person can come back to it.
@@ -93,15 +90,8 @@ def send_trace_deletions() -> None:
             (max(0, TRACE_DELETIONS_PER_DAY - tried_today["n"]),),
         ).fetchall()
     for row in waiting:
-        response = httpx.delete(
-            f"{settings.host.rstrip('/')}/api/public/traces/{row['trace_id']}",
-            auth=(settings.public_key, settings.secret_key),
-            timeout=TRACE_TIMEOUT_SECONDS,
-        )
-        # Already gone counts as deleted; anything else stays queued for another day.
-        sent = response.status_code in (200, 204, 404)
-        if not sent:
-            log.warning("Trace deletion failed: HTTP %s", response.status_code)
+        # One not deleted stays queued for another day.
+        sent = gateway.delete_trace(settings, row["trace_id"])
         with connect() as conn:
             conn.execute(
                 """UPDATE trace_deletions

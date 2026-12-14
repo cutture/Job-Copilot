@@ -28,6 +28,8 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 CALL_TIMEOUT_SECONDS = 60
 TRACE_TIMEOUT_SECONDS = 5
+# A deletion isn't on any model call's path, so it may wait longer.
+TRACE_DELETION_TIMEOUT_SECONDS = 10
 PER_TOKEN = Decimal("0.000001")
 _CHARS_PER_TOKEN_ESTIMATE = 3
 
@@ -500,6 +502,19 @@ def send_trace(settings: TraceSettings, event: dict[str, Any]) -> None:
         headers={"x-langfuse-ingestion-version": "4"},
         timeout=TRACE_TIMEOUT_SECONDS,
     ).raise_for_status()
+
+
+def delete_trace(settings: TraceSettings, trace_id: str) -> bool:
+    """Delete one trace at Langfuse; whether it's gone. Already gone counts as deleted."""
+    response = httpx.delete(
+        f"{settings.host.rstrip('/')}/api/public/traces/{trace_id}",
+        auth=(settings.public_key, settings.secret_key),
+        timeout=TRACE_DELETION_TIMEOUT_SECONDS,
+    )
+    if response.status_code in (200, 204, 404):
+        return True
+    log.warning("Trace deletion failed: HTTP %s", response.status_code)
+    return False
 
 
 def _price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
