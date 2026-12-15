@@ -279,8 +279,9 @@ describe("pasting a Job Posting", () => {
     const postings = [{ ...posting, status: "received", rating_state: "rated", match }];
     fakeApi({ ...routes([]), "GET /api/job-postings": postings });
     render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "View Senior GenAI Engineer" }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Add to Profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to Profile" }));
 
     expect(((await screen.findByLabelText("Add something your resume misses")) as HTMLInputElement).value).toBe("Kubernetes");
   });

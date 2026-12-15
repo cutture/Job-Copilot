@@ -27,6 +27,9 @@ function rated(id: string, title: string, band: string, nice_met = 0): RatedPost
   } as RatedPosting;
 }
 
+// Nothing is selected until a Match is picked, as the person does by clicking its row.
+const pick = (title: string) => fireEvent.click(screen.getByRole("button", { name: `View ${title}` }));
+
 describe("Origin", () => {
   it("credits the Source with its own text and link", () => {
     render(
@@ -74,6 +77,7 @@ describe("Matches", () => {
     const onApply = vi.fn();
     const started = { ...rated("e", "Started High", "High", 3), application_id: "app-1" };
     render(<Matches postings={[...all, started]} onAddToProfile={() => {}} onApply={onApply} onDelete={() => {}} />);
+    pick("Started High");
 
     fireEvent.click(screen.getByRole("button", { name: "Open Application Pack" }));
     fireEvent.click(screen.getByRole("button", { name: "View Plain High" }));
@@ -86,6 +90,7 @@ describe("Matches", () => {
     const onDelete = vi.fn();
     const started = { ...rated("e", "Started High", "High", 3), application_id: "app-1" };
     render(<Matches postings={[...all, started]} onAddToProfile={() => {}} onApply={() => {}} onDelete={onDelete} />);
+    pick("Started High");
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Posting" }));
     expect(screen.getByText(/Its Application and Application Pack go too/)).toBeTruthy();
@@ -107,6 +112,7 @@ describe("Matches", () => {
     changed.match.profile_changed = true;
     changed.match.profile_change = change;
     render(<Matches postings={[changed]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+    pick("Changed High");
 
     // The row and Fit card also tag it "Profile changed"; the note says how.
     expect(screen.getAllByText("Profile changed")).toHaveLength(2);
@@ -131,6 +137,7 @@ describe("Matches", () => {
 
   it("shows every Requirement with its quote and Evidence, and labels the rating an estimate", () => {
     render(<Matches postings={all} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+    pick("Best High");
 
     expect(screen.getByRole("heading", { name: "Best High" })).toBeTruthy();
     expect(screen.getByText("Reason for Best High")).toBeTruthy();
@@ -143,6 +150,7 @@ describe("Matches", () => {
   it("offers one-click Add to Profile on a gap", () => {
     const add = vi.fn();
     render(<Matches postings={all} onAddToProfile={add} onApply={() => {}} onDelete={() => {}} />);
+    pick("Best High");
 
     expect(screen.getByText("No Evidence found")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add to Profile" }));
@@ -153,6 +161,7 @@ describe("Matches", () => {
   it("sends an empty Profile field to the Profile rather than asking for Evidence", () => {
     const add = vi.fn();
     render(<Matches postings={all} onAddToProfile={add} onApply={() => {}} onDelete={() => {}} />);
+    pick("Best High");
 
     expect(screen.getByText("Your Profile: English")).toBeTruthy();
     expect(screen.getAllByText("No Evidence found")).toHaveLength(1);
@@ -161,15 +170,33 @@ describe("Matches", () => {
     expect(add).toHaveBeenCalledWith("");
   });
 
-  it("switches the detail to the Match picked", () => {
-    render(<Matches postings={all} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+  it("selects nothing until a Match is picked, and keeps the pick while the list reloads", () => {
+    const noop = () => {};
+    const { rerender } = render(<Matches postings={all} onAddToProfile={noop} onApply={noop} onDelete={noop} />);
 
-    expect(screen.getByRole("button", { name: "View Best High" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    for (const row of screen.getAllByRole("button", { name: /^View / })) {
+      expect(row.getAttribute("aria-current")).toBeNull();
+    }
+    expect(screen.queryByRole("region", { name: "Requirement Results" })).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: "View Some Medium" }));
 
     expect(screen.getByRole("heading", { name: "Some Medium" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "View Some Medium" }).getAttribute("aria-current")).toBe("true");
-    expect(screen.getByRole("button", { name: "View Best High" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByText("Pick a Match to see why it fits")).toBeNull();
+    expect(screen.getByRole("region", { name: "Requirement Results" })).toBeTruthy();
+
+    // The list reloads with new data: the pick stays.
+    rerender(
+      <Matches postings={[...all, rated("e", "New High", "High", 5)]} onAddToProfile={noop} onApply={noop} onDelete={noop} />,
+    );
+    expect(screen.getByRole("button", { name: "View Some Medium" }).getAttribute("aria-current")).toBe("true");
+
+    // The picked Match is gone: the prompt comes back rather than another Match.
+    rerender(<Matches postings={all.filter((p) => p.id !== "c")} onAddToProfile={noop} onApply={noop} onDelete={noop} />);
+    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Best High" })).toBeNull();
   });
 
   it("says there are no Matches unless a card above explains it, and keeps the slots it's given", () => {
@@ -197,8 +224,10 @@ describe("Matches", () => {
 describe("Fit", () => {
   // The Fit card is named by its posting's title.
   const fit = () => screen.getByRole("region", { name: "Applied AI Engineer" });
-  const show = (posting: RatedPosting) =>
+  const show = (posting: RatedPosting) => {
     render(<Matches postings={[posting]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+    pick(posting.title);
+  };
 
   it("counts Requirements met of all, never as a percentage, and names a Hard Blocker not met", () => {
     const posting = { ...rated("a", "Applied AI Engineer", "Medium"), salary_note: "Slightly below your minimum" };
@@ -251,6 +280,7 @@ describe("Rescore", () => {
         onRescored={rescored}
       />,
     );
+    pick("Applied AI Engineer");
 
     fireEvent.click(screen.getByRole("button", { name: "Rescore" }));
     expect(await screen.findByText(/Rescore 1 Match for about \$0\.0012 with Claude Haiku 5\.5\?/)).toBeTruthy();
@@ -338,6 +368,7 @@ describe("Rescore", () => {
     const running = { ...rated("2", "ML Engineer", "High"), rescoring: true };
     const applied = { ...rated("3", "Data Engineer", "High"), application_id: "a" };
     render(<Matches postings={[changed, running, applied]} onAddToProfile={noop} onApply={noop} onDelete={noop} />);
+    pick("Applied AI Engineer");
 
     expect(screen.getByText("Rescored: was Medium.")).toBeTruthy();
     expect(screen.getByText(/Rescoring…/)).toBeTruthy();
@@ -350,8 +381,9 @@ describe("Nearby", () => {
   it("labels a Match in the same state or region as a chosen place", () => {
     const nearby = { ...rated("1", "Applied AI Engineer", "High"), nearby: true };
     render(<Matches postings={[nearby, rated("2", "ML Engineer", "High")]} onAddToProfile={() => {}} onApply={() => {}} onDelete={() => {}} />);
+    pick("Applied AI Engineer");
 
-    // Once on its row and once in its detail, which opens first; the other Match has none.
+    // Once on its row and once in its detail once picked; the other Match has none.
     expect(screen.getAllByText("Nearby")).toHaveLength(2);
   });
 });

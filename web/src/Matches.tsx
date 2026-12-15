@@ -430,7 +430,8 @@ export function Matches({
     (a, b) => BANDS.indexOf(a.match.band) - BANDS.indexOf(b.match.band) || b.match.nice_met - a.match.nice_met,
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = sorted.find((p) => p.id === selectedId) ?? sorted.find((p) => p.match.band !== "Low") ?? sorted[0];
+  // Nothing is selected until the person picks a Match, nor once the picked one is gone.
+  const selected = sorted.find((p) => p.id === selectedId);
   // A Match already applied to keeps the rating it had at Apply.
   const open = sorted.filter((p) => !p.application_id);
   // Ticks on Matches since deleted or applied to don't count.
@@ -554,6 +555,11 @@ export function Matches({
           </section>
         )}
       </div>
+      {!selected && sorted.length > 0 && (
+        <section aria-label="Match detail" className="card">
+          <p className="small muted">Pick a Match to see why it fits</p>
+        </section>
+      )}
       {selected && (
         <>
           <Fit
