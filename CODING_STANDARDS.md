@@ -19,7 +19,7 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 ## Shortcuts
 
 - A deliberate shortcut with a known ceiling carries a `ponytail:` comment naming the ceiling and the upgrade path.
-- Comments say why, in one line, at the density of the surrounding code.
+- Comments say why. They're short, one line where it fits, at the density of the surrounding code.
 
 ## Model output
 
@@ -43,7 +43,7 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 
 ## Tests
 
-- Tests sit at the agreed seams: API and worker journeys that fake only model providers and Source responses, and pure rules tested directly.
-- Langfuse is faked by replacing the gateway's `send_trace` and `delete_trace`; only those functions' own tests fake the HTTP calls beneath them.
+- Tests sit at the agreed seams: API and worker journeys that fake only model providers, Source responses and GitHub's responses, and pure rules tested directly. Tests may also tune limits, intervals and the clock.
+- Langfuse is faked by replacing the gateway's `send_trace` and `delete_trace`, and GitHub by replacing `github.fetch_repos`. Only those functions' own tests fake the HTTP calls beneath them.
 - Tests check what a person or caller can observe (responses, rows, opened files), never prompt wording or how many internal calls were made.
 - A broken input may be swapped in only to reach a guard no honest input can reach, such as the ATS check refusing a file, with a comment saying so.

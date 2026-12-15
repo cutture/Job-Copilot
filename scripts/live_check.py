@@ -1,13 +1,14 @@
 """Live check of the running app against the real models, with an invented Job Posting.
 
     python scripts/live_check.py              # the app at http://127.0.0.1:8765, or WEB_PORT
-    python scripts/live_check.py --self-test  # checks this script's own file reading
+    python scripts/live_check.py --self-test  # checks this script's own file and argument reading
     python scripts/live_check.py --free-models  # each free model whose key is set
 
 It pastes an invented posting, waits for Filter and rating, clicks Apply, waits for the
 Application Pack, ticks the review and downloads both files. It prints only counts, Bands and
-statuses, never Evidence or document text, then deletes its own posting through the API, which
-takes the Match, Application and Pack with it. Nothing is ever marked Submitted.
+statuses, never Evidence, document text, a model's name or a warning's text, then deletes its
+own posting through the API, which takes the Match, Application and Pack with it. Nothing is
+ever marked Submitted.
 
 --free-models asks each free model on a Fallback List whose key is set, inside the worker, to
 read the invented posting's facts. It prints each model's ID, whether it answered with usable facts,
@@ -15,6 +16,7 @@ and nothing the model wrote. LiteLLM passes on no rate-limit
 headers, so free limits are read in each provider's console.
 """
 
+import argparse
 import html
 import io
 import json
@@ -26,7 +28,9 @@ import time
 import urllib.request
 import zipfile
 from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
+from unittest import mock
 
 # Follows WEB_PORT, and docker compose follows COMPOSE_PROJECT_NAME, so a branch project works too.
 API = f"http://127.0.0.1:{os.environ.get('WEB_PORT', '8765')}"
@@ -125,10 +129,9 @@ def check(posting_id: str) -> None:
 
     view = wait(written)
     pack = view["pack"]
-    print(f"pack: {pack['status']} in {time.time() - started:.0f}s, model: {pack['model']}")
+    print(f"pack: {pack['status']} in {time.time() - started:.0f}s")
     print("lines Verification skipped:", unjudged_lines(started) or "none")
     if pack["status"] != "ready":
-        print("warning:", pack["warning"])
         return
     print(
         "resume claims by section:",
@@ -293,13 +296,46 @@ def self_test() -> None:
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr("word/document.xml", "<w:p><w:t>R&amp;D &lt;lead&gt;</w:t></w:p>")
     assert "R&D <lead>" in docx_text(out.getvalue())
+    # --help, or any argument it doesn't know, stops with the usage before calling anything.
+    nothing = mock.Mock(side_effect=AssertionError("called the app"))
+    for argv, code in ((["--help"], 0), (["--nope"], 2), (["8766"], 2)):
+        said = io.StringIO()
+        with (
+            mock.patch("urllib.request.urlopen", nothing),
+            mock.patch("subprocess.run", nothing),
+            redirect_stdout(said),
+            redirect_stderr(said),
+        ):
+            try:
+                run(argv)
+            except SystemExit as stopped:
+                assert stopped.code == code, (argv, stopped.code)
+            else:
+                raise AssertionError(f"{argv} didn't stop")
+        assert "usage:" in said.getvalue(), argv
     print("live_check self-test passed")
 
 
-if __name__ == "__main__":
-    if sys.argv[1:] == ["--self-test"]:
+def run(argv: list[str]) -> None:
+    # Read first, so a mistyped argument stops here rather than running the check on the app.
+    parser = argparse.ArgumentParser(
+        description="Live check of the running app against the real models."
+    )
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        "--self-test", action="store_true", help="check this script's own file and argument reading"
+    )
+    which.add_argument(
+        "--free-models", action="store_true", help="each free model whose key is set"
+    )
+    args = parser.parse_args(argv)
+    if args.self_test:
         self_test()
-    elif sys.argv[1:] == ["--free-models"]:
+    elif args.free_models:
         free_models()
     else:
         main()
+
+
+if __name__ == "__main__":
+    run(sys.argv[1:])
