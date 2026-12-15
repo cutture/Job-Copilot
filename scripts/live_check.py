@@ -282,13 +282,31 @@ for model in free:
 """
 
 
+STATUS_LINE = re.compile(r"\S+ (ok|skipped: no key|failed: \w+)")
+
+
+def status_lines(output: str) -> tuple[list[str], int]:
+    """The check's own status lines, and how many other lines (a library's logs) were held back."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    kept = [line for line in lines if STATUS_LINE.fullmatch(line)]
+    return kept, len(lines) - len(kept)
+
+
 def free_models() -> None:
-    subprocess.run(
+    # Captured, so a library's log line or warning inside the worker never reaches the terminal.
+    done = subprocess.run(
         ["docker", "compose", "exec", "-T", "worker", "python", "-c", FREE_MODELS_CHECK],
         input=POSTING,
         text=True,
-        check=True,
+        capture_output=True,
+        check=False,
     )
+    kept, held = status_lines(done.stdout + "\n" + done.stderr)
+    for line in kept:
+        print(line)
+    print(f"other worker lines held back: {held}")
+    if done.returncode != 0:
+        sys.exit(f"the free-models check stopped with code {done.returncode}")
 
 
 def self_test() -> None:
@@ -296,13 +314,29 @@ def self_test() -> None:
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr("word/document.xml", "<w:p><w:t>R&amp;D &lt;lead&gt;</w:t></w:p>")
     assert "R&D <lead>" in docx_text(out.getvalue())
+    # Only the free-models check's own status lines are passed on from the worker.
+    worker_said = (
+        "groq/llama-3.3-70b ok\n"
+        "LiteLLM: Retrying after a rate limit\n"
+        "cerebras/qwen-3 skipped: no key\n"
+        "gemini/gemini-2.5-flash failed: RateLimitError\n"
+        "gemini/gemini-2.5-flash failed: the model said something\n"
+    )
+    assert status_lines(worker_said) == (
+        [
+            "groq/llama-3.3-70b ok",
+            "cerebras/qwen-3 skipped: no key",
+            "gemini/gemini-2.5-flash failed: RateLimitError",
+        ],
+        2,
+    )
     # --help, or any argument it doesn't know, stops with the usage before calling anything.
-    nothing = mock.Mock(side_effect=AssertionError("called the app"))
+    fails_if_called = mock.Mock(side_effect=AssertionError("called the app"))
     for argv, code in ((["--help"], 0), (["--nope"], 2), (["8766"], 2)):
         said = io.StringIO()
         with (
-            mock.patch("urllib.request.urlopen", nothing),
-            mock.patch("subprocess.run", nothing),
+            mock.patch("urllib.request.urlopen", fails_if_called),
+            mock.patch("subprocess.run", fails_if_called),
             redirect_stdout(said),
             redirect_stderr(said),
         ):

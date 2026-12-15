@@ -34,7 +34,7 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 - The name, contact line and photo go to no model at all.
 - Nothing writes nationality, marital status, birth date or religion.
 - Fixtures and Eval Cases use invented people with `example.com` addresses.
-- Live checks print counts, Bands and statuses only.
+- Live checks print counts, Bands and statuses only. The free-models check labels each status with its model's ID.
 
 ## Messages
 
