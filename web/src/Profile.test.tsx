@@ -26,6 +26,7 @@ const baseProfile = {
   location_arrangements: ["remote"],
   location_places: [],
   github_username: null,
+  resume_reader: { name: "Anthropic", policy_url: "https://privacy.claude.com/" },
   evidence: [
     { id: 1, text: "Python Developer at Example Co", origin: "resume", confirmed: false, created_at: "" },
     { id: 2, text: "Ran Kubernetes services", origin: "self_reported", confirmed: true, created_at: "" },
@@ -277,12 +278,23 @@ describe("Profile setup", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Scanned resumes");
   });
 
-  it("says where the resume text goes", async () => {
-    fakeApi(routes());
+  it("says which provider the resume text goes to, and links its data policy", async () => {
+    const groq = { name: "Groq", policy_url: "https://console.groq.com/docs/your-data" };
+    fakeApi(routes({ ...baseProfile, resume_reader: groq }));
     render(<Profile />);
 
-    expect(await screen.findByText(/sent to Anthropic/)).toBeTruthy();
-    expect(screen.queryByText(/stays on your server/)).toBeNull();
+    expect(await screen.findByText(/Its text is sent to Groq, the provider/)).toBeTruthy();
+    expect(screen.queryByText(/Anthropic/)).toBeNull();
+    const link = screen.getByRole("link", { name: "Groq's data policy" });
+    expect(link.getAttribute("href")).toBe(groq.policy_url);
+  });
+
+  it("says nothing is sent when no AI model can read the resume now", async () => {
+    fakeApi(routes({ ...baseProfile, resume_reader: null }));
+    render(<Profile />);
+
+    expect(await screen.findByText(/No AI model can read it right now, so nothing is sent/)).toBeTruthy();
+    expect(screen.queryByText(/data policy/)).toBeNull();
   });
 
   it("reports a failed delete instead of failing silently", async () => {

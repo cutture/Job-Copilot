@@ -486,6 +486,11 @@ class Preferences(BaseModel):
         return _clean_list(values) or ["English"]
 
 
+class Provider(BaseModel):
+    name: str
+    policy_url: str
+
+
 class Profile(Preferences):
     has_photo: bool
     # The photo is the uploaded resume's own.
@@ -496,6 +501,8 @@ class Profile(Preferences):
     # Public repositories are read from this GitHub account; None until one is connected.
     github_username: str | None
     evidence: list[EvidenceItem]
+    # Who would read a resume uploaded now; None when no model can.
+    resume_reader: Provider | None
 
 
 class NewEvidence(BaseModel):
@@ -539,8 +546,19 @@ def get_profile(user_id: UserId) -> Profile:
             (user_id,),
         ).fetchall()
     return Profile(
-        **row, has_photo=row["photo"] is not None, evidence=[EvidenceItem(**item) for item in items]
+        **row,
+        has_photo=row["photo"] is not None,
+        evidence=[EvidenceItem(**item) for item in items],
+        resume_reader=resume_reader(user_id),
     )
+
+
+def resume_reader(user_id: UUID) -> Provider | None:
+    model = gateway.model_now(user_id, "resume_evidence")
+    if model is None:
+        return None
+    name, policy_url = gateway.DATA_POLICIES[model.split("/", 1)[0]]
+    return Provider(name=name, policy_url=policy_url)
 
 
 @router.put("/api/profile")

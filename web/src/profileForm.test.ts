@@ -26,6 +26,7 @@ const profile: ProfileData = {
   has_photo: false,
   photo_from_resume: false,
   github_username: null,
+  resume_reader: null,
   evidence: [],
 };
 const form = toForm(profile);

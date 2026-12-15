@@ -24,6 +24,7 @@
   "has_photo": false,
   "photo_from_resume": false,
   "github_username": "alex-example",
+  "resume_reader": { "name": "Anthropic", "policy_url": "https://privacy.claude.com/" },
   "evidence": [
     {"id": 1, "text": "Built a retrieval service in Python serving 40 teams", "origin": "resume", "confirmed": true},
     {"id": 2, "text": "Added evaluation checks to every model release", "origin": "resume", "confirmed": false},

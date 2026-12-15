@@ -25,6 +25,9 @@ OTHER = UUID("00000000-0000-0000-0000-000000000002")
 
 real_call_provider = gateway.call_provider
 real_send_trace = gateway.send_trace
+# LiteLLM loads .env as it's imported, so it's imported now: each test then clears and sets keys
+# after it, and never runs with the real ones.
+gateway.load_provider_library()
 
 
 @pytest.fixture(scope="session", autouse=True)

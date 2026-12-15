@@ -45,6 +45,8 @@ export type ProfileData = {
   // Public repositories are read from this GitHub account.
   github_username: string | null;
   evidence: Evidence[];
+  // Who would read a resume uploaded now, or null when no AI model can.
+  resume_reader: { name: string; policy_url: string } | null;
 };
 
 type Form = {
@@ -71,7 +73,14 @@ type PayRow = { currency: string; yearly: string; hourly: string };
 // so a new field is sent unless it's left out here on purpose.
 type ProfilePayload = Omit<
   ProfileData,
-  "resume_filename" | "resume_text" | "extraction_status" | "has_photo" | "photo_from_resume" | "github_username" | "evidence"
+  | "resume_filename"
+  | "resume_text"
+  | "extraction_status"
+  | "has_photo"
+  | "photo_from_resume"
+  | "github_username"
+  | "evidence"
+  | "resume_reader"
 >;
 
 // As the server allows.
@@ -483,14 +492,23 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
               Upload your resume (PDF or DOCX)
             </label>
             <input id="resume" type="file" accept=".pdf,.docx" onChange={upload} />
-            <p className="small muted">
-              It's stored on your server. Its text is sent to Anthropic, the provider of the AI model that proposes your
-              Evidence. See{" "}
-              <a href="https://privacy.claude.com/" target="_blank" rel="noreferrer">
-                Anthropic's data policy
-              </a>
-              .
-            </p>
+            {profile?.resume_reader ? (
+              <p className="small muted">
+                It's stored on your server. Its text is sent to {profile.resume_reader.name}, the provider of the AI
+                model that proposes your Evidence. See{" "}
+                <a href={profile.resume_reader.policy_url} target="_blank" rel="noreferrer">
+                  {profile.resume_reader.name}'s data policy
+                </a>
+                .
+              </p>
+            ) : (
+              profile && (
+                <p className="small muted">
+                  It's stored on your server. No AI model can read it right now, so nothing is sent and no Evidence is
+                  proposed yet. Settings shows which models are in use, and you can add items yourself.
+                </p>
+              )
+            )}
             {profile?.extraction_status === "failed" && (
               <div className="banner banner-warning">
                 <p>

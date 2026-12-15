@@ -109,6 +109,13 @@ MODEL_NAMES = {
     MISTRAL_POSTING: "Mistral Small (free)",
 }
 
+# Each provider that may receive personal data, by name, with its data policy.
+DATA_POLICIES = {
+    "anthropic": ("Anthropic", "https://privacy.claude.com/"),
+    "groq": ("Groq", "https://console.groq.com/docs/your-data"),
+    "cloudflare": ("Cloudflare", "https://developers.cloudflare.com/workers-ai/platform/privacy/"),
+}
+
 # Fallback Lists: each step tries these in order and uses the first that can take the call.
 PERSONAL_MODELS = (HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL)
 POSTING_MODELS = (
@@ -746,6 +753,13 @@ def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
         cap, spent = cap_and_spent(conn, settings_owner(user_id))
     ordered = _ordered(user_id, model_step(step), models)
     return [m for m in ordered if not _skip(m, data_class, settings)], cap - spent
+
+
+def model_now(user_id: UUID, step: str) -> str | None:
+    """The model a call on this step would go to now, by complete_first's rules: a paid one only
+    while there's room under the cap."""
+    usable, room = _usable_models(user_id, step)
+    return next((m for m in usable if is_free(m) or room > 0), None)
 
 
 def model_status(user_id: UUID) -> ModelStatus:

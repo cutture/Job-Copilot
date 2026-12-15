@@ -389,3 +389,39 @@ def test_a_paused_step_says_so(provider: FakeProvider) -> None:
         call()
 
     assert (raised.value.reason, raised.value.worth_retrying) == ("paused", False)
+
+
+def resume_reader(client: TestClient) -> Any:
+    return client.get("/api/profile").json()["resume_reader"]
+
+
+ANTHROPIC = {"name": "Anthropic", "policy_url": "https://privacy.claude.com/"}
+GROQ = {"name": "Groq", "policy_url": "https://console.groq.com/docs/your-data"}
+CLOUDFLARE = {
+    "name": "Cloudflare",
+    "policy_url": "https://developers.cloudflare.com/workers-ai/platform/privacy/",
+}
+
+
+def test_the_profile_names_the_provider_that_would_read_the_resume_now(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert resume_reader(client) == ANTHROPIC
+
+    # At the cap, a paid model isn't used, and Groq waits for Zero Data Retention.
+    spend(SEEDED_USER_ID, "10")
+    assert resume_reader(client) is None
+    confirm_groq_zdr(client)
+    assert resume_reader(client) == GROQ
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert resume_reader(client) is None
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+    monkeypatch.setenv("CLOUDFLARE_API_KEY", "test-token")
+    assert resume_reader(client) == CLOUDFLARE
+
+
+def test_every_provider_that_may_read_personal_data_has_a_data_policy() -> None:
+    personal = {m for m in gateway.MODEL_NAMES if gateway.eligible(m, DataClass.PERSONAL)}
+    assert {m.split("/", 1)[0] for m in personal} <= set(gateway.DATA_POLICIES)
