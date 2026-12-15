@@ -183,7 +183,7 @@ def test_a_search_adds_only_postings_not_seen_before_and_keeps_delayed_ones(
     fake_sources.jobs["northwindlabs"] = [job(1, 2)]
     search(client)
     # The next search sees the same posting again, plus one published 10 days ago that the
-    # board only listed now.
+    # Source only listed now.
     fake_sources.jobs["northwindlabs"] = [job(1, 2), job(2, 10, "Delayed Engineer")]
 
     search(client)

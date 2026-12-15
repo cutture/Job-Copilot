@@ -205,8 +205,10 @@ def rescore(request: RescoreRequest, user_id: UserId) -> None:
 
 
 def _credit_text(source: str) -> str | None:
-    adapter = sources.ADAPTERS.get(source)
-    return adapter.credit_text if adapter else None
+    try:
+        return sources.adapter_for(source).credit_text
+    except KeyError:
+        return None
 
 
 @app.get("/api/job-postings")

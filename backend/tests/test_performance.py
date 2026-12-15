@@ -148,7 +148,7 @@ def test_search_now_takes_in_a_thousand_new_postings_quickly(
     client: TestClient,
     fake_sources: FakeSources,  # noqa: F811
 ) -> None:
-    tokens = {f"board{n}": (n + 1) * 10_000 for n in range(10)}
+    tokens = {f"employer{n}": (n + 1) * 10_000 for n in range(10)}
     for token, base in tokens.items():
         watch(client, fake_sources, token, f"Example Employer {token}")
         fake_sources.jobs[token] = [job(base + i, 1) for i in range(500)]
@@ -172,8 +172,8 @@ def test_a_recheck_queues_a_windows_postings_quickly(
     fake_sources: FakeSources,  # noqa: F811
 ) -> None:
     # One Source listing nothing, so the search job is almost all recheck.
-    watch(client, fake_sources, "emptyboard", "Example Employer")
-    fake_sources.jobs["emptyboard"] = []
+    watch(client, fake_sources, "noopenings", "Example Employer")
+    fake_sources.jobs["noopenings"] = []
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute(
             """INSERT INTO profiles (user_id, recheck_due) VALUES (%s, true)

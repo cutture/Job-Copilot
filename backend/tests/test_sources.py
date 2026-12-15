@@ -12,7 +12,7 @@ import pytest
 from job_copilot import sources
 
 SAVED = Path(__file__).parent / "saved_responses"
-# A careers URL for each employer board's invented saved board.
+# A careers URL for each employer's Source, with invented saved responses.
 CAREERS_URLS = {
     "Greenhouse": "https://job-boards.greenhouse.io/northwindlabs",
     "Ashby": "https://jobs.ashbyhq.com/northwind-labs",
@@ -62,21 +62,21 @@ def saved(source: str) -> Any:
                     "Not found", request=request, response=httpx.Response(404, request=request)
                 )
         else:
-            # Greenhouse answers its board's name apart from its jobs; the others list jobs only.
-            has_board = (folder / "board.json").exists()
-            name = "board.json" if has_board and "/jobs" not in url else "jobs.json"
+            # Greenhouse answers its source's name apart from its jobs; the others list jobs only.
+            names_itself = (folder / "board.json").exists()
+            name = "board.json" if names_itself and "/jobs" not in url else "jobs.json"
         return json.loads((folder / name).read_text(encoding="utf-8"))
 
     return fetch
 
 
-def board_of(adapter: sources.Adapter) -> sources.Board:
-    """The adapter's invented saved board: from a careers URL, or the feed's own."""
+def source_of(adapter: sources.Adapter) -> sources.Source:
+    """The adapter's invented saved source: from a careers URL, or the feed's own."""
     if adapter.reads_careers_urls:
-        board = sources.find_board(CAREERS_URLS[adapter.source])
-        assert board is not None
-        return board
-    return {"Jobicy": sources.JOBICY.BOARD, "4dayweek.io": sources.FOURDAYWEEK.BOARD}[
+        source = sources.find_source(CAREERS_URLS[adapter.source])
+        assert source is not None
+        return source
+    return {"Jobicy": sources.JOBICY.SOURCE, "4dayweek.io": sources.FOURDAYWEEK.SOURCE}[
         adapter.source
     ]
 
@@ -101,17 +101,17 @@ def test_an_adapter_declares_its_rules(adapter: sources.Adapter) -> None:
     assert isinstance(adapter.expires_when_missing, bool)
 
 
-def test_an_adapter_reads_its_board_and_credit_link(adapter: sources.Adapter) -> None:
-    board = board_of(adapter)
+def test_an_adapter_reads_its_source_and_credit_link(adapter: sources.Adapter) -> None:
+    source = source_of(adapter)
 
-    assert board.source == adapter.source
+    assert source.adapter == adapter.source
     if adapter.reads_careers_urls:
-        assert adapter.employer_name(board) == "Northwind Labs"
-    assert adapter.credit_url(board).startswith("https://")
+        assert adapter.employer_name(source) == "Northwind Labs"
+    assert adapter.credit_url(source).startswith("https://")
 
 
 def test_an_adapter_normalises_postings(adapter: sources.Adapter) -> None:
-    postings = adapter.postings(board_of(adapter), ROLES)
+    postings = adapter.postings(source_of(adapter), ROLES)
 
     assert {p.external_id: p.posted_on for p in postings} == POSTED[adapter.source]
     for posting in postings:
@@ -120,13 +120,13 @@ def test_an_adapter_normalises_postings(adapter: sources.Adapter) -> None:
         # No markup or entities survive, while text that only mentions a tag does.
         assert not re.search(r"</?(p|li|ul|div|br|strong)\b|&(amp|lt|gt);", posting.text)
         assert posting.apply_url.startswith("https://")
-        assert (posting.credit_url or adapter.credit_url(board_of(adapter))).startswith("https://")
+        assert (posting.credit_url or adapter.credit_url(source_of(adapter))).startswith("https://")
 
 
 def test_an_adapter_says_which_postings_have_closed(adapter: sources.Adapter) -> None:
     asked, closed = STATUS.get(adapter.source, (["9001", "4001"], set()))
 
-    # A board's postings close by leaving its list; a feed is asked.
+    # An employer's Source closes postings by leaving them off its list; a feed is asked.
     assert adapter.closed(asked) == closed
 
 
@@ -135,7 +135,7 @@ def test_jobicy_dates_postings_by_pubdate_keeps_apply_on_jobicy_and_credits_it(
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Jobicy"))
 
-    postings = {p.external_id: p for p in sources.JOBICY.postings(sources.JOBICY.BOARD, ROLES)}
+    postings = {p.external_id: p for p in sources.JOBICY.postings(sources.JOBICY.SOURCE, ROLES)}
 
     assert sources.JOBICY.date_field == "pubDate"
     # 9002 has only an updated date, so its date isn't provided; 9003 leaves Jobicy to apply,
@@ -163,21 +163,21 @@ def test_jobicy_is_asked_for_the_profiles_roles(monkeypatch: pytest.MonkeyPatch)
         return {"jobs": []}
 
     monkeypatch.setattr(sources, "fetch_json", fetch)
-    sources.JOBICY.postings(sources.JOBICY.BOARD, ["GenAI Engineer", 'ML, "Ops"', " "])
+    sources.JOBICY.postings(sources.JOBICY.SOURCE, ["GenAI Engineer", 'ML, "Ops"', " "])
 
     assert asked == ["https://jobicy.com/api/jobs?count=50&tag=GenAI+Engineer%2C+ML+Ops"]
     with pytest.raises(ValueError):
-        sources.JOBICY.postings(sources.JOBICY.BOARD, [])
+        sources.JOBICY.postings(sources.JOBICY.SOURCE, [])
 
 
 def test_the_greenhouse_posting_date_is_first_published_never_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Greenhouse"))
-    board = sources.find_board(CAREERS_URLS["Greenhouse"])
-    assert board is not None
+    source = sources.find_source(CAREERS_URLS["Greenhouse"])
+    assert source is not None
 
-    posted = {p.external_id: p.posted_on for p in sources.GREENHOUSE.postings(board)}
+    posted = {p.external_id: p.posted_on for p in sources.GREENHOUSE.postings(source)}
 
     assert sources.GREENHOUSE.date_field == "first_published"
     # 4002 has only updated_at, so its date isn't provided.
@@ -206,10 +206,10 @@ def test_the_greenhouse_posting_date_is_first_published_never_updated_at(
     ],
 )
 def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: str) -> None:
-    board = sources.find_board(url)
+    found = sources.find_source(url)
 
-    assert board is not None
-    assert (board.source, board.token, board.api_host) == ("Greenhouse", token, api_host)
+    assert found is not None
+    assert (found.adapter, found.token, found.api_host) == ("Greenhouse", token, api_host)
 
 
 @pytest.mark.parametrize(
@@ -232,7 +232,7 @@ def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: 
     ],
 )
 def test_other_urls_are_unsupported(url: str) -> None:
-    assert sources.find_board(url) is None
+    assert sources.find_source(url) is None
 
 
 @pytest.mark.parametrize(
@@ -252,15 +252,15 @@ def test_other_urls_are_unsupported(url: str) -> None:
 def test_ashby_and_lever_careers_urls_are_recognised(
     url: str, source: str, token: str, api_host: str
 ) -> None:
-    board = sources.find_board(url)
+    found = sources.find_source(url)
 
-    assert board is not None
-    assert (board.source, board.token, board.api_host) == (source, token, api_host)
+    assert found is not None
+    assert (found.adapter, found.token, found.api_host) == (source, token, api_host)
 
 
 def test_an_employers_name_comes_tidied_from_its_careers_url() -> None:
     def name(token: str) -> str:
-        return sources.LEVER.employer_name(sources.Board("Lever", "api.lever.co", token))
+        return sources.LEVER.employer_name(sources.Source("Lever", "api.lever.co", token))
 
     assert name("northwind-labs") == "Northwind Labs"
     assert name("NorthwindLabs") == "NorthwindLabs"
@@ -271,10 +271,10 @@ def test_the_ashby_posting_date_is_published_at_never_updated_at_and_unlisted_jo
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Ashby"))
-    board = sources.find_board(CAREERS_URLS["Ashby"])
-    assert board is not None
+    source = sources.find_source(CAREERS_URLS["Ashby"])
+    assert source is not None
 
-    postings = {p.external_id: p for p in sources.ASHBY.postings(board)}
+    postings = {p.external_id: p for p in sources.ASHBY.postings(source)}
 
     # ...5002 has only updatedAt, and ...5003 isn't listed.
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Ashby"]
@@ -297,10 +297,10 @@ def test_the_lever_posting_date_is_created_at_never_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Lever"))
-    board = sources.find_board(CAREERS_URLS["Lever"])
-    assert board is not None
+    source = sources.find_source(CAREERS_URLS["Lever"])
+    assert source is not None
 
-    postings = {p.external_id: p for p in sources.LEVER.postings(board)}
+    postings = {p.external_id: p for p in sources.LEVER.postings(source)}
 
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Lever"]
     first = postings[f"{LEVER_ID}1"]
@@ -334,20 +334,20 @@ def test_the_lever_posting_date_is_created_at_never_updated_at(
 def test_workable_and_recruitee_careers_urls_are_recognised(
     url: str, source: str, token: str
 ) -> None:
-    board = sources.find_board(url)
+    found = sources.find_source(url)
 
-    assert board is not None
-    assert (board.source, board.token) == (source, token)
+    assert found is not None
+    assert (found.adapter, found.token) == (source, token)
 
 
 def test_workable_dates_by_published_on_and_leaves_hidden_locations_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Workable"))
-    board = sources.find_board(CAREERS_URLS["Workable"])
-    assert board is not None
+    source = sources.find_source(CAREERS_URLS["Workable"])
+    assert source is not None
 
-    postings = {p.external_id: p for p in sources.WORKABLE.postings(board)}
+    postings = {p.external_id: p for p in sources.WORKABLE.postings(source)}
 
     # NW5002BB has only created_at, so its date isn't provided.
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Workable"]
@@ -369,10 +369,10 @@ def test_recruitee_dates_by_published_at_never_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", saved("Recruitee"))
-    board = sources.find_board(CAREERS_URLS["Recruitee"])
-    assert board is not None
+    source = sources.find_source(CAREERS_URLS["Recruitee"])
+    assert source is not None
 
-    postings = {p.external_id: p for p in sources.RECRUITEE.postings(board)}
+    postings = {p.external_id: p for p in sources.RECRUITEE.postings(source)}
 
     # 7002 has only created and updated dates; 7003 isn't published.
     assert {i: p.posted_on for i, p in postings.items()} == POSTED["Recruitee"]
@@ -393,11 +393,11 @@ def test_recruitee_dates_by_published_at_never_updated_at(
 
 
 def test_an_older_workable_careers_url_is_credited_to_its_current_page() -> None:
-    board = sources.find_board("https://northwind-labs.workable.com/")
-    assert board is not None
+    source = sources.find_source("https://northwind-labs.workable.com/")
+    assert source is not None
 
     # northwind-labs.workable.com redirects to this page.
-    assert sources.WORKABLE.credit_url(board) == "https://apply.workable.com/northwind-labs/"
+    assert sources.WORKABLE.credit_url(source) == "https://apply.workable.com/northwind-labs/"
 
 
 def test_4dayweek_is_asked_once_per_role_for_at_most_five_roles(
@@ -412,7 +412,7 @@ def test_4dayweek_is_asked_once_per_role_for_at_most_five_roles(
     monkeypatch.setattr(sources, "fetch_json", fetch)
     roles = ["Applied AI Engineer", "ML Engineer", "ML Engineer", "A", "B", "C", "D"]
 
-    postings = sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, roles)
+    postings = sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.SOURCE, roles)
 
     # The repeated role is asked once; the sixth distinct role isn't asked.
     assert len(asked) == 5
@@ -426,7 +426,7 @@ def test_4dayweek_is_asked_once_per_role_for_at_most_five_roles(
     assert sources.FOURDAYWEEK.note(roles) is not None
     assert sources.FOURDAYWEEK.note(roles[:3]) is None
     with pytest.raises(ValueError):
-        sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, [])
+        sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.SOURCE, [])
 
 
 def test_4dayweek_dates_by_posted_at_states_the_schedule_and_credits_it(
@@ -435,7 +435,7 @@ def test_4dayweek_dates_by_posted_at_states_the_schedule_and_credits_it(
     monkeypatch.setattr(sources, "fetch_json", saved("4dayweek.io"))
 
     postings = {
-        p.external_id: p for p in sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, ROLES)
+        p.external_id: p for p in sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.SOURCE, ROLES)
     }
 
     # 8003 has passed its expiry date and 8004 leaves 4dayweek.io to apply.
@@ -493,6 +493,13 @@ def test_4dayweek_reads_up_to_three_pages_per_role_while_more_remain(
 
     monkeypatch.setattr(sources, "fetch_json", endless)
 
-    sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.BOARD, ["Applied AI Engineer", "ML Engineer"])
+    sources.FOURDAYWEEK.postings(sources.FOURDAYWEEK.SOURCE, ["Applied AI Engineer", "ML Engineer"])
 
     assert [url.rsplit("page=", 1)[1] for url in asked] == ["1", "2", "3", "1", "2", "3"]
+
+
+def test_one_lookup_gives_a_sources_adapter() -> None:
+    assert sources.adapter_for("Greenhouse") is sources.GREENHOUSE
+    assert sources.adapter_for("Jobicy") is sources.JOBICY
+    with pytest.raises(KeyError):
+        sources.adapter_for("Nowhere")

@@ -90,7 +90,7 @@ def test_each_greenhouse_question_gets_its_way_of_being_answered() -> None:
 
 
 def as_greenhouse(application_id: str) -> None:
-    """Make the Application's posting one found on a Watchlist Greenhouse board."""
+    """Make the Application's posting one found on a Watchlist employer's Greenhouse Source."""
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         [watch_id] = conn.execute(
             """INSERT INTO watchlist (user_id, source, api_host, token, name)
@@ -155,7 +155,7 @@ def test_a_greenhouse_form_is_fetched_once_and_contact_fields_come_from_the_prof
     assert answers["Gender"]["kind"] == "demographic" and answers["Gender"]["sentences"] is None
 
 
-def test_a_pasted_posting_or_an_unreachable_board_offers_the_common_fields(
+def test_a_pasted_posting_or_an_unreachable_source_offers_the_common_fields(
     client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     application_id = ready_pack(client, provider)

@@ -1,7 +1,7 @@
-"""Sources: one small adapter per job board, each declaring its rules.
+"""Sources: one small adapter for each kind of Source, each declaring its rules.
 
-The search job enforces the declared rules centrally. The app only calls each board's public
-API at fixed hosts, so a pasted careers URL is read for its board name and never fetched.
+The search job enforces the declared rules centrally. The app only calls each source's public
+API at fixed hosts, so a pasted careers URL is read for its source name and never fetched.
 """
 
 import html
@@ -30,8 +30,8 @@ def fetch_json(url: str) -> Any:
 
 
 @dataclass(frozen=True)
-class Board:
-    source: str
+class Source:
+    adapter: str
     api_host: str
     token: str
 
@@ -46,7 +46,7 @@ class SourcePosting:
     posted_on: date | None
     # As the Source gives it; the search job keeps only https links.
     apply_url: str
-    # A job feed names each posting's employer and credit link; a board's come from the board.
+    # A job feed names each posting's employer and credit link; an employer's Source gives its own.
     employer: str | None = None
     credit_url: str | None = None
 
@@ -75,15 +75,15 @@ def plain_text(markup: str) -> str:
 
 
 class EmployerSource:
-    """One employer's board, added to the Watchlist by its careers URL and listed whole."""
+    """An employer's Source, added to the Watchlist by its careers URL and listed whole."""
 
     source: str
     reads_careers_urls = True
     # A feed asks about held postings from this many recent days; None asks about them all.
     status_days: int | None = None
-    # ponytail: these boards publish no polling limit; 15 minutes keeps repeat searches polite.
+    # ponytail: these Sources publish no polling limit; 15 minutes keeps repeat searches polite.
     poll_interval = timedelta(minutes=15)
-    # A posting gone from the board's list has closed.
+    # A posting gone from the Source's list has closed.
     expires_when_missing = True
     # The Source's terms ask for copies to be deleted if it withdraws access.
     licensed = False
@@ -96,7 +96,7 @@ class EmployerSource:
     # The Source's own subdomains, never an employer's.
     RESERVED: frozenset[str] = frozenset()
 
-    def board(self, url: str) -> Board | None:
+    def source_at(self, url: str) -> Source | None:
         parts = urlsplit(url.strip())
         host = parts.hostname or ""
         if parts.scheme != "https":
@@ -111,30 +111,30 @@ class EmployerSource:
                 return None
         else:
             return None
-        return Board(self.source, api_host, token) if TOKEN.match(token) else None
+        return Source(self.source, api_host, token) if TOKEN.match(token) else None
 
     def _token(self, parts: SplitResult) -> str:
         segments = [s for s in parts.path.split("/") if s]
         return segments[0] if segments else ""
 
-    def employer_name(self, board: Board) -> str:
-        return self._name_from_url(board)
+    def employer_name(self, source: Source) -> str:
+        return self._name_from_url(source)
 
-    def _name_from_url(self, board: Board) -> str:
+    def _name_from_url(self, source: Source) -> str:
         """The name in the careers URL, tidied: "northwind-labs" -> "Northwind Labs"."""
-        words = " ".join(re.split(r"[-_]+", board.token)).strip()
+        words = " ".join(re.split(r"[-_]+", source.token)).strip()
         return words.title() if words == words.lower() and " " in words else words
 
-    def _named(self, name: Any, board: Board) -> str:
+    def _named(self, name: Any, source: Source) -> str:
         """The name the Source gives, or else the one in the careers URL."""
-        return _title(name) or self._name_from_url(board)
+        return _title(name) or self._name_from_url(source)
 
     def closed(self, external_ids: list[str]) -> set[str]:
-        """A board's postings close by leaving its list, so none are asked about."""
+        """An employer's Source closes postings by leaving them off its list, so none are asked."""
         return set()
 
     def note(self, roles: list[str]) -> str | None:
-        """A board is searched whole, so roles never limit it."""
+        """A source is searched whole, so roles never limit it."""
         return None
 
 
@@ -143,7 +143,7 @@ class Greenhouse(EmployerSource):
     date_field = "first_published"
     # Shown after the employer: "Northwind Labs on Greenhouse job board".
     credit_text = "on Greenhouse job board"
-    # The Apply link opens the posting on the employer's own board.
+    # The Apply link opens the posting on the employer's own careers page.
     apply_url_field = "absolute_url"
     HOSTS = {
         "boards.greenhouse.io": "boards-api.greenhouse.io",
@@ -157,24 +157,24 @@ class Greenhouse(EmployerSource):
             return parse_qs(parts.query).get("for", [""])[0]
         return super()._token(parts)
 
-    def _api(self, board: Board) -> str:
-        return f"https://{board.api_host}/v1/boards/{board.token}"
+    def _api(self, source: Source) -> str:
+        return f"https://{source.api_host}/v1/boards/{source.token}"
 
-    def employer_name(self, board: Board) -> str:
-        return self._named(fetch_json(self._api(board)).get("name"), board)
+    def employer_name(self, source: Source) -> str:
+        return self._named(fetch_json(self._api(source)).get("name"), source)
 
-    def credit_url(self, board: Board) -> str:
+    def credit_url(self, source: Source) -> str:
         host = (
             "job-boards.eu.greenhouse.io"
-            if ".eu." in board.api_host
+            if ".eu." in source.api_host
             else "job-boards.greenhouse.io"
         )
-        return f"https://{host}/{board.token}"
+        return f"https://{host}/{source.token}"
 
     def form(self, api_host: object, token: object, external_id: object) -> dict[str, Any] | None:
         """A saved posting's application form, or None when what was saved can't make a safe
         URL. The parts are checked again before they do: a known Greenhouse API host, a valid
-        board token and a job number."""
+        source token and a job number."""
         job = str(external_id or "")
         if (
             api_host not in set(self.HOSTS.values())
@@ -182,15 +182,15 @@ class Greenhouse(EmployerSource):
             or not (job.isascii() and job.isdigit())
         ):
             return None
-        return self.questions(Board(self.source, str(api_host), str(token)), job)
+        return self.questions(Source(self.source, str(api_host), str(token)), job)
 
-    def questions(self, board: Board, external_id: str) -> dict[str, Any]:
+    def questions(self, source: Source, external_id: str) -> dict[str, Any]:
         """The job's application form: its questions, and its compliance and demographic ones."""
-        found: dict[str, Any] = fetch_json(f"{self._api(board)}/jobs/{external_id}?questions=true")
+        found: dict[str, Any] = fetch_json(f"{self._api(source)}/jobs/{external_id}?questions=true")
         return found
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
-        answer = fetch_json(f"{self._api(board)}/jobs?content=true")
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(f"{self._api(source)}/jobs?content=true")
         postings = []
         for job in answer.get("jobs") or []:
             title = _title(job.get("title"))
@@ -295,7 +295,7 @@ def _employer_posting(
 
 
 class Ashby(EmployerSource):
-    """An employer's board on Ashby, through its public job posting API.
+    """An employer's Source on Ashby, through its public job posting API.
 
     Source test, checked 2026-12-03 against the job posting API docs (updated 23 Oct 2026), the
     Customer Terms of Service (updated 29 Sep 2025) and the AI Terms (updated 2 Dec 2026). The
@@ -308,7 +308,7 @@ class Ashby(EmployerSource):
     date_field = "publishedAt"
     # Shown after the employer: "Northwind Labs on Ashby job board".
     credit_text = "on Ashby job board"
-    # The Apply link opens the posting on the employer's own board.
+    # The Apply link opens the posting on the employer's own careers page.
     apply_url_field = "jobUrl"
     HOSTS = {"jobs.ashbyhq.com": "api.ashbyhq.com"}
     WORKPLACES = {"OnSite": "On-site", "Remote": "Remote", "Hybrid": "Hybrid"}
@@ -320,8 +320,8 @@ class Ashby(EmployerSource):
         "Temporary": "Temporary",
     }
 
-    def credit_url(self, board: Board) -> str:
-        return f"https://jobs.ashbyhq.com/{board.token}"
+    def credit_url(self, source: Source) -> str:
+        return f"https://jobs.ashbyhq.com/{source.token}"
 
     def _place(self, name: Any, address: Any) -> str:
         """A location's name, with any city, region or country its address adds in brackets."""
@@ -339,9 +339,9 @@ class Ashby(EmployerSource):
             return ", ".join(extras)
         return f"{name} ({', '.join(extras)})" if extras else name
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
         answer = fetch_json(
-            f"https://{board.api_host}/posting-api/job-board/{board.token}?includeCompensation=true"
+            f"https://{source.api_host}/posting-api/job-board/{source.token}?includeCompensation=true"
         )
         postings = []
         for job in answer.get("jobs") or []:
@@ -372,7 +372,7 @@ class Ashby(EmployerSource):
 
 
 class Lever(EmployerSource):
-    """An employer's board on Lever, through its public Postings API.
+    """An employer's Source on Lever, through its public Postings API.
 
     Source test, checked 2026-12-03 against the Postings API README and the Terms of Service
     (updated 25 Aug 2023). The public API needs no key for reading, and its README says
@@ -384,7 +384,7 @@ class Lever(EmployerSource):
     date_field = "createdAt"
     # Shown after the employer: "Northwind Labs on Lever job board".
     credit_text = "on Lever job board"
-    # The Apply link opens the posting on the employer's own board.
+    # The Apply link opens the posting on the employer's own careers page.
     apply_url_field = "hostedUrl"
     HOSTS = {"jobs.lever.co": "api.lever.co", "jobs.eu.lever.co": "api.eu.lever.co"}
     WORKPLACES = {"on-site": "On-site", "remote": "Remote", "hybrid": "Hybrid"}
@@ -397,9 +397,9 @@ class Lever(EmployerSource):
         "per-hour-wage": "an hour",
     }
 
-    def credit_url(self, board: Board) -> str:
-        host = "jobs.eu.lever.co" if ".eu." in board.api_host else "jobs.lever.co"
-        return f"https://{host}/{board.token}"
+    def credit_url(self, source: Source) -> str:
+        host = "jobs.eu.lever.co" if ".eu." in source.api_host else "jobs.lever.co"
+        return f"https://{host}/{source.token}"
 
     def _posted_on(self, value: Any) -> date | None:
         """Lever's createdAt is milliseconds since 1970."""
@@ -410,8 +410,8 @@ class Lever(EmployerSource):
         except (OverflowError, OSError, ValueError):
             return None
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
-        answer = fetch_json(f"https://{board.api_host}/v0/postings/{board.token}?mode=json")
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
+        answer = fetch_json(f"https://{source.api_host}/v0/postings/{source.token}?mode=json")
         postings = []
         for job in answer if isinstance(answer, list) else []:
             title = _title(job.get("text"))
@@ -488,15 +488,15 @@ class Jobicy:
     STATUS_BATCH = 100
     # Jobicy's tag is 2 to 140 characters; commas mean any of them.
     MAX_TAG = 140
-    BOARD = Board("Jobicy", HOST, "remote-jobs")
+    SOURCE = Source("Jobicy", HOST, "remote-jobs")
 
-    def board(self, url: str) -> Board | None:
+    def source_at(self, url: str) -> Source | None:
         return None
 
-    def employer_name(self, board: Board) -> str:
+    def employer_name(self, source: Source) -> str:
         return "Jobicy"
 
-    def credit_url(self, board: Board) -> str:
+    def credit_url(self, source: Source) -> str:
         return f"https://{self.HOST}/"
 
     def _cleaned(self, roles: list[str]) -> list[str]:
@@ -523,7 +523,7 @@ class Jobicy:
             f"{self.MAX_TAG} characters of role names. Shorten or remove some to search them all."
         )
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
         tag = self.tag(roles or [])
         if len(tag) < 2:
             raise ValueError("Jobicy is searched by the roles in your Profile.")
@@ -610,7 +610,7 @@ class FourDayWeek:
     expires_when_missing = False
     API = "https://4dayweek.io/api/v2/jobs"
     HOST = "4dayweek.io"
-    BOARD = Board("4dayweek.io", HOST, "jobs")
+    SOURCE = Source("4dayweek.io", HOST, "jobs")
     # One call per role, for at most this many roles.
     MAX_ROLES = 5
     # q matches any one word anywhere, so a role's newest matches are read a page of 100 at a
@@ -627,13 +627,13 @@ class FourDayWeek:
     WORKPLACES = {"onsite": "On-site", "hybrid": "Hybrid", "remote": "Remote"}
     SCHEDULES = {"4_day_week": "4-day week"}
 
-    def board(self, url: str) -> Board | None:
+    def source_at(self, url: str) -> Source | None:
         return None
 
-    def employer_name(self, board: Board) -> str:
+    def employer_name(self, source: Source) -> str:
         return self.source
 
-    def credit_url(self, board: Board) -> str:
+    def credit_url(self, source: Source) -> str:
         return f"https://{self.HOST}/"
 
     def _roles(self, roles: list[str]) -> list[str]:
@@ -713,7 +713,7 @@ class FourDayWeek:
             credit_url=url,
         )
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
         wanted = self._roles(roles or [])[: self.MAX_ROLES]
         if not wanted:
             raise ValueError("4dayweek.io is searched by the roles in your Profile.")
@@ -760,7 +760,7 @@ class FourDayWeek:
 
 
 class Workable(EmployerSource):
-    """An employer's board on Workable, through its public jobs API.
+    """An employer's Source on Workable, through its public jobs API.
 
     Source test, checked 2026-12-03 against the public jobs API docs (updated 10 Jun 2025) and the
     Terms of Service (updated 24 Nov 2026). The API needs no key. The Terms are an agreement with
@@ -781,7 +781,7 @@ class Workable(EmployerSource):
     date_field = "published_on"
     # Shown after the employer: "Northwind Labs on Workable job board".
     credit_text = "on Workable job board"
-    # The Apply link opens the posting on the employer's own board.
+    # The Apply link opens the posting on the employer's own careers page.
     apply_url_field = "url"
     HOSTS = {"apply.workable.com": API_HOST}
     # An older careers page, northwind-labs.workable.com, redirects to apply.workable.com.
@@ -789,17 +789,17 @@ class Workable(EmployerSource):
     SUBDOMAIN_API_HOST = API_HOST
     RESERVED = frozenset({"www", "apply", "help", "jobs", "resources", "api", "careers", "blog"})
 
-    def _api(self, board: Board) -> str:
-        return f"https://{board.api_host}/api/v1/widget/accounts/{board.token}?details=true"
+    def _api(self, source: Source) -> str:
+        return f"https://{source.api_host}/api/v1/widget/accounts/{source.token}?details=true"
 
-    def employer_name(self, board: Board) -> str:
-        return self._named(fetch_json(self._api(board)).get("name"), board)
+    def employer_name(self, source: Source) -> str:
+        return self._named(fetch_json(self._api(source)).get("name"), source)
 
-    def credit_url(self, board: Board) -> str:
-        return f"https://apply.workable.com/{board.token}/"
+    def credit_url(self, source: Source) -> str:
+        return f"https://apply.workable.com/{source.token}/"
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
-        listing = fetch_json(self._api(board))
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
+        listing = fetch_json(self._api(source))
         postings = []
         for job in listing.get("jobs") or []:
             title = _title(job.get("title"))
@@ -833,7 +833,7 @@ class Workable(EmployerSource):
 
 
 class Recruitee(EmployerSource):
-    """An employer's board on Recruitee, through its public Careers Site API.
+    """An employer's Source on Recruitee, through its public Careers Site API.
 
     Source test, checked 2026-12-03 against the Careers Site API docs (updated 9 Jun 2025) and the
     Tellent Terms and Conditions (modified 15 Jun 2026). The API needs no key, and the Terms are
@@ -865,15 +865,15 @@ class Recruitee(EmployerSource):
     # The first flag set wins, should an offer set more than one.
     WORKPLACES = {"remote": "Remote", "hybrid": "Hybrid", "on_site": "On-site"}
 
-    def _api(self, board: Board) -> str:
-        return f"https://{board.token}.recruitee.com/api/offers/"
+    def _api(self, source: Source) -> str:
+        return f"https://{source.token}.recruitee.com/api/offers/"
 
-    def employer_name(self, board: Board) -> str:
-        offers = fetch_json(self._api(board)).get("offers") or []
-        return self._named(_dict(offers[0]).get("company_name") if offers else "", board)
+    def employer_name(self, source: Source) -> str:
+        offers = fetch_json(self._api(source)).get("offers") or []
+        return self._named(_dict(offers[0]).get("company_name") if offers else "", source)
 
-    def credit_url(self, board: Board) -> str:
-        return f"https://{board.token}.recruitee.com/"
+    def credit_url(self, source: Source) -> str:
+        return f"https://{source.token}.recruitee.com/"
 
     def _kind(self, code: Any) -> str:
         """An employment type code in words: "fulltime_permanent" -> "Full-time, permanent"."""
@@ -881,8 +881,8 @@ class Recruitee(EmployerSource):
         text = ", ".join(self.WORDS.get(word, word) for word in code.split("_") if word)
         return text[:1].upper() + text[1:]
 
-    def postings(self, board: Board, roles: list[str] | None = None) -> list[SourcePosting]:
-        listing = fetch_json(self._api(board))
+    def postings(self, source: Source, roles: list[str] | None = None) -> list[SourcePosting]:
+        listing = fetch_json(self._api(source))
         postings = []
         for offer in listing.get("offers") or []:
             title = _title(offer.get("title"))
@@ -968,13 +968,18 @@ ADAPTERS: dict[str, Adapter] = {
 }
 
 
+def adapter_for(name: str) -> Adapter:
+    """The adapter that reads a Source, by the name its Watchlist entry and postings store."""
+    return ADAPTERS[name]
+
+
 # Sources whose terms ask for copies to be deleted if they withdraw access.
 LICENSED = {adapter.source for adapter in ADAPTERS.values() if adapter.licensed}
 
 
-def find_board(url: str) -> Board | None:
+def find_source(url: str) -> Source | None:
     for adapter in ADAPTERS.values():
-        board = adapter.board(url)
-        if board:
-            return board
+        source = adapter.source_at(url)
+        if source:
+            return source
     return None
