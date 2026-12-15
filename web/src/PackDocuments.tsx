@@ -1,6 +1,5 @@
 import { createContext, useContext } from "react";
-import type { CSSProperties } from "react";
-import { ACCENTS, PHOTO_STYLE, splitDates } from "./labels";
+import { ACCENTS, splitDates } from "./labels";
 import type { AccentColour } from "./labels";
 
 export type EvidenceRef = {
@@ -36,7 +35,6 @@ type Props<T> = { signature: Signature; pair: Pair; accent: AccentColour } & T;
 // A white page, as the files print: the styled pair in the files' sans-serif font, the plain pair in serif.
 const pageClass = (pair: Pair) => `doc-page doc-${pair}`;
 
-const sectionHeading: CSSProperties = { margin: "12px 0 2px", borderBottom: "1px solid #52606d", fontSize: 14 };
 // The picked Claim, shared with each Claim in the documents; the screen passes it in as props.
 const ClaimPicker = createContext<{ selected: Claim | null; select: (claim: Claim) => void } | null>(null);
 
@@ -103,40 +101,35 @@ function Header({ signature: { name, contact }, pair, accent, photo = false }: P
   if (pair === "plain") {
     return (
       <>
-        {name && <b style={{ display: "block" }}>{name}</b>}
+        {name && <b className="doc-name-plain">{name}</b>}
         {contact && <div>{contact}</div>}
       </>
     );
   }
   const split = name ? name.lastIndexOf(" ") : -1;
   return (
-    <div style={{ textAlign: "center" }}>
+    <div className="doc-header">
       {(name || photo) && (
-        <div style={{ fontSize: 24, fontWeight: 700, fontFamily: "Calibri, sans-serif" }}>
-          {photo && <img src="/api/profile/photo" alt="Your photo" style={{ ...PHOTO_STYLE, marginRight: 8 }} />}
-          {name && split > 0 && <span style={{ color: "#333333" }}>{name.slice(0, split + 1)}</span>}
+        <div className="doc-name">
+          {photo && <img src="/api/profile/photo" alt="Your photo" className="photo" />}
+          {name && split > 0 && <span className="doc-first-names">{name.slice(0, split + 1)}</span>}
           {name && <span style={{ color: colour }}>{name.slice(split + 1)}</span>}
         </div>
       )}
-      {contact && <div style={{ borderBottom: `1px solid ${colour}`, paddingBottom: 2 }}>{contact}</div>}
+      {contact && (
+        <div className="doc-contact" style={{ borderBottomColor: colour }}>
+          {contact}
+        </div>
+      )}
     </div>
   );
 }
 
 function Heading({ text, pair, accent }: { text: string; pair: Pair; accent: AccentColour }) {
-  if (pair === "plain") return <h4 style={sectionHeading}>{text}</h4>;
+  if (pair === "plain") return <h4 className="doc-heading">{text}</h4>;
   const { text: colour, band } = ACCENTS[accent];
   return (
-    <h4
-      style={{
-        ...sectionHeading,
-        color: colour,
-        background: band,
-        borderBottom: `1px solid ${colour}`,
-        textAlign: "center",
-        textTransform: "uppercase",
-      }}
-    >
+    <h4 className="doc-heading doc-heading-styled" style={{ color: colour, background: band, borderBottomColor: colour }}>
       {text}
     </h4>
   );
@@ -145,7 +138,7 @@ function Heading({ text, pair, accent }: { text: string; pair: Pair; accent: Acc
 // Skills as the files set them: two columns of bullets when styled, one line when plain.
 function Skills({ skills, styled }: { skills: Claim[]; styled: boolean }) {
   return styled ? (
-    <ul style={{ columns: 2, margin: "4px 0", paddingLeft: 20 }}>
+    <ul className="doc-list doc-skills">
       {skills.map((skill) => (
         <li key={skill.text}>
           <ClaimText claim={skill} />
@@ -195,13 +188,13 @@ function Resume({ resume, signature, pair, accent }: Props<{ resume: NonNullable
             const [title, dates] = styled ? splitDates(role.heading.text) : [role.heading.text, null];
             return (
               <div key={role.heading.text}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <div className="doc-role">
                   <b>
                     <ClaimText claim={role.heading} label={title} />
                   </b>
                   {dates && <span>{dates}</span>}
                 </div>
-                <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
+                <ul className="doc-list">
                   {role.lines.map((line) => (
                     <li key={line.text}>
                       <ClaimText claim={line} />

@@ -745,6 +745,69 @@ a.btn {
   font-family: Calibri, sans-serif;
 }
 
+.doc-name-plain {
+  display: block;
+}
+
+.doc-header {
+  text-align: center;
+}
+
+.doc-name {
+  font-family: Calibri, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.doc-name .photo {
+  margin-right: 8px;
+}
+
+.doc-first-names {
+  color: #333333;
+}
+
+/* The styled pair's rules and headings take the Accent colour, set on each from the Profile. */
+.doc-contact {
+  padding-bottom: 2px;
+  border-bottom: 1px solid;
+}
+
+.doc-heading {
+  margin: 12px 0 2px;
+  border-bottom: 1px solid #52606d;
+  font-size: 14px;
+}
+
+.doc-heading-styled {
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.doc-list {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.doc-skills {
+  columns: 2;
+}
+
+.doc-role {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* A round photo, in the Profile and the resume's header. */
+.photo {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
 .pack-bottom {
   align-items: start;
 }

@@ -7,7 +7,7 @@ import { ConfirmDelete } from "./ConfirmDelete";
 import { PageHeader } from "./Frame";
 import { DeleteEverything, DeletionReportView } from "./DeleteEverything";
 import type { DeletionReport } from "./DeleteEverything";
-import { ACCENTS, PHOTO_STYLE } from "./labels";
+import { ACCENTS } from "./labels";
 import type { AccentColour } from "./labels";
 
 type Evidence = {
@@ -643,7 +643,7 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
               <div className="profile-block">
                 {profile?.photo_from_resume ? (
                   <p className="row small">
-                    <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} /> Your
+                    <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" className="photo" /> Your
                     resume's photo goes beside your name on your styled resume. It's never sent to an AI model.
                   </p>
                 ) : (
@@ -666,7 +666,7 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
                       <div className="stack">
                         {profile?.has_photo && (
                           <div className="row">
-                            <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" style={PHOTO_STYLE} />
+                            <img src={`/api/profile/photo?v=${photoVersion}`} alt="Your photo" className="photo" />
                             <button className="btn btn-small" onClick={removePhoto}>
                               Remove photo
                             </button>

@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 // A Match's Band, and its pill on Job Postings and the Funnel.
 export type Band = "High" | "Medium" | "Low";
 export const BAND_PILLS: Record<Band, string> = { High: "pill pill-green", Medium: "pill pill-amber", Low: "pill pill-red" };
@@ -45,15 +43,6 @@ export function splitDates(heading: string): [string, string | null] {
 export function dollars(cost: string, places = 4): string {
   return `$${Number(cost).toFixed(places)}`;
 }
-
-// The photo, small and round, as the styled resume sets it beside the name.
-export const PHOTO_STYLE: CSSProperties = {
-  width: 56,
-  height: 56,
-  borderRadius: "50%",
-  objectFit: "cover",
-  verticalAlign: "middle",
-};
 
 const DAY_MS = 86_400_000;
 // Automatic deletions are announced in their last week.

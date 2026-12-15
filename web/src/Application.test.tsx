@@ -510,7 +510,8 @@ describe("Application", () => {
 
     const photo = within(await screen.findByLabelText("Resume")).getByRole("img", { name: "Your photo" });
     expect(photo.getAttribute("src")).toBe("/api/profile/photo");
-    expect(photo.style.borderRadius).toBe("50%");
+    // Round by the stylesheet's photo class, which the screenshots check.
+    expect(photo.classList.contains("photo")).toBe(true);
     expect(within(screen.getByLabelText("Cover letter")).queryByRole("img")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Plain pair" }));

@@ -51,6 +51,27 @@ function draw(changes: { pair?: "styled" | "plain"; selected?: Claim | null; onS
 }
 
 describe("PackDocuments", () => {
+  it("sets only the Accent colour inline, with every fixed style in the stylesheet", () => {
+    for (const pair of ["styled", "plain"] as const) {
+      const { container } = render(
+        <PackDocuments
+          pack={pack}
+          signature={{ ...signature, has_photo: true }}
+          pair={pair}
+          accent="navy"
+          selected={null}
+          onSelect={() => {}}
+        />,
+      );
+      for (const element of container.querySelectorAll<HTMLElement>("[style]")) {
+        const set = Array.from({ length: element.style.length }, (_, i) => element.style[i]);
+        const fixed = set.filter((name) => name !== "color" && name !== "border-bottom-color" && !name.startsWith("background"));
+        expect(fixed, `${pair}: <${element.tagName.toLowerCase()} style="${element.getAttribute("style")}">`).toEqual([]);
+      }
+      cleanup();
+    }
+  });
+
   it("starts both documents with the name and contact line", () => {
     const { resume, letter } = draw();
     for (const document of [resume, letter]) {
