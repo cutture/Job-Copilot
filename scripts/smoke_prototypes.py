@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load every prototype layout in Chromium, fail on page errors, save screenshots.
+"""Load every prototype layout and state in Chromium, fail on page errors, save screenshots.
 
 Usage: smoke_prototypes.py [screenshot-dir]   Needs: pip install playwright && playwright install chromium
 """
@@ -43,6 +43,13 @@ def main():
                     errors.append(f"{html.name}: layout {i} rendered nothing")
                 if out:
                     page.screenshot(path=str(out / f"{html.stem}-{i}.png"), full_page=True)
+            # Each state a prototype offers, such as a first run or a failed Source.
+            for i in range(page.locator("[data-page]").count()):
+                page.locator("[data-page]").nth(i).click()
+                if not page.inner_text("#app").strip():
+                    errors.append(f"{html.name}: state {i} rendered nothing")
+                if out:
+                    page.screenshot(path=str(out / f"{html.stem}-state-{i}.png"), full_page=True)
             page.close()
         browser.close()
     server.shutdown()
