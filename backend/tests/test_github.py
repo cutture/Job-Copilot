@@ -77,7 +77,10 @@ def test_a_username_is_checked_before_github_is_asked(
     for bad in ("../orgs/x", "two words", "-dash", "a" * 40):
         assert client.post("/api/github", json={"username": bad}).status_code == 422, bad
     missing = client.post("/api/github", json={"username": "nobody-here"})
-    assert missing.status_code == 422 and "no user named nobody-here" in missing.json()["detail"]
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == (
+        "GitHub has no user named nobody-here. Check the username's spelling, then Connect again."
+    )
 
 
 def test_github_unavailable_says_to_try_later(

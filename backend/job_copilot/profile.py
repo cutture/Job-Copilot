@@ -683,7 +683,11 @@ def upload_photo(file: UploadFile, user_id: UserId) -> Profile:
             (photo, user_id),
         ).fetchone()
     if saved is None:
-        raise HTTPException(409, "Your resume's own photo is used, so there's none to add.")
+        raise HTTPException(
+            409,
+            "Your resume's own photo is used, so there's none to add. To use a different photo, "
+            "upload your resume without one, then add it.",
+        )
     return get_profile(user_id)
 
 

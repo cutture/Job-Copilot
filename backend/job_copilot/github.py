@@ -104,7 +104,11 @@ def _read(user_id: UUID, username: str) -> Profile:
     try:
         repos = fetch_repos(username)
     except NoSuchUser as error:
-        raise HTTPException(422, f"GitHub has no user named {username}.") from error
+        raise HTTPException(
+            422,
+            f"GitHub has no user named {username}. "
+            "Check the username's spelling, then Connect again.",
+        ) from error
     except Moved as error:
         raise HTTPException(
             422, f"GitHub says {username} moved. Enter the account's new username."

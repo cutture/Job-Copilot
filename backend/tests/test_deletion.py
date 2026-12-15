@@ -125,7 +125,8 @@ def test_deleting_a_pack_keeps_the_application_which_can_get_a_new_pack(
     assert client.post(f"{base}/pack").json()["pack"]["status"] == "generating"
     run_worker()
     assert client.get(base).json()["pack"]["status"] == "ready"
-    assert client.post(f"{base}/pack").status_code == 409
+    already = client.post(f"{base}/pack")
+    assert already.status_code == 409 and "Reload the page to see it" in already.json()["detail"]
 
 
 def test_a_pack_saved_before_sections_still_opens_downloads_and_takes_deletions(

@@ -273,7 +273,10 @@ export function EvalRuns() {
     error: planError,
     change: changePlan,
   } = useResource<EvalPlan>("/api/eval-plan", "We couldn't load when the next Eval Run happens. Try refreshing the page.");
-  const counted = useResource<KeptCounts>("/api/kept-claims", "We couldn't count kept Claims.");
+  const counted = useResource<KeptCounts>(
+    "/api/kept-claims",
+    "We couldn't count kept Claims. Refresh the page, or try again later.",
+  );
   const kept = counted.data ?? (counted.error || null);
 
   // Picking the run already open fetches it again, as it may have moved on.

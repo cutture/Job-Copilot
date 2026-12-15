@@ -88,7 +88,9 @@ def test_requests_add_up_and_back_to_previous_version_undoes_one_at_a_time(
     assert back["reviewed"] is False
     first = client.post(f"/api/applications/{application_id}/previous").json()["pack"]
     assert (first["version"], first["change_requests"], first["has_previous"]) == (1, [], False)
-    assert client.post(f"/api/applications/{application_id}/previous").status_code == 409
+    none_before = client.post(f"/api/applications/{application_id}/previous")
+    assert none_before.status_code == 409
+    assert "delete this Pack and write a new one" in none_before.json()["detail"]
 
 
 def test_going_back_while_a_version_is_written_cancels_it(
@@ -146,7 +148,9 @@ def test_change_requests_are_checked_and_stop_once_submitted(
     review(client, application_id)
     client.post(f"/api/applications/{application_id}/submitted")
     assert ask(client, application_id, SHORTER).status_code == 409
-    assert client.post(f"/api/applications/{application_id}/previous").status_code == 409
+    sent = client.post(f"/api/applications/{application_id}/previous")
+    assert sent.status_code == 409
+    assert "download its files and record its Outcome" in sent.json()["detail"]
 
 
 def test_a_request_never_sends_the_name_or_contact_line_to_a_model(

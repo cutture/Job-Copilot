@@ -69,7 +69,8 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
 
 UNSAVED_DRAFT = "This Pack was written before Claims could be kept. Write a new Pack to keep it."
 NOT_KEPT = "This Claim isn't kept. Reload the page to see the Pack as it is now."
-KEEPS_SENT_PACK = "A Submitted Application keeps the Pack you sent."
+SENT = "You can still download its files and record its Outcome."
+KEEPS_SENT_PACK = f"A Submitted Application keeps the Pack you sent. {SENT}"
 NOT_LISTED = "This Claim is no longer listed. Refresh the page to see the Pack as it is now."
 PACK_CHANGED = "This Application Pack changed meanwhile. Look again, then try again."
 
@@ -443,7 +444,9 @@ def request_changes(conn: Any, user_id: UUID, application_id: UUID, request: str
 def start_new_pack(conn: Any, user_id: UUID, application_id: UUID) -> None:
     """Start a new Pack for an Application whose Pack was deleted."""
     if latest_pack(conn, user_id, application_id)["id"] is not None:
-        raise HTTPException(409, "This Application already has an Application Pack.")
+        raise HTTPException(
+            409, "This Application already has an Application Pack. Reload the page to see it."
+        )
     start(conn, user_id, application_id)
 
 
@@ -518,7 +521,11 @@ def go_back(conn: Any, user_id: UUID, application_id: UUID) -> None:
         raise HTTPException(409, KEEPS_SENT_PACK)
     earlier = version_before(conn, user_id, application_id, pack["version"])
     if earlier is None:
-        raise HTTPException(409, "This is the Pack's first version, so there's none before it.")
+        raise HTTPException(
+            409,
+            "This is the Pack's first version, so there's none before it. To start again, "
+            "delete this Pack and write a new one.",
+        )
     conn.execute(
         "DELETE FROM application_packs WHERE id = %s AND user_id = %s", (pack["id"], user_id)
     )
@@ -534,7 +541,7 @@ def set_reviewed(conn: Any, user_id: UUID, application_id: UUID, reviewed: bool)
     pack = latest_pack(conn, user_id, application_id)
     check_ready(pack)
     if pack["submitted_at"] is not None:
-        raise HTTPException(409, "This Application is Submitted, so its review stays.")
+        raise HTTPException(409, f"This Application is Submitted, so its review stays. {SENT}")
     conn.execute(
         "UPDATE application_packs SET reviewed_at = %s WHERE id = %s AND user_id = %s",
         (datetime.now(UTC) if reviewed else None, pack["id"], user_id),

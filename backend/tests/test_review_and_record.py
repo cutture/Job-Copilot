@@ -97,7 +97,9 @@ def test_a_reviewed_pack_downloads_clean_files_then_is_submitted_and_gets_an_out
     assert cost is not None and Decimal(row["cost_usd"]) == cost[0] > 0
 
     # The review stays once the Application is Submitted.
-    assert client.put(f"{base}/review", json={"reviewed": False}).status_code == 409
+    stays = client.put(f"{base}/review", json={"reviewed": False})
+    assert stays.status_code == 409
+    assert "download its files and record its Outcome" in stays.json()["detail"]
 
 
 def test_the_name_and_contact_line_never_reach_a_model(

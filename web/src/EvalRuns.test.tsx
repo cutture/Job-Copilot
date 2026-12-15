@@ -174,7 +174,7 @@ describe("EvalRuns", () => {
     // A count that couldn't be read claims nothing.
     fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2 });
     render(<EvalRuns />);
-    expect(await screen.findByText("We couldn't count kept Claims.")).toBeTruthy();
+    expect(await screen.findByText("We couldn't count kept Claims. Refresh the page, or try again later.")).toBeTruthy();
     expect(screen.queryByText("No Applications yet.")).toBeNull();
   });
 

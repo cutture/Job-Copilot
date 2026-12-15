@@ -401,7 +401,7 @@ describe("GitHub", () => {
   it("says why GitHub couldn't be read", async () => {
     fakeApi({
       ...routes(),
-      "POST /api/github": new Response(JSON.stringify({ detail: "GitHub has no user named nobody-here." }), {
+      "POST /api/github": new Response(JSON.stringify({ detail: "GitHub has no user named nobody-here. Check the username's spelling, then Connect again." }), {
         status: 422,
       }),
     });
@@ -410,6 +410,6 @@ describe("GitHub", () => {
     fireEvent.change(await screen.findByLabelText("GitHub username"), { target: { value: "nobody-here" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("no user named nobody-here");
+    expect((await screen.findByRole("alert")).textContent).toContain("Check the username's spelling, then Connect again.");
   });
 });
