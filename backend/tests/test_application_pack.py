@@ -58,7 +58,8 @@ def write(provider: FakeProvider, ids: dict[str, int], **answers: str) -> None:
             claim("Python", py),
             claim("Kubernetes"),
             claim("FastAPI", py),
-            {"text": "Rust", "evidence": [True]},
+            # A naive check takes 3.0 for Evidence 3; only whole numbers count.
+            {"text": "Rust", "evidence": [True, float(py)]},
             claim(TOO_LONG, rag),
         ],
         "experience": [
@@ -94,7 +95,7 @@ def write(provider: FakeProvider, ids: dict[str, int], **answers: str) -> None:
         judgement("s0", "reworded", py),
         judgement("s1", "not_a_claim"),
         # s2 gets no judgement.
-        judgement("s3", "reworded", True),
+        judgement("s3", "reworded", True, float(py)),
         judgement("e0", "reworded", py),
         judgement("e0b0", "reworded", rag),
         judgement("e0b1", "stretched", team),
@@ -228,7 +229,7 @@ def test_verification_removes_stretched_and_invented_claims_and_lists_them(
         # A resume line always states something about the person.
         "Kubernetes": "invented",
         "FastAPI": "unchecked",
-        # true isn't an Evidence number, so nothing supports it.
+        # Neither true nor 3.0 is an Evidence number, so nothing supports it.
         "Rust": "invented",
         too_long: "unchecked",
         "Led a team of six engineers": "stretched",

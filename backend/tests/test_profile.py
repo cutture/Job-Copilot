@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.api import app, current_user_id
-from job_copilot.profile import confirmed_evidence
+from job_copilot.profile import cited_numbers, confirmed_evidence
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_rating import set_profile
 
@@ -511,3 +511,10 @@ def test_an_item_read_with_a_mask_in_it_is_not_added_as_evidence(
     worker.run_once()
 
     assert [e["text"] for e in evidence(client)] == EXTRACTED
+
+
+def test_only_whole_numbers_of_the_evidence_given_are_cited() -> None:
+    evidence = {1: "a", 2: "b", 3: "c"}
+    assert cited_numbers([True, "2", 2.0, 3, 3, 9, None], evidence) == [3]
+    assert cited_numbers("1", evidence) == []
+    assert cited_numbers(None, evidence) == []

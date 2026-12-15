@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import profile, rating, worker
+from job_copilot import rating, worker
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 
@@ -431,10 +431,3 @@ def test_only_whole_numbers_of_confirmed_evidence_are_cited(
     assert by_name["Retrieval"]["result"] == "missing"
     # An unreadable citation is ignored, not the Requirement.
     assert by_name["Evaluation suites"]["result"] == "missing"
-
-
-def test_the_citation_rule_keeps_whole_numbers_of_the_evidence_given() -> None:
-    evidence = {1: "a", 2: "b", 3: "c"}
-    assert profile.cited_numbers([True, "2", 2.0, 3, 3, 9, None], evidence) == [3]
-    assert profile.cited_numbers("1", evidence) == []
-    assert profile.cited_numbers(None, evidence) == []
