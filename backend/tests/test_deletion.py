@@ -184,7 +184,10 @@ def test_a_submitted_applications_pack_stays_with_it(
     refused = client.delete(f"{base}/pack")
 
     assert refused.status_code == 409
-    assert "Delete the Application" in refused.json()["detail"]
+    assert refused.json()["detail"] == (
+        "A Submitted Application keeps the Pack you submitted. "
+        "Delete the Application to delete its Pack."
+    )
     assert client.get(base).json()["pack"]["status"] == "ready"
 
 

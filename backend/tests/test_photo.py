@@ -74,7 +74,9 @@ def test_a_resumes_own_photo_is_used_without_asking(
     # There's nothing to add while the resume's own photo is used.
     refused = client.post("/api/profile/photo", files={"file": ("me.png", image())})
     assert refused.status_code == 409
-    assert "upload your resume without one" in refused.json()["detail"]
+    detail = refused.json()["detail"]
+    assert "upload a copy of your resume without a photo" in detail
+    assert "Evidence you've confirmed stays" in detail
 
 
 def test_without_a_photo_in_the_resume_there_is_none_until_the_person_adds_one(

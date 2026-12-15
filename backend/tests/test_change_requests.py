@@ -150,7 +150,10 @@ def test_change_requests_are_checked_and_stop_once_submitted(
     assert ask(client, application_id, SHORTER).status_code == 409
     sent = client.post(f"/api/applications/{application_id}/previous")
     assert sent.status_code == 409
-    assert "download its files and record its Outcome" in sent.json()["detail"]
+    assert sent.json()["detail"] == (
+        "A Submitted Application keeps the Pack you submitted. "
+        "You can still download its files and record its Outcome."
+    )
 
 
 def test_a_request_never_sends_the_name_or_contact_line_to_a_model(
