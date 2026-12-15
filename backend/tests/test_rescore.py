@@ -328,3 +328,23 @@ def test_a_match_marked_before_changes_were_recorded_stays_unexplained(
     # What changed before isn't known, so "added" alone would say too little.
     assert profile_change_of(client, posting_id) is None
     assert listed(client, posting_id)["match"]["profile_changed"] is True
+
+
+def test_a_rescore_never_takes_a_number_written_as_text_for_evidence(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting, evidence_id = rated(client, provider)
+    add_evidence(client, "Shipped search ranking")
+    provider.steps["rating"] = json.dumps(
+        {
+            "requirements": [
+                {"id": n, "result": "met", "evidence": [str(evidence_id)]} for n in range(3)
+            ]
+        }
+    )
+    client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
+    run_worker()
+
+    match = listed(client, posting["id"])["match"]
+    judged = [r for r in match["requirements"] if r["profile_field"] != "languages"]
+    assert [r["result"] for r in judged] == ["missing"] * 3

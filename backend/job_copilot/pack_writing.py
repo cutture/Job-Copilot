@@ -190,24 +190,15 @@ def _writing_task(state: PackState, task: str, kinds: set[str] | None = None) ->
     return written
 
 
-def _cited(item: dict[str, Any], evidence: dict[int, Any]) -> list[int]:
-    """Exact check: only Confirmed Evidence can be cited, by its number."""
-    cited = item.get("evidence")
-    numbers = cited if isinstance(cited, list) else []
-    return [
-        n
-        for n in dict.fromkeys(numbers)
-        if isinstance(n, int) and not isinstance(n, bool) and n in evidence
-    ]
-
-
 def _draft(raw: Any, claim_id: str, evidence: dict[int, Any]) -> DraftClaim | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
         return None
     text = strip_controls(raw["text"])
     if not text or PERSONAL_FIELDS.search(text):
         return None
-    return DraftClaim(id=claim_id, text=text, evidence=_cited(raw, evidence))
+    return DraftClaim(
+        id=claim_id, text=text, evidence=profile.cited_numbers(raw.get("evidence"), evidence)
+    )
 
 
 def draft_claims(items: Any, prefix: str, evidence: dict[int, Any]) -> list[DraftClaim]:
@@ -379,7 +370,9 @@ def _judgements(
     for item in answer.get("statements") or [] if isinstance(answer, dict) else []:
         if isinstance(item, dict) and item.get("id") in asked and item.get("verdict") in VERDICTS:
             verdict = cast(Verdict, item["verdict"])
-            judgements.setdefault(item["id"], (verdict, _cited(item, evidence)))
+            judgements.setdefault(
+                item["id"], (verdict, profile.cited_numbers(item.get("evidence"), evidence))
+            )
     return judgements
 
 

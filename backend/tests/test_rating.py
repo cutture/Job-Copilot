@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, worker
+from job_copilot import profile, rating, worker
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 
@@ -405,3 +405,36 @@ def test_a_role_offer_is_recognised_however_it_is_named(name: str) -> None:
 )
 def test_a_skill_or_a_place_is_never_taken_for_a_role_offer(name: str) -> None:
     assert not rating.ROLE_OFFER_PATTERN.fullmatch(name)
+
+
+def test_only_whole_numbers_of_confirmed_evidence_are_cited(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    set_profile(client)
+    real, as_text, as_float = (add_evidence(client, f"Shipped system {n}") for n in range(3))
+    cited = [str(as_text), float(as_float), real]
+    odd = requirement("Evaluation suites", QUOTES[2], evidence=["x"])
+
+    posting = rate_posting(
+        client,
+        provider,
+        answer(
+            requirement("Python", QUOTES[0], evidence=cited),
+            requirement("Retrieval", QUOTES[1], evidence=[str(real)]),
+            odd,
+        ),
+    )
+
+    by_name = {r["requirement"]: r for r in posting["match"]["requirements"]}
+    assert by_name["Python"]["evidence"] == ["Shipped system 0"]
+    # Cited only by a number written as text: nothing supports it.
+    assert by_name["Retrieval"]["result"] == "missing"
+    # An unreadable citation is ignored, not the Requirement.
+    assert by_name["Evaluation suites"]["result"] == "missing"
+
+
+def test_the_citation_rule_keeps_whole_numbers_of_the_evidence_given() -> None:
+    evidence = {1: "a", 2: "b", 3: "c"}
+    assert profile.cited_numbers([True, "2", 2.0, 3, 3, 9, None], evidence) == [3]
+    assert profile.cited_numbers("1", evidence) == []
+    assert profile.cited_numbers(None, evidence) == []

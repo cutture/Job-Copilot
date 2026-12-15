@@ -21,6 +21,7 @@ from job_copilot.evidence_changes import ProfileChange
 from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
+    cited_numbers,
     confirmed_evidence,
     ensure_profile,
     numbered_evidence,
@@ -129,7 +130,8 @@ class _Requirement(BaseModel):
     kind: bands.Kind
     quote: str
     result: bands.Result
-    evidence: list[int] = []
+    # Read as it came: only whole numbers count, and an odd one mustn't drop the Requirement.
+    evidence: Any = None
     gap: str | None = None
     profile_field: str | None = None
     years_required: float | None = None
@@ -191,7 +193,7 @@ def _years(value: float) -> str:
 def _judge(
     raw: _Requirement, quote: str, evidence: dict[int, str], facts: dict[str, Any], asks: list[str]
 ) -> RequirementView:
-    cited_ids = [i for i in dict.fromkeys(raw.evidence) if i in evidence]
+    cited_ids = cited_numbers(raw.evidence, evidence)
     cited = [evidence[i] for i in cited_ids]
     result, gap = raw.result, raw.gap
     fact = raw.profile_field if raw.profile_field in FACT_NAMES else None

@@ -314,6 +314,13 @@ def numbered_evidence(user_id: UUID, texts: Mapping[int, str]) -> list[dict[str,
     return [{"number": n, "text": for_model(text, name, contact)} for n, text in texts.items()]
 
 
+def cited_numbers(numbers: Any, evidence: Mapping[int, Any]) -> list[int]:
+    """The Evidence a model's answer cites: whole numbers given to it, each once. True, "2" and
+    2.0 cite nothing, so a model can't make a Requirement or Claim look supported by accident."""
+    whole = [n for n in numbers if type(n) is int] if isinstance(numbers, list) else []
+    return [n for n in dict.fromkeys(whole) if n in evidence]
+
+
 def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
     version = payload.get("resume_version")
     with connect() as conn:
