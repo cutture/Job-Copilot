@@ -68,13 +68,14 @@ def add_to_watchlist(entry: NewWatchlistEntry, user_id: UserId) -> WatchlistEntr
         raise HTTPException(
             422, f"This careers page isn't supported yet. Supported Sources: {supported}."
         )
-    adapter = sources.adapter_for(source.adapter)
+    adapter = sources.adapter_for(source.adapter_name)
     try:
         name = adapter.employer_name(source)
     except (httpx.HTTPError, ValueError, AttributeError):
         raise HTTPException(
             422,
-            f"We couldn't find that employer on {source.adapter}. Check the URL and try again.",
+            f"We couldn't find that employer on {source.adapter_name}. "
+            "Check the URL and try again.",
         ) from None
     return _add_entry(user_id, source, name)
 
@@ -85,7 +86,7 @@ def _add_entry(user_id: UUID, source: sources.Source, name: str) -> WatchlistEnt
             f"""INSERT INTO watchlist (user_id, source, api_host, token, name)
                 VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
                 RETURNING {WATCHLIST_FIELDS}""",
-            (user_id, source.adapter, source.api_host, source.token, name),
+            (user_id, source.adapter_name, source.api_host, source.token, name),
         ).fetchone()
     if row is None:
         raise HTTPException(409, f"{name} is already on your Watchlist.")
@@ -213,7 +214,7 @@ def _save_postings(
     window: int,
     search_id: int | None = None,
 ) -> None:
-    adapter = sources.adapter_for(source.adapter)
+    adapter = sources.adapter_for(source.adapter_name)
     source_credit_url = adapter.credit_url(source)
     today = datetime.now(UTC).date()
     # Postings the person deleted stay deleted.
@@ -221,7 +222,7 @@ def _save_postings(
         row["external_id"]
         for row in conn.execute(
             "SELECT external_id FROM deleted_postings WHERE user_id = %s AND source = %s",
-            (user_id, source.adapter),
+            (user_id, source.adapter_name),
         ).fetchall()
     }
     # Postings already stored are skipped in one query rather than one insert each. The insert
@@ -231,7 +232,7 @@ def _save_postings(
         for row in conn.execute(
             """SELECT external_id FROM job_postings
                WHERE user_id = %s AND source = %s AND external_id = ANY(%s)""",
-            (user_id, source.adapter, [posting.external_id for posting in found]),
+            (user_id, source.adapter_name, [posting.external_id for posting in found]),
         ).fetchall()
     }
     # Newest first, so a search's two Nearby postings are the newest ones it finds.
@@ -246,7 +247,7 @@ def _save_postings(
         new.append(
             (
                 user_id,
-                source.adapter,
+                source.adapter_name,
                 posting.title,
                 posting.text,
                 entry["id"],
@@ -303,7 +304,7 @@ def _save_postings(
             closed = adapter.closed([row["external_id"] for row in held])
         except Exception as error:
             # The new postings are still kept; closed ones are found on a later search.
-            log.warning("Status check on %s failed: %s", source.adapter, type(error).__name__)
+            log.warning("Status check on %s failed: %s", source.adapter_name, type(error).__name__)
             closed = set()
         if closed:
             conn.execute(

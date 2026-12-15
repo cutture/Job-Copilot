@@ -62,7 +62,7 @@ def saved(source: str) -> Any:
                     "Not found", request=request, response=httpx.Response(404, request=request)
                 )
         else:
-            # Greenhouse answers its source's name apart from its jobs; the others list jobs only.
+            # Greenhouse answers its employer's name apart from its jobs; the others list jobs only.
             names_itself = (folder / "board.json").exists()
             name = "board.json" if names_itself and "/jobs" not in url else "jobs.json"
         return json.loads((folder / name).read_text(encoding="utf-8"))
@@ -71,7 +71,7 @@ def saved(source: str) -> Any:
 
 
 def source_of(adapter: sources.Adapter) -> sources.Source:
-    """The adapter's invented saved source: from a careers URL, or the feed's own."""
+    """The adapter's invented saved Source: from a careers URL, or the feed's own."""
     if adapter.reads_careers_urls:
         source = sources.find_source(CAREERS_URLS[adapter.source])
         assert source is not None
@@ -85,7 +85,7 @@ def source_of(adapter: sources.Adapter) -> sources.Source:
 def adapter(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> sources.Adapter:
     source: str = request.param
     monkeypatch.setattr(sources, "fetch_json", saved(source))
-    return sources.ADAPTERS[source]
+    return sources.adapter_for(source)
 
 
 def test_every_adapter_has_saved_responses_and_a_careers_url_when_it_reads_one() -> None:
@@ -104,7 +104,7 @@ def test_an_adapter_declares_its_rules(adapter: sources.Adapter) -> None:
 def test_an_adapter_reads_its_source_and_credit_link(adapter: sources.Adapter) -> None:
     source = source_of(adapter)
 
-    assert source.adapter == adapter.source
+    assert source.adapter_name == adapter.source
     if adapter.reads_careers_urls:
         assert adapter.employer_name(source) == "Northwind Labs"
     assert adapter.credit_url(source).startswith("https://")
@@ -209,7 +209,7 @@ def test_greenhouse_careers_urls_are_recognised(url: str, token: str, api_host: 
     found = sources.find_source(url)
 
     assert found is not None
-    assert (found.adapter, found.token, found.api_host) == ("Greenhouse", token, api_host)
+    assert (found.adapter_name, found.token, found.api_host) == ("Greenhouse", token, api_host)
 
 
 @pytest.mark.parametrize(
@@ -255,7 +255,7 @@ def test_ashby_and_lever_careers_urls_are_recognised(
     found = sources.find_source(url)
 
     assert found is not None
-    assert (found.adapter, found.token, found.api_host) == (source, token, api_host)
+    assert (found.adapter_name, found.token, found.api_host) == (source, token, api_host)
 
 
 def test_an_employers_name_comes_tidied_from_its_careers_url() -> None:
@@ -337,7 +337,7 @@ def test_workable_and_recruitee_careers_urls_are_recognised(
     found = sources.find_source(url)
 
     assert found is not None
-    assert (found.adapter, found.token) == (source, token)
+    assert (found.adapter_name, found.token) == (source, token)
 
 
 def test_workable_dates_by_published_on_and_leaves_hidden_locations_out(

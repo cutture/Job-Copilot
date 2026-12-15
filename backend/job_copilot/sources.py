@@ -1,7 +1,7 @@
 """Sources: one small adapter for each kind of Source, each declaring its rules.
 
-The search job enforces the declared rules centrally. The app only calls each source's public
-API at fixed hosts, so a pasted careers URL is read for its source name and never fetched.
+The search job enforces the declared rules centrally. The app only calls each Source's public
+API at fixed hosts, so a pasted careers URL is read for its token and never fetched.
 """
 
 import html
@@ -31,7 +31,7 @@ def fetch_json(url: str) -> Any:
 
 @dataclass(frozen=True)
 class Source:
-    adapter: str
+    adapter_name: str
     api_host: str
     token: str
 
@@ -130,11 +130,11 @@ class EmployerSource:
         return _title(name) or self._name_from_url(source)
 
     def closed(self, external_ids: list[str]) -> set[str]:
-        """An employer's Source closes postings by leaving them off its list, so none are asked."""
+        """An employer's Source closes postings by leaving them off its list; it's never asked."""
         return set()
 
     def note(self, roles: list[str]) -> str | None:
-        """A source is searched whole, so roles never limit it."""
+        """A Source is searched whole, so roles never limit it."""
         return None
 
 
@@ -174,7 +174,7 @@ class Greenhouse(EmployerSource):
     def form(self, api_host: object, token: object, external_id: object) -> dict[str, Any] | None:
         """A saved posting's application form, or None when what was saved can't make a safe
         URL. The parts are checked again before they do: a known Greenhouse API host, a valid
-        source token and a job number."""
+        Source token and a job number."""
         job = str(external_id or "")
         if (
             api_host not in set(self.HOSTS.values())

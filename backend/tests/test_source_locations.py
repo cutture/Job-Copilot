@@ -21,7 +21,7 @@ NOW = datetime.now(UTC)
 def fresh_listing(source: str) -> Any:
     """The saved listing with every posting published today, so the Search Window keeps them."""
     listing = json.loads((SAVED / source.lower() / "jobs.json").read_text(encoding="utf-8"))
-    field = sources.ADAPTERS[source].date_field
+    field = sources.adapter_for(source).date_field
     jobs = (listing.get("jobs") or listing["offers"]) if isinstance(listing, dict) else listing
     for job in jobs:
         # Each date in the format its Source uses: Lever's are milliseconds, the others' text.
@@ -48,7 +48,7 @@ def test_a_posting_whose_second_location_is_preferred_passes_filter(
     first_place: str,
 ) -> None:
     monkeypatch.setattr(sources, "fetch_json", lambda url: fresh_listing(source))
-    monkeypatch.setattr(sources.ADAPTERS[source], "poll_interval", timedelta(seconds=0))
+    monkeypatch.setattr(sources.adapter_for(source), "poll_interval", timedelta(seconds=0))
     prefer(client, location_arrangements=["hybrid", "on_site"], location_places=["San Francisco"])
     added = client.post("/api/watchlist", json={"url": CAREERS_URLS[source]})
     assert added.status_code == 201 and added.json()["name"] == "Northwind Labs"
