@@ -349,9 +349,9 @@ def _kinds(ids: list[str]) -> dict[str, int]:
 
 
 def _judgements(
-    state: PackState, statements: list[dict[str, str]]
+    state: PackState, lines: list[dict[str, str]]
 ) -> dict[str, tuple[Verdict, list[int]]]:
-    """Verification's verdict and cited Evidence for each statement it judged."""
+    """Verification's verdict and cited Evidence for each line it judged."""
     evidence = state["evidence"]
     answer, _ = gateway.ask_json(
         state["user_id"],
@@ -360,12 +360,13 @@ def _judgements(
         {
             "task": "verify",
             "evidence": numbered_evidence(state["user_id"], evidence),
-            "statements": statements,
+            # The model's key is still "statements", as the prompt asks for it.
+            "statements": lines,
         },
         VERIFY_MAX_OUTPUT_TOKENS,
         application_id=state["application_id"],
     )
-    asked = {s["id"] for s in statements}
+    asked = {line["id"] for line in lines}
     judgements: dict[str, tuple[Verdict, list[int]]] = {}
     for item in answer.get("statements") or [] if isinstance(answer, dict) else []:
         if isinstance(item, dict) and item.get("id") in asked and item.get("verdict") in VERDICTS:
@@ -397,7 +398,7 @@ def verify(state: PackState) -> PackState:
 
     checked = [d for d in in_resume + in_letter if d["id"] not in removed]
     resume_ids = {d["id"] for d in in_resume}
-    statements = [
+    lines = [
         {
             "id": d["id"],
             "part": "resume" if d["id"] in resume_ids else "cover letter",
@@ -405,15 +406,15 @@ def verify(state: PackState) -> PackState:
         }
         for d in checked
     ]
-    judgements = _judgements(state, statements)
+    judgements = _judgements(state, lines)
     # Verification sometimes leaves a few lines out, or gives one an unknown verdict; it's asked
     # once more about only those. An unusable first answer leaves every line out, so the second
     # call checks the whole Pack again.
     # ponytail: with the step's retry on an unreadable answer, Verification can be called up to
     # four times for one Pack; cap the retry if that cost shows up.
-    skipped = [s for s in statements if s["id"] not in judgements]
+    skipped = [line for line in lines if line["id"] not in judgements]
     if skipped:
-        ids = [s["id"] for s in skipped]
+        ids = [line["id"] for line in skipped]
         log.warning(
             "Verification left %d line%s unjudged: %s",
             len(ids),
