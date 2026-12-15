@@ -120,6 +120,8 @@ def merged_headings(*lists: list[str]) -> list[str]:
 
 # A long resume can need thousands of tokens of items, and a cut-off answer isn't valid JSON.
 EXTRACTION_MAX_OUTPUT_TOKENS = 8000
+# A two-page resume's text, for naming who would read one before any is uploaded.
+TYPICAL_RESUME_CHARS = 8000
 NOT_READABLE = "We couldn't read this file. Upload a PDF or DOCX resume."
 
 
@@ -486,7 +488,7 @@ class Preferences(BaseModel):
         return _clean_list(values) or ["English"]
 
 
-class Provider(BaseModel):
+class ModelProvider(BaseModel):
     name: str
     policy_url: str
 
@@ -502,7 +504,7 @@ class Profile(Preferences):
     github_username: str | None
     evidence: list[EvidenceItem]
     # Who would read a resume uploaded now; None when no model can.
-    resume_reader: Provider | None
+    resume_reader: ModelProvider | None
 
 
 class NewEvidence(BaseModel):
@@ -553,12 +555,17 @@ def get_profile(user_id: UserId) -> Profile:
     )
 
 
-def resume_reader(user_id: UUID) -> Provider | None:
-    model = gateway.model_now(user_id, "resume_evidence")
+def resume_reader(user_id: UUID) -> ModelProvider | None:
+    """Who would read a resume uploaded now: the model a typical one's reading would go to, by the
+    same rules as the real call, a paid one only if that reading fits under the cap."""
+    chars = len(EXTRACTION_PROMPT) + TYPICAL_RESUME_CHARS
+    model = gateway.estimate(
+        user_id, "resume_evidence", [(chars, EXTRACTION_MAX_OUTPUT_TOKENS)]
+    ).model
     if model is None:
         return None
-    name, policy_url = gateway.DATA_POLICIES[model.split("/", 1)[0]]
-    return Provider(name=name, policy_url=policy_url)
+    name, policy_url = gateway.data_policy(model)
+    return ModelProvider(name=name, policy_url=policy_url)
 
 
 @router.put("/api/profile")

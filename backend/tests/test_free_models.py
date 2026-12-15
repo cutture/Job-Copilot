@@ -408,8 +408,9 @@ def test_the_profile_names_the_provider_that_would_read_the_resume_now(
 ) -> None:
     assert resume_reader(client) == ANTHROPIC
 
-    # At the cap, a paid model isn't used, and Groq waits for Zero Data Retention.
-    spend(SEEDED_USER_ID, "10")
+    # With less left under the cap than a resume's reading costs, a paid model isn't used, and
+    # Groq waits for Zero Data Retention.
+    spend(SEEDED_USER_ID, "9.9999")
     assert resume_reader(client) is None
     confirm_groq_zdr(client)
     assert resume_reader(client) == GROQ
@@ -424,4 +425,5 @@ def test_the_profile_names_the_provider_that_would_read_the_resume_now(
 
 def test_every_provider_that_may_read_personal_data_has_a_data_policy() -> None:
     personal = {m for m in gateway.MODEL_NAMES if gateway.eligible(m, DataClass.PERSONAL)}
-    assert {m.split("/", 1)[0] for m in personal} <= set(gateway.DATA_POLICIES)
+    for model in personal:
+        assert gateway.data_policy(model)

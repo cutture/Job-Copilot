@@ -699,6 +699,11 @@ def has_keys(model: str) -> bool:
     return all(os.environ.get(name) for name in PROVIDER_KEYS[provider])
 
 
+def data_policy(model: str) -> tuple[str, str]:
+    """The name of the provider that runs this model, and the link to its data policy."""
+    return DATA_POLICIES[model.split("/", 1)[0]]
+
+
 def is_free(model: str) -> bool:
     """Whether the model costs nothing at its rates, so it never counts against the cap."""
     rule = _MODELS[model]
@@ -753,13 +758,6 @@ def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
         cap, spent = cap_and_spent(conn, settings_owner(user_id))
     ordered = _ordered(user_id, model_step(step), models)
     return [m for m in ordered if not _skip(m, data_class, settings)], cap - spent
-
-
-def model_now(user_id: UUID, step: str) -> str | None:
-    """The model a call on this step would go to now, by complete_first's rules: a paid one only
-    while there's room under the cap."""
-    usable, room = _usable_models(user_id, step)
-    return next((m for m in usable if is_free(m) or room > 0), None)
 
 
 def model_status(user_id: UUID) -> ModelStatus:

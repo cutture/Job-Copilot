@@ -38,6 +38,7 @@ def test_the_export_holds_readable_files_of_the_profile_applications_and_packs(
     assert "README.txt" in names
     profile = json.loads(files.read("profile.json"))
     assert PYTHON in [item["text"] for item in profile["evidence"]]
+    assert "resume_reader" not in profile  # The app's state, not the person's data.
     folder = next(n.rsplit("/", 1)[0] for n in names if n.endswith("application.json"))
     application = json.loads(files.read(f"{folder}/application.json"))
     assert application["id"] == application_id

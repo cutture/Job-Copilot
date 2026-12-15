@@ -131,7 +131,10 @@ def export(user_id: UserId) -> Response:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("README.txt", README.format(when=datetime.now(UTC).date().isoformat()))
-        _write_json(archive, "profile.json", profile.model_dump(mode="json"))
+        # Who would read a resume is the app's state, not the person's data.
+        _write_json(
+            archive, "profile.json", profile.model_dump(mode="json", exclude={"resume_reader"})
+        )
         if photo:
             # Every kept photo is re-encoded as a JPEG.
             archive.writestr("photo.jpg", bytes(photo["photo"]))
