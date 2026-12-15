@@ -360,7 +360,7 @@ def _judgements(
         {
             "task": "verify",
             "evidence": numbered_evidence(state["user_id"], evidence),
-            # The model's key is still "statements", as the prompt asks for it.
+            # The model's key is "statements", as VERIFY_PROMPT names it.
             "statements": lines,
         },
         VERIFY_MAX_OUTPUT_TOKENS,
