@@ -7,8 +7,8 @@ const report = {
   deleted: { "Job Postings": 4, Applications: 1 },
   not_deleted: ["Files you downloaded stay on your computer. Delete them yourself."],
   notes: [
-    "This month's spending stays in the ledger, with no link to your data, so it still counts towards your Monthly " +
-      "cap. Earlier months' spending is deleted.",
+    "This month's spending stays in the ledger, with no link to your Applications, so it still counts towards your " +
+      "Monthly cap. Spending ledger entries from earlier months are deleted.",
   ],
 };
 
@@ -34,8 +34,8 @@ describe("DeleteEverything", () => {
   it("says this month's spending is kept, so the Monthly cap still counts it", () => {
     render(<DeleteEverything onDeleted={() => {}} />);
 
-    expect(screen.getByText(/and earlier months' spending ledger\./)).toBeTruthy();
-    expect(screen.getByText(/This month's spending is kept, with no link to your data/)).toBeTruthy();
+    expect(screen.getByText(/and spending ledger entries from earlier months\./)).toBeTruthy();
+    expect(screen.getByText(/This month's spending is kept, with no link to your Applications/)).toBeTruthy();
   });
 
   it("offers an export of the person's data first", () => {

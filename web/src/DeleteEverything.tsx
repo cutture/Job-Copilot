@@ -34,8 +34,8 @@ export function DeleteEverything({ onDeleted }: { onDeleted: (report: DeletionRe
       <h2 id="delete-heading">Delete Everything</h2>
       <p>
         This permanently deletes your Profile, Evidence, Watchlist, Job Postings, Matches, Applications, Application
-        Packs and searches, and earlier months' spending ledger. This month's spending is kept, with no link to your
-        data, so your Monthly cap still counts it. There's no hidden copy.
+        Packs and searches, and spending ledger entries from earlier months. This month's spending is kept, with no
+        link to your Applications, so your Monthly cap still counts it. There's no hidden copy.
       </p>
       <p className="small muted">
         Some things are out of Job Copilot's reach: files you downloaded, what AI model providers already received, and

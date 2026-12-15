@@ -11,16 +11,13 @@ from fastapi.testclient import TestClient
 from job_copilot import gateway
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
+from job_copilot.deletion import EVAL_LEDGER_DELETED, EVAL_LEDGER_KEPT, LEDGER_NOTE, ZDR_RESET
 from job_copilot.gateway import CapReached, DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_deletion import as_other_person, ready_application
 
 HAIKU = "anthropic/claude-haiku-5-5"
 LAST_MONTH = "date_trunc('month', now()) - interval '1 day'"
-KEPT = (
-    "This month's spending stays in the ledger, with no link to your data, so it still counts "
-    "towards your Monthly cap. Earlier months' spending is deleted."
-)
 
 
 def spend(amount: str, user: UUID = SEEDED_USER_ID, when: str = "now()") -> None:
@@ -151,7 +148,8 @@ def test_delete_everything_keeps_eval_spending_unless_eval_runs_go_too(
     kept = client.post("/api/delete-everything", json={"confirm": "DELETE"}).json()
 
     assert Decimal(spending(client)["spent_usd"]) == Decimal("3.00")
-    assert kept["notes"] == [f"{KEPT} Eval Runs' spending stays with the Eval Runs."]
+    assert kept["notes"] == [f"{LEDGER_NOTE} {EVAL_LEDGER_KEPT}"]
+    assert "Eval Runs' spending stays with the Eval Runs." in EVAL_LEDGER_KEPT
 
     gone = client.post(
         "/api/delete-everything", json={"confirm": "DELETE", "include_eval_runs": True}
@@ -159,7 +157,9 @@ def test_delete_everything_keeps_eval_spending_unless_eval_runs_go_too(
 
     # Eval Runs' spending goes with them, as before; the person's own still counts.
     assert Decimal(spending(client)["spent_usd"]) == Decimal("2.00")
-    assert gone["notes"] == [KEPT]
+    assert gone["notes"] == [f"{LEDGER_NOTE} {EVAL_LEDGER_DELETED}"]
+    assert "so it no longer counts" in EVAL_LEDGER_DELETED
+    assert "still counts towards your Monthly cap" in LEDGER_NOTE
 
 
 def test_delete_everything_keeps_this_months_cost_unlinked_and_resets_the_model_settings(
@@ -192,7 +192,8 @@ def test_delete_everything_keeps_this_months_cost_unlinked_and_resets_the_model_
         report = client.post("/api/delete-everything", json={"confirm": "DELETE"}).json()
 
         assert Decimal(spending(client)["spent_usd"]) == before
-        assert KEPT in report["notes"][0]
+        assert report["notes"] == [LEDGER_NOTE, ZDR_RESET]
+        assert "confirm it again in Settings" in ZDR_RESET
         with psycopg.connect(TEST_DB) as conn:
             ledger = conn.execute(
                 """SELECT count(*) AS kept, count(application_id) AS applications,

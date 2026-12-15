@@ -3,7 +3,7 @@
 Deletion is permanent, with no hidden copy. Three things are kept on purpose, and none holds
 personal data: a deleted Source posting's ID, so a search doesn't add it back, trace IDs
 waiting to be deleted at the tracing service, kept without any user, and this month's spending
-ledger entries, with no link to anything, so the Monthly cap still counts them.
+ledger entries, with no link to your records, so the Monthly cap still counts them.
 """
 
 from typing import Any, Literal
@@ -53,11 +53,16 @@ NOT_DELETED = [
     "Job Copilot makes no backups in local mode. Backups you made yourself aren't touched.",
 ]
 LEDGER_NOTE = (
-    "This month's spending stays in the ledger, with no link to your data, so it still counts "
-    "towards your Monthly cap. Earlier months' spending is deleted."
+    "This month's spending stays in the ledger, with no link to your Applications, so it still "
+    "counts towards your Monthly cap. Spending ledger entries from earlier months are deleted."
 )
 # Eval Runs' own spending is deleted with them, or stays with them.
 EVAL_LEDGER_KEPT = "Eval Runs' spending stays with the Eval Runs."
+EVAL_LEDGER_DELETED = "Eval Runs' spending is deleted with them, so it no longer counts."
+ZDR_RESET = (
+    "Zero Data Retention for Groq is unticked; confirm it again in Settings to use Groq for "
+    "personal work."
+)
 
 
 class DeleteEverything(BaseModel):
@@ -219,35 +224,43 @@ def delete_everything(request: DeleteEverything, user_id: UserId) -> DeletionRep
                ON CONFLICT DO NOTHING""",
             (ledger,),
         )
-        # This month's ledger entries stay, unlinked, so deleting can't let paid calls pass the
-        # cap: their trace IDs were queued for deletion above, and their Applications' links are
-        # cleared by the database as those go.
+        # The person's own spending this month stays, unlinked, so deleting their records can't
+        # let paid calls pass the cap; its trace IDs were queued for deletion above.
         conn.execute(
-            f"""UPDATE model_calls SET trace_id = NULL
+            f"""UPDATE model_calls SET application_id = NULL, trace_id = NULL
                 WHERE user_id = %s AND created_at >= {MONTH_START}""",
             (user_id,),
         )
-        tables = USER_TABLES | (EVAL_TABLES if request.include_eval_runs else {})
+        ledger_label = USER_TABLES["model_calls"]
         deleted = {
-            label: conn.execute(
-                f"DELETE FROM {table} WHERE user_id = %s"
-                + (f" AND created_at < {MONTH_START}" if table == "model_calls" else ""),
+            ledger_label: conn.execute(
+                f"DELETE FROM model_calls WHERE user_id = %s AND created_at < {MONTH_START}",
                 (user_id,),
             ).rowcount
-            for table, label in tables.items()
         }
+        tables = USER_TABLES | (EVAL_TABLES if request.include_eval_runs else {})
+        for table, label in tables.items():
+            if table != "model_calls":
+                deleted[label] = conn.execute(
+                    f"DELETE FROM {table} WHERE user_id = %s", (user_id,)
+                ).rowcount
         # A new start confirms Zero Data Retention again and isn't held back by an old outage;
         # the Monthly cap amount stays, so deleting never raises it back to the default.
+        zdr: Any = conn.execute(
+            "SELECT groq_zdr_confirmed FROM users WHERE id = %s", (user_id,)
+        ).fetchone()
         conn.execute(
             """UPDATE users SET groq_zdr_confirmed = false, paid_unavailable_until = NULL,
                    paid_unavailable_reason = NULL
                WHERE id = %s""",
             (user_id,),
         )
-        if with_evals:
-            deleted[USER_TABLES["model_calls"]] += conn.execute(
-                "DELETE FROM model_calls WHERE user_id = %s", (EVAL_USER_ID,)
-            ).rowcount
+        # Eval Runs' spending, this month's too, goes with them when they're deleted.
+        eval_spending_deleted = (
+            with_evals
+            and conn.execute("DELETE FROM model_calls WHERE user_id = %s", (EVAL_USER_ID,)).rowcount
+        )
+        deleted[ledger_label] += eval_spending_deleted or 0
         eval_spending_kept = (
             not with_evals
             and EVAL_USER_ID in spenders(user_id)
@@ -264,5 +277,10 @@ def delete_everything(request: DeleteEverything, user_id: UserId) -> DeletionRep
             f"{traces['traces']} traces at Langfuse are queued for deletion, up to 50 a day. "
             "They hold masked records of each model call, never your resume text.",
         )
-    note = f"{LEDGER_NOTE} {EVAL_LEDGER_KEPT}" if eval_spending_kept else LEDGER_NOTE
-    return DeletionReport(deleted=deleted, not_deleted=not_deleted, notes=[note])
+    note = LEDGER_NOTE
+    if eval_spending_kept:
+        note += f" {EVAL_LEDGER_KEPT}"
+    elif eval_spending_deleted:
+        note += f" {EVAL_LEDGER_DELETED}"
+    notes = [note, ZDR_RESET] if zdr and zdr["groq_zdr_confirmed"] else [note]
+    return DeletionReport(deleted=deleted, not_deleted=not_deleted, notes=notes)
