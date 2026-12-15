@@ -239,12 +239,16 @@ def test_a_pasted_question_is_answered_masked_and_sorted_like_the_forms_own(
     provider.received.clear()
     provider.tasks["form_answers"] = json.dumps({"answers": []})
     provider.tasks["verify"] = json.dumps({"statements": []})
-    view = answered("Sam Rivera, why Python?").json()
+    # A GitHub link makes a question one about yourself, so only an email can reach a model.
+    question = "Sam Rivera, why Python? Write to inbox@example.com"
+    view = answered(question).json()
     pasted = view["answers"][-1]
-    assert pasted["question"] == "Sam Rivera, why Python?"
+    assert pasted["question"] == question
     # Nothing in the Evidence answered it, so it says so rather than inventing one.
     assert pasted["sentences"] == []
-    assert "Sam Rivera" not in json.dumps([r["messages"] for r in provider.received])
+    sent = json.dumps([r["messages"] for r in provider.received])
+    for value in ["Sam Rivera", "inbox@example.com"]:
+        assert value not in sent, value
 
     salary = answered("What are your salary expectations?").json()["answers"][-1]
     pronouns = answered("What are your pronouns?").json()["answers"][-1]

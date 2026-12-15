@@ -154,13 +154,19 @@ def test_a_request_never_sends_the_name_or_contact_line_to_a_model(
 ) -> None:
     application_id = ready_pack(client, provider)
 
-    ask(client, application_id, "Put Sam Rivera and sam@example.com at the top.")
+    ask(
+        client,
+        application_id,
+        "Put Sam Rivera and sam@example.com at the top, with github.com/sr-dev "
+        "and inbox@example.com.",
+    )
     run_worker()
 
     pack = client.get(f"/api/applications/{application_id}").json()["pack"]
-    assert pack["change_requests"] == ["Put [your name] and [your contact line] at the top."]
+    assert pack["change_requests"][0].startswith("Put [your name] and [your contact line] at")
     sent = json.dumps([r["messages"] for r in provider.received])
-    assert "Rivera" not in sent and "sam@example.com" not in sent
+    for value in ["Rivera", "sam@example.com", "github.com/sr-dev", "inbox@example.com"]:
+        assert value not in sent, value
 
 
 def test_a_version_number_is_never_reused_and_the_estimate_counts_every_version(

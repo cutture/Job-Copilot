@@ -285,9 +285,12 @@ NAME_LINE = re.compile(rf"{NAME_WORD}(?:\s+{NAME_WORD}){{1,3}}(?:,\s*[A-Za-z][A-
 GITHUB_PROFILE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[\w-]+/?(?![\w/-])", re.I)
 
 
-def for_model(text: str, name: str | None, contact: str | None) -> str:
-    """Prose as a model may see it: no name, contact line, contact details or GitHub profile."""
-    masked = without_signature(text, name, contact, whole_document=True)
+def for_model(
+    text: str, name: str | None, contact: str | None, *, whole_document: bool = True
+) -> str:
+    """Text as a model may see it: no name, contact line, contact details or GitHub profile.
+    A short request or question masks name words in any case, as without_signature does."""
+    masked = without_signature(text, name, contact, whole_document=whole_document)
     return gateway.strip_contacts(GITHUB_PROFILE.sub(gateway.REMOVED, masked))
 
 

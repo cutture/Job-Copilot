@@ -28,7 +28,7 @@ from job_copilot.pack_contents import (
     listed,
     resume_drafts,
 )
-from job_copilot.profile import without_signature
+from job_copilot.profile import for_model
 
 NOT_READY = "This Application Pack isn't ready yet. Wait for it to finish, then reload the page."
 NO_PACK = "This Application has no Application Pack. Reload the page to see it as it is now."
@@ -427,7 +427,10 @@ def start(
 def request_changes(conn: Any, user_id: UUID, application_id: UUID, request: str) -> None:
     """Start a version written with this Change Request and every earlier one."""
     pack = changeable(conn, user_id, application_id)
-    asked = [*pack["change_requests"], without_signature(request, pack["name"], pack["contact"])]
+    asked = [
+        *pack["change_requests"],
+        for_model(request, pack["name"], pack["contact"], whole_document=False),
+    ]
     if len(asked) > MAX_CHANGE_REQUESTS:
         raise HTTPException(
             409,

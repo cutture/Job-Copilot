@@ -419,7 +419,9 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
         return
     # The Profile name and contact line never go to a model, so a question naming them is masked.
     questions = {
-        f"q{r['id']}": profile.without_signature(r["question"], app["name"], app["contact"])
+        f"q{r['id']}": profile.for_model(
+            r["question"], app["name"], app["contact"], whole_document=False
+        )
         for r in rows
     }
     try:
