@@ -296,8 +296,10 @@ def test_delete_everything_needs_delete_typed_and_leaves_no_row_for_the_person(
         "/api/delete-everything", json={"confirm": "DELETE"}
     ).json()
 
-    for table in USER_TABLES:
+    # This month's spending ledger stays, unlinked, so the Monthly cap still counts it.
+    for table in set(USER_TABLES) - {"model_calls"}:
         assert rows(table) == 0, table
+    assert rows("model_calls") > 0
     assert rows("job_postings", OTHER) == theirs
     assert report["deleted"]["Applications"] == 1
     assert report["deleted"]["Evidence items"] == 6
@@ -306,9 +308,7 @@ def test_delete_everything_needs_delete_typed_and_leaves_no_row_for_the_person(
     assert queued is not None and queued[0] > 0
     assert report["not_deleted"][0].startswith(f"{queued[0]} traces at Langfuse are queued")
     assert any("downloaded stay on your computer" in item for item in report["not_deleted"])
-    assert report["notes"] == [
-        "The spending ledger is deleted too, so this month's spending starts again from $0."
-    ]
+    assert report["notes"][0].startswith("This month's spending stays in the ledger")
 
 
 def test_every_table_with_a_persons_rows_is_deleted_by_delete_everything() -> None:

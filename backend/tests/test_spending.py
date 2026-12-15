@@ -13,9 +13,14 @@ from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.gateway import CapReached, DataClass
 from tests.conftest import TEST_DB, FakeProvider
-from tests.test_deletion import as_other_person
+from tests.test_deletion import as_other_person, ready_application
 
 HAIKU = "anthropic/claude-haiku-5-5"
+LAST_MONTH = "date_trunc('month', now()) - interval '1 day'"
+KEPT = (
+    "This month's spending stays in the ledger, with no link to your data, so it still counts "
+    "towards your Monthly cap. Earlier months' spending is deleted."
+)
 
 
 def spend(amount: str, user: UUID = SEEDED_USER_ID, when: str = "now()") -> None:
@@ -145,17 +150,67 @@ def test_delete_everything_keeps_eval_spending_unless_eval_runs_go_too(
 
     kept = client.post("/api/delete-everything", json={"confirm": "DELETE"}).json()
 
-    assert Decimal(spending(client)["spent_usd"]) == Decimal("1.00")
-    assert "apart from Eval Runs' spending" in kept["notes"][0]
+    assert Decimal(spending(client)["spent_usd"]) == Decimal("3.00")
+    assert kept["notes"] == [f"{KEPT} Eval Runs' spending stays with the Eval Runs."]
 
     gone = client.post(
         "/api/delete-everything", json={"confirm": "DELETE", "include_eval_runs": True}
     ).json()
 
-    assert Decimal(spending(client)["spent_usd"]) == 0
-    assert gone["notes"] == [
-        "The spending ledger is deleted too, so this month's spending starts again from $0."
-    ]
+    # Eval Runs' spending goes with them, as before; the person's own still counts.
+    assert Decimal(spending(client)["spent_usd"]) == Decimal("2.00")
+    assert gone["notes"] == [KEPT]
+
+
+def test_delete_everything_keeps_this_months_cost_unlinked_and_resets_the_model_settings(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    monkeypatch.setenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
+    ready_application(client, provider)
+    spend("2.00")
+    spend("4.00", when=LAST_MONTH)
+    try:
+        assert client.put("/api/spending/cap", json={"monthly_cap_usd": "25.00"}).status_code == 200
+        with psycopg.connect(TEST_DB, autocommit=True) as conn:
+            conn.execute(
+                """UPDATE users SET groq_zdr_confirmed = true,
+                       paid_unavailable_until = now() + interval '1 day',
+                       paid_unavailable_reason = 'x'
+                   WHERE id = %s""",
+                (SEEDED_USER_ID,),
+            )
+            linked = conn.execute(
+                """SELECT count(*) FROM model_calls WHERE user_id = %s
+                   AND application_id IS NOT NULL AND trace_id IS NOT NULL""",
+                (SEEDED_USER_ID,),
+            ).fetchone()
+        assert linked is not None and linked[0] > 0
+        before = Decimal(spending(client)["spent_usd"])
+
+        report = client.post("/api/delete-everything", json={"confirm": "DELETE"}).json()
+
+        assert Decimal(spending(client)["spent_usd"]) == before
+        assert KEPT in report["notes"][0]
+        with psycopg.connect(TEST_DB) as conn:
+            ledger = conn.execute(
+                """SELECT count(*) AS kept, count(application_id) AS applications,
+                          count(trace_id) AS traces,
+                          count(*) FILTER (WHERE created_at < date_trunc('month', now())) AS earlier
+                   FROM model_calls WHERE user_id = %s""",
+                (SEEDED_USER_ID,),
+            ).fetchone()
+            settings = conn.execute(
+                """SELECT monthly_cap_usd, groq_zdr_confirmed, paid_unavailable_until,
+                          paid_unavailable_reason FROM users WHERE id = %s""",
+                (SEEDED_USER_ID,),
+            ).fetchone()
+        assert ledger is not None and ledger[0] > 0
+        assert ledger[1:] == (0, 0, 0)
+        assert settings == (Decimal("25.00"), False, None, None)
+    finally:
+        client.put("/api/spending/cap", json={"monthly_cap_usd": 10})
 
 
 def test_at_the_cap_the_warning_says_free_models_take_over(client: TestClient) -> None:
