@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { ACCENTS } from "./labels";
 import { PackDocuments } from "./PackDocuments";
 import type { Claim, Documents, Signature } from "./PackDocuments";
 
@@ -52,6 +53,14 @@ function draw(changes: { pair?: "styled" | "plain"; selected?: Claim | null; onS
 
 describe("PackDocuments", () => {
   it("sets only the Accent colour inline, with every fixed style in the stylesheet", () => {
+    // The Accent's colours as the browser spells them, such as rgb(31, 58, 95).
+    const spelled = (colour: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = colour;
+      return probe.style.color;
+    };
+    const accent = [ACCENTS.navy.text, ACCENTS.navy.band].map(spelled);
+    const allowed = ["color", "background", "border-bottom-color"];
     for (const pair of ["styled", "plain"] as const) {
       const { container } = render(
         <PackDocuments
@@ -65,7 +74,9 @@ describe("PackDocuments", () => {
       );
       for (const element of container.querySelectorAll<HTMLElement>("[style]")) {
         const set = Array.from({ length: element.style.length }, (_, i) => element.style[i]);
-        const fixed = set.filter((name) => name !== "color" && name !== "border-bottom-color" && !name.startsWith("background"));
+        const fixed = set.filter(
+          (name) => !allowed.includes(name) || !accent.includes(element.style.getPropertyValue(name)),
+        );
         expect(fixed, `${pair}: <${element.tagName.toLowerCase()} style="${element.getAttribute("style")}">`).toEqual([]);
       }
       cleanup();

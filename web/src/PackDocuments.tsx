@@ -111,7 +111,7 @@ function Header({ signature: { name, contact }, pair, accent, photo = false }: P
     <div className="doc-header">
       {(name || photo) && (
         <div className="doc-name">
-          {photo && <img src="/api/profile/photo" alt="Your photo" className="photo" />}
+          {photo && <img src="/api/profile/photo" alt="Your photo" className="round-photo" />}
           {name && split > 0 && <span className="doc-first-names">{name.slice(0, split + 1)}</span>}
           {name && <span style={{ color: colour }}>{name.slice(split + 1)}</span>}
         </div>

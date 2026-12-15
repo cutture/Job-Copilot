@@ -468,6 +468,15 @@ a {
   font-size: 12px;
 }
 
+/* A photo, small and round, in the Profile and the resume's header. */
+.round-photo {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -754,12 +763,11 @@ a.btn {
 }
 
 .doc-name {
-  font-family: Calibri, sans-serif;
   font-size: 24px;
   font-weight: 700;
 }
 
-.doc-name .photo {
+.doc-name .round-photo {
   margin-right: 8px;
 }
 
@@ -797,15 +805,6 @@ a.btn {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-}
-
-/* A round photo, in the Profile and the resume's header. */
-.photo {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  object-fit: cover;
-  vertical-align: middle;
 }
 
 .pack-bottom {
