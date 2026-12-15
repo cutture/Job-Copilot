@@ -193,7 +193,7 @@ describe("pasting a Job Posting", () => {
 
     expect(await screen.findByText("No Job Postings yet")).toBeTruthy();
     expect(screen.getByText(/Add employers you like, then search/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add a job source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a Source" }));
     expect(await screen.findByLabelText("Add employer by careers page URL")).toBeTruthy();
   });
 

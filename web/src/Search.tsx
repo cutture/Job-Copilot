@@ -211,7 +211,7 @@ export function SearchNotices({ search, firstRun = false }: { search: Search; fi
               Search now
             </button>
             <button className="btn" onClick={() => setAdding(true)}>
-              Add a job source
+              Add a Source
             </button>
           </div>
         </div>
