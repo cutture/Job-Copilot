@@ -432,6 +432,11 @@ export function Matches({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Nothing is selected until the person picks a Match, nor once the picked one is gone.
   const selected = sorted.find((p) => p.id === selectedId);
+  const prompt = useRef<HTMLParagraphElement>(null);
+  // A picked Match deleted from its own detail takes the focus with it, so the prompt gets it.
+  useEffect(() => {
+    if (selectedId && !selected && document.activeElement === document.body) prompt.current?.focus();
+  }, [selectedId, selected]);
   // A Match already applied to keeps the rating it had at Apply.
   const open = sorted.filter((p) => !p.application_id);
   // Ticks on Matches since deleted or applied to don't count.
@@ -556,9 +561,9 @@ export function Matches({
         )}
       </div>
       {!selected && sorted.length > 0 && (
-        <section aria-label="Match detail" className="card">
-          <p className="small muted">Pick a Match to see why it fits</p>
-        </section>
+        <p ref={prompt} tabIndex={-1} className="card small muted">
+          Pick a Match to see why it fits.
+        </p>
       )}
       {selected && (
         <>

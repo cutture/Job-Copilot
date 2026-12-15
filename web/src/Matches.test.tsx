@@ -174,7 +174,8 @@ describe("Matches", () => {
     const noop = () => {};
     const { rerender } = render(<Matches postings={all} onAddToProfile={noop} onApply={noop} onDelete={noop} />);
 
-    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    // Opening Job Postings leaves the focus where it was.
+    expect(document.activeElement).not.toBe(screen.getByText("Pick a Match to see why it fits."));
     for (const row of screen.getAllByRole("button", { name: /^View / })) {
       expect(row.getAttribute("aria-current")).toBeNull();
     }
@@ -184,7 +185,7 @@ describe("Matches", () => {
 
     expect(screen.getByRole("heading", { name: "Some Medium" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "View Some Medium" }).getAttribute("aria-current")).toBe("true");
-    expect(screen.queryByText("Pick a Match to see why it fits")).toBeNull();
+    expect(screen.queryByText("Pick a Match to see why it fits.")).toBeNull();
     expect(screen.getByRole("region", { name: "Requirement Results" })).toBeTruthy();
 
     // The list reloads with new data: the pick stays.
@@ -193,9 +194,11 @@ describe("Matches", () => {
     );
     expect(screen.getByRole("button", { name: "View Some Medium" }).getAttribute("aria-current")).toBe("true");
 
-    // The picked Match is gone: the prompt comes back rather than another Match.
+    // The picked Match is gone, deleted from its own detail: the prompt comes back rather than
+    // another Match, and takes the focus its Delete button had.
+    screen.getByRole("button", { name: "Delete Posting" }).focus();
     rerender(<Matches postings={all.filter((p) => p.id !== "c")} onAddToProfile={noop} onApply={noop} onDelete={noop} />);
-    expect(screen.getByText("Pick a Match to see why it fits")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText("Pick a Match to see why it fits."));
     expect(screen.queryByRole("heading", { name: "Best High" })).toBeNull();
   });
 

@@ -271,6 +271,32 @@ describe("pasting a Job Posting", () => {
     expect(await screen.findByText(/We'll try again on your next search\./)).toBeTruthy();
   });
 
+  it("selects no Match on opening, and keeps the one picked when the list is fetched again", async () => {
+    const match = {
+      band: "High", nice_met: 0, reasons: ["Reason"], gaps: [], profile_prompts: [],
+      requirements: [{ requirement: "Python", kind: "must_have", quote: "Python", result: "met", evidence: ["Python"], gap: null }],
+    };
+    const first = { ...posting, id: "1", title: "Applied AI Engineer", status: "received", rating_state: "rated", match };
+    const second = { ...first, id: "2", title: "Search Engineer", match: { ...match, nice_met: 3 } };
+    const notRated = { ...posting, id: "4", title: "Platform Engineer", status: "not_rated" };
+    let reads = 0;
+    const lists = () => (reads++ === 0 ? [first, second, notRated] : [second, first, { ...notRated, status: "received" }]);
+    const api = fakeApi({ ...routes([]), "GET /api/job-postings": lists });
+    render(<App />);
+
+    expect(await screen.findByText("Pick a Match to see why it fits.")).toBeTruthy();
+    for (const row of screen.getAllByRole("button", { name: /^View / })) {
+      expect(row.getAttribute("aria-current")).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "View Applied AI Engineer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(api.calls.filter((c) => c.url === "/api/job-postings").length).toBeGreaterThan(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+    expect(screen.getByRole("button", { name: "View Applied AI Engineer" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByText("Pick a Match to see why it fits.")).toBeNull();
+  });
+
   it("opens the Profile with the item started when a gap is added", async () => {
     const match = {
       band: "Medium", nice_met: 0, reasons: [], gaps: [], profile_prompts: [],
