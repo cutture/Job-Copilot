@@ -17,6 +17,7 @@ from job_copilot.pack_contents import (
     CoverLetter,
     EvidenceRef,
     Removal,
+    Removed,
     RemovedClaim,
     Resume,
     Role,
@@ -97,7 +98,7 @@ def added(conn: Any, user_id: UUID, texts: list[str]) -> None:
         )
 
 
-def _without(claim: Claim, evidence_id: int, text: str, submitted: bool) -> tuple[bool, bool]:
+def _drop_evidence(claim: Claim, evidence_id: int, text: str, submitted: bool) -> tuple[bool, bool]:
     """Take a deleted Evidence item out of one Claim, in place: whether the Claim changed, and
     whether it's still supported.
 
@@ -134,7 +135,7 @@ def take_out(
 
     def still_supported(claim: Claim) -> bool:
         nonlocal changed
-        touched, supported = _without(claim, evidence_id, text, submitted)
+        touched, supported = _drop_evidence(claim, evidence_id, text, submitted)
         changed = changed or touched
         if not supported:
             removed.append(listed(claim.text, EVIDENCE_DELETED, claim.id))
@@ -224,17 +225,17 @@ def _take_out_of_form_answers(conn: Any, user_id: UUID, evidence_id: int, text: 
         sentences, removed = [Claim(**s) for s in row["answer"]], list(row["removed"])
         kept, changed = [], False
         for sentence in sentences:
-            touched, supported = _without(sentence, evidence_id, text, row["submitted"])
+            touched, supported = _drop_evidence(sentence, evidence_id, text, row["submitted"])
             changed = changed or touched
             if supported:
                 kept.append(sentence)
             else:
                 removed.append(
-                    {
-                        "text": sentence.text,
-                        "kind": EVIDENCE_DELETED.kind,
-                        "reason": EVIDENCE_DELETED.reason,
-                    }
+                    Removed(
+                        text=sentence.text,
+                        kind=EVIDENCE_DELETED.kind,
+                        reason=EVIDENCE_DELETED.reason,
+                    ).model_dump()
                 )
         if changed:
             conn.execute(

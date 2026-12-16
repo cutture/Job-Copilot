@@ -200,6 +200,14 @@ class RemovedClaim(BaseModel):
     kept: bool = False
 
 
+class Removed(BaseModel):
+    """A sentence taken out of a Form answer, and why."""
+
+    text: str
+    kind: str
+    reason: str
+
+
 class ListedClaim(RemovedClaim):
     """A Removed Claim as the person sees it, with what they can do about it."""
 

@@ -471,3 +471,17 @@ def test_deleting_evidence_no_answer_cites_leaves_form_answers_as_they_were(
     assert client.delete(f"/api/evidence/{unused}").status_code == 204
 
     assert form(client, application_id) == before
+
+
+def test_an_answer_that_loses_every_sentence_stays_written_and_empty(
+    client: TestClient, provider: FakeProvider, greenhouse: list[str]
+) -> None:
+    application_id, ids = answered(client, provider)
+
+    for item in (RETRIEVAL, TEAM, PYTHON):
+        assert client.delete(f"/api/evidence/{ids[item]}").status_code == 204
+
+    answer = by_question(form(client, application_id))[WHY]
+    # Written, with nothing left: not back to unwritten.
+    assert answer["sentences"] == []
+    assert sorted(r["text"] for r in answer["removed"]) == sorted([SHIPPED, TEAMWORK, PYTHON_YEARS])

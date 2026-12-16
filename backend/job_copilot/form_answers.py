@@ -27,6 +27,7 @@ from job_copilot.pack_contents import (
     Claim,
     DraftClaim,
     PackState,
+    Removed,
 )
 from job_copilot.pack_versions import APPLICATION_GONE
 from job_copilot.pack_writing import (
@@ -180,12 +181,6 @@ def contact_value(field: str | None, name: str | None, contact: str | None) -> s
 
 
 # --- Writing -------------------------------------------------------------------------------
-
-
-class Removed(BaseModel):
-    text: str
-    kind: str
-    reason: str
 
 
 class Written(BaseModel):
