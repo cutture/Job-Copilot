@@ -1,14 +1,13 @@
 """Model rules: which models may receive which data, and what each costs.
 
-Only models listed here can be called. Every call goes through the gateway, which checks
-these rules first.
+Every call goes through the gateway, which checks these rules first.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
 
-PER_TOKEN = Decimal("0.000001")
+_PER_TOKEN = Decimal("0.000001")
 
 
 class DataClass(Enum):
@@ -96,7 +95,7 @@ def eligible(model: str, data_class: DataClass) -> bool:
 
 
 def _price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
-    return PER_TOKEN * (
+    return _PER_TOKEN * (
         input_tokens * rule.input_usd_per_million + output_tokens * rule.output_usd_per_million
     )
 
