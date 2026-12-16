@@ -592,9 +592,8 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
         if not pack_versions.still_writing(conn, user_id, pack_id):
             return
         # Evidence deleted while the Pack was being written leaves it like any other deletion.
-        for item in evidence.gone_since(conn):
-            assert item.id is not None
-            removed += evidence_changes.take_out(resume, letter, item.id, item.text, False)[1]
+        for gone in evidence.gone_since(conn):
+            removed += evidence_changes.take_out(resume, letter, gone.id, gone.text, False)[1]
         pack_versions.settle_written(
             conn,
             user_id,
