@@ -8,9 +8,10 @@ import httpx
 import psycopg
 import pytest
 
-from job_copilot import gateway
+from job_copilot import gateway, tracing
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.gateway import CapReached, DataClass, ModelUnavailable, NotEligible
+from job_copilot.gateway import CapReached, ModelUnavailable, NotEligible
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider, real_call_provider, real_send_trace
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
@@ -223,7 +224,7 @@ def test_a_tracing_failure_does_not_lose_the_answer(
     def broken(*_: Any) -> None:
         raise RuntimeError("langfuse down")
 
-    monkeypatch.setattr(gateway, "send_trace", broken)
+    monkeypatch.setattr(tracing, "send_trace", broken)
 
     assert ask(HAIKU, DataClass.PERSONAL).text == provider.text
     # A failed send may still have been delivered, so keep the ID for later deletion.
@@ -253,7 +254,7 @@ def test_the_cost_is_recorded_before_tracing_can_fail(
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
     monkeypatch.setenv("LANGFUSE_HOST", "https://eu.langfuse.example.com")
     seen: list[int] = []
-    monkeypatch.setattr(gateway, "send_trace", lambda *_: seen.append(len(calls())))
+    monkeypatch.setattr(tracing, "send_trace", lambda *_: seen.append(len(calls())))
 
     ask(HAIKU, DataClass.PERSONAL)
 
@@ -274,7 +275,7 @@ def test_traces_go_to_langfuse_as_an_opentelemetry_generation_without_text(
         return Response()
 
     monkeypatch.setattr(httpx, "post", capture)
-    settings = gateway.TraceSettings("pk-lf-test", "sk-lf-test", "https://eu.langfuse.example.com/")
+    settings = tracing.TraceSettings("pk-lf-test", "sk-lf-test", "https://eu.langfuse.example.com/")
     trace_id = "0af7651916cd43dd8448eb211c80319c"
 
     real_send_trace(
@@ -389,9 +390,9 @@ def test_a_trace_deletion_asks_langfuse_and_says_whether_the_trace_is_gone(
         return httpx.Response(status, request=httpx.Request("DELETE", url))
 
     monkeypatch.setattr(httpx, "delete", capture)
-    settings = gateway.TraceSettings("pk-lf-test", "sk-lf-test", host)
+    settings = tracing.TraceSettings("pk-lf-test", "sk-lf-test", host)
 
-    assert gateway.delete_trace(settings, "0af7651916cd43dd8448eb211c80319c") is gone
+    assert tracing.delete_trace(settings, "0af7651916cd43dd8448eb211c80319c") is gone
     assert sent["url"] == (
         "https://eu.langfuse.example.com/api/public/traces/0af7651916cd43dd8448eb211c80319c"
     )

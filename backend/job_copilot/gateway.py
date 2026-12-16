@@ -5,20 +5,27 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from enum import Enum
-from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
 from uuid import UUID, uuid4
 
-import httpx
-
+from job_copilot import caps, tracing
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID, connect
+from job_copilot.model_rules import (
+    HAIKU,
+    MODELS,
+    PERSONAL_MODELS,
+    DataClass,
+    eligible,
+    is_free,
+    price,
+)
+from job_copilot.model_steps import STEPS, model_step, step_for, step_label
 
 log = logging.getLogger(__name__)
 
@@ -27,10 +34,6 @@ log = logging.getLogger(__name__)
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 CALL_TIMEOUT_SECONDS = 60
-TRACE_TIMEOUT_SECONDS = 5
-# A deletion isn't on any model call's path, so it may wait longer.
-TRACE_DELETION_TIMEOUT_SECONDS = 10
-PER_TOKEN = Decimal("0.000001")
 _CHARS_PER_TOKEN_ESTIMATE = 3
 
 
@@ -39,7 +42,6 @@ def _tokens_of(chars: int) -> int:
     return chars // _CHARS_PER_TOKEN_ESTIMATE + 1
 
 
-NOT_RECORDED = "Not recorded: Job Copilot never sends prompt or answer text"
 # Free tiers limit tokens per minute, so a rate-limited model is asked again after waiting,
 # across about a minute, before the next model on the list.
 RATE_LIMIT_TRIES = 3
@@ -47,170 +49,6 @@ RATE_LIMIT_TRIES = 3
 PAUSE_AFTER_FAILURES = 3
 PAUSE_MINUTES = 30
 RATE_LIMIT_WAIT_SECONDS = 30.0
-
-
-class DataClass(Enum):
-    POSTING = "posting"
-    PERSONAL = "personal"
-
-
-@dataclass(frozen=True)
-class ModelRule:
-    data_classes: frozenset[DataClass]
-    input_usd_per_million: Decimal = Decimal(0)
-    output_usd_per_million: Decimal = Decimal(0)
-    # Its terms allow training on what it receives: posting text only, contact details stripped.
-    may_train: bool = False
-
-
-HAIKU = "anthropic/claude-haiku-5-5"
-SONNET = "anthropic/claude-sonnet-5-5"
-GROQ_POSTING = "groq/openai/gpt-oss-20b"
-CLOUDFLARE_POSTING = "cloudflare/@cf/openai/gpt-oss-20b"
-GROQ_PERSONAL = "groq/openai/gpt-oss-120b"
-CLOUDFLARE_PERSONAL = "cloudflare/@cf/openai/gpt-oss-120b"
-POSTING_AND_PERSONAL = frozenset({DataClass.POSTING, DataClass.PERSONAL})
-# Free models whose terms allow training, checked live as research/free-backup-models.md says.
-GEMINI_POSTING = "gemini/gemini-3.5-flash-lite"
-OPENROUTER_POSTING = "openrouter/nvidia/nemotron-3.5-super-vl:free"
-MISTRAL_POSTING = "mistral/mistral-small-2603"
-MAY_TRAIN = ModelRule(frozenset({DataClass.POSTING}), may_train=True)
-
-# Only models listed here can be called. Re-check prices and terms before adding one. Personal
-# data goes only to models whose terms rule out training on it: never add one that may train.
-_MODELS = {
-    GROQ_POSTING: ModelRule(frozenset({DataClass.POSTING})),
-    CLOUDFLARE_POSTING: ModelRule(frozenset({DataClass.POSTING})),
-    HAIKU: ModelRule(POSTING_AND_PERSONAL, Decimal("0.10"), Decimal("0.50")),
-    # A Challenger the owner runs by hand: 20 times Haiku's price.
-    SONNET: ModelRule(POSTING_AND_PERSONAL, Decimal("2.00"), Decimal("10.00")),
-    # Groq production models with Zero Data Retention on, which the person confirms on Settings.
-    GROQ_PERSONAL: ModelRule(POSTING_AND_PERSONAL),
-    # Plain Workers AI inference, never through Cloudflare AI Gateway, which can log requests.
-    CLOUDFLARE_PERSONAL: ModelRule(POSTING_AND_PERSONAL),
-    # Free tiers whose terms allow training: posting text only, and never an opt-in to more.
-    GEMINI_POSTING: MAY_TRAIN,
-    OPENROUTER_POSTING: MAY_TRAIN,
-    MISTRAL_POSTING: MAY_TRAIN,
-}
-if any(r.may_train and DataClass.PERSONAL in r.data_classes for r in _MODELS.values()):
-    raise RuntimeError("A model that may train on data is listed for personal data")
-
-# How a model is named to the person, on a Pack and the Eval Runs page.
-MODEL_NAMES = {
-    GROQ_POSTING: "Groq gpt-oss-20b (free)",
-    CLOUDFLARE_POSTING: "Cloudflare gpt-oss-20b (free)",
-    HAIKU: "Claude Haiku 5.5",
-    SONNET: "Claude Sonnet 5.5",
-    GROQ_PERSONAL: "Groq gpt-oss-120b (free)",
-    CLOUDFLARE_PERSONAL: "Cloudflare gpt-oss-120b (free)",
-    GEMINI_POSTING: "Gemini 3.5 Flash-Lite (free)",
-    OPENROUTER_POSTING: "OpenRouter Nemotron 3.5 Super (free)",
-    MISTRAL_POSTING: "Mistral Small (free)",
-}
-
-# Each provider that may receive personal data, by name, with its data policy.
-DATA_POLICIES = {
-    "anthropic": ("Anthropic", "https://privacy.claude.com/"),
-    "groq": ("Groq", "https://console.groq.com/docs/your-data"),
-    "cloudflare": ("Cloudflare", "https://developers.cloudflare.com/workers-ai/platform/privacy/"),
-}
-
-# Fallback Lists: each step tries these in order and uses the first that can take the call.
-PERSONAL_MODELS = (HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL)
-POSTING_MODELS = (
-    GROQ_POSTING,
-    CLOUDFLARE_POSTING,
-    GEMINI_POSTING,
-    OPENROUTER_POSTING,
-    MISTRAL_POSTING,
-)
-# Labels on an Eval Case that writes a Pack.
-PACK_CASE_LABELS = frozenset({"not_in_resume", "not_in_pack", "in_pack"})
-
-
-@dataclass(frozen=True)
-class ModelStep:
-    """Everything that makes one model step differ from another."""
-
-    label: str
-    data_class: DataClass
-    models: tuple[str, ...]
-    # Its calls share one model, so approving or challenging the step covers them all.
-    calls: frozenset[str]
-    # Eval Cases with any of cases_with reach it, else those with none of cases_without.
-    cases_with: frozenset[str] = frozenset()
-    cases_without: frozenset[str] = frozenset()
-    # A Challenger that stops after this step can't be judged on labels it never reaches.
-    judged_on: frozenset[str] | None = None
-    # True where higher is better; a step without scores gets no Challenger.
-    scores: Mapping[str, bool] = field(default_factory=lambda: MappingProxyType({}))
-    # A Challenger must win here, not on any score, where one score matters most.
-    must_win_on: str | None = None
-
-
-STEPS = {
-    "filter": ModelStep(
-        "Filter",
-        DataClass.POSTING,
-        POSTING_MODELS,
-        frozenset({"filter"}),
-        cases_with=frozenset({"passes"}),
-        scores=MappingProxyType({"Filter decisions right": True}),
-    ),
-    "evidence": ModelStep(
-        "Reading the resume", DataClass.PERSONAL, PERSONAL_MODELS, frozenset({"resume_evidence"})
-    ),
-    "rating": ModelStep(
-        "Rating Matches",
-        DataClass.PERSONAL,
-        PERSONAL_MODELS,
-        # A Rescore judges with the rating's model.
-        frozenset({"rating", "rescore"}),
-        # Filter-only cases never rate.
-        cases_without=frozenset({"passes"}),
-        judged_on=frozenset({"band", "hard_blocker", "requirements"}),
-        scores=MappingProxyType({"Exact Band": True, "Requirement Results": True}),
-    ),
-    "pack": ModelStep(
-        "Writing Application Packs",
-        DataClass.PERSONAL,
-        PERSONAL_MODELS,
-        # Form answers are written like the Pack, by its model.
-        frozenset({"pack_resume", "pack_cover_letter", "form_answers"}),
-        cases_with=PACK_CASE_LABELS,
-        scores=MappingProxyType({"Writer invention rate": False, "Stretched Claims": False}),
-    ),
-    "verification": ModelStep(
-        "Verification",
-        DataClass.PERSONAL,
-        PERSONAL_MODELS,
-        # Check again on one Removed Claim is counted apart from writing Packs.
-        frozenset({"pack_verification", "pack_check_again"}),
-        cases_with=PACK_CASE_LABELS,
-        scores=MappingProxyType({"Traps caught": True, "Wrong removals": False}),
-        must_win_on="Traps caught",
-    ),
-}
-if any(s.data_class not in _MODELS[m].data_classes for s in STEPS.values() for m in s.models):
-    raise RuntimeError("A model step's Fallback List holds a model that may not take its data")
-
-
-# Which model step each call belongs to.
-STEP_OF = {call: name for name, step in STEPS.items() for call in step.calls}
-
-
-def step_label(step: str) -> str:
-    return STEPS[step].label if step in STEPS else step
-
-
-def model_step(call: str) -> str:
-    """The Model step a call is made on, such as "rating" for a Rescore."""
-    return STEP_OF.get(call, call)
-
-
-def step_for(call: str) -> ModelStep:
-    return STEPS[model_step(call)]
 
 
 class Challenger(NamedTuple):
@@ -278,7 +116,7 @@ class CapReached(GatewayError):
 Reason = Literal[
     "rate_limited", "timed_out", "out_of_credit", "empty_answer", "paused", "cap", "failed"
 ]
-TEMPORARY: tuple[Reason, ...] = ("rate_limited", "timed_out")
+_TEMPORARY: tuple[Reason, ...] = ("rate_limited", "timed_out")
 
 
 class ModelUnavailable(GatewayError):
@@ -293,7 +131,7 @@ class ModelUnavailable(GatewayError):
 
     @property
     def worth_retrying(self) -> bool:
-        return self.reason in TEMPORARY
+        return self.reason in _TEMPORARY
 
     @property
     def rate_limited(self) -> bool:
@@ -328,7 +166,7 @@ def _reason_of(failure: str, out_of_credit: bool) -> Reason:
 def _reason_of_all(reasons: list[Reason]) -> Reason:
     """Why a whole Fallback List failed: worth retrying if any model's failure was, otherwise
     the reason every model shared, otherwise failed."""
-    for temporary in TEMPORARY:
+    for temporary in _TEMPORARY:
         if temporary in reasons:
             return temporary
     return reasons[0] if reasons and len(set(reasons)) == 1 else "failed"
@@ -373,18 +211,11 @@ def answer_list(answer: Any, key: str) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-@dataclass(frozen=True)
-class TraceSettings:
-    public_key: str
-    secret_key: str
-    host: str
-
-
 # Contact details a posting can hold, removed before it goes to a model that may train.
 # ponytail: patterns, not a parser; pay such as "120 000 - 150 000" stays, names aren't caught.
 # Currency codes that mark a long number as pay.
-CURRENCY_CODES = "USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SGD|NZD|SEK|NOK|DKK|IDR|VND|KRW|PHP"
-CONTACT_DETAILS = re.compile(
+_CURRENCY_CODES = "USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SGD|NZD|SEK|NOK|DKK|IDR|VND|KRW|PHP"
+_CONTACT_DETAILS = re.compile(
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
     r"|(?:https?://)?(?:[\w-]+\.)?linkedin\.com/in/[^\s,;)]+"
     r"|\+\d[\d\s().-]{6,}\d"
@@ -393,22 +224,16 @@ CONTACT_DETAILS = re.compile(
     # A number dialled within its country, such as 07700 900123 or 020 7946 0958.
     r"|\b0\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b"
     # Ten or more digits in a row, unless a currency sign or code says it's pay.
-    rf"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{{10,15}}\b(?!\s?(?:{CURRENCY_CODES})\b)",
+    rf"|(?<![$€£₹¥])(?<![$€£₹¥]\s)\b\d{{10,15}}\b(?!\s?(?:{_CURRENCY_CODES})\b)",
     re.IGNORECASE,
 )
-
-
-def eligible(model: str, data_class: DataClass) -> bool:
-    """Whether this model may ever receive this class of data."""
-    rule = _MODELS.get(model)
-    return rule is not None and data_class in rule.data_classes
 
 
 REMOVED = "[removed]"
 
 
 def strip_contacts(text: str) -> str:
-    return CONTACT_DETAILS.sub(REMOVED, text)
+    return _CONTACT_DETAILS.sub(REMOVED, text)
 
 
 OPENROUTER_MAX_OUTPUT_TOKENS = 4000
@@ -456,135 +281,12 @@ def call_provider(
     )
 
 
-def trace_settings() -> TraceSettings | None:
-    public_key = os.environ.get("LANGFUSE_PUBLIC_KEY")
-    secret_key = os.environ.get("LANGFUSE_SECRET_KEY")
-    host = os.environ.get("LANGFUSE_HOST")
-    if not (public_key and secret_key):
-        return None
-    if not host:
-        log.warning("Tracing is off: set LANGFUSE_HOST to the data region you chose")
-        return None
-    return TraceSettings(public_key, secret_key, host)
-
-
-def send_trace(settings: TraceSettings, event: dict[str, Any]) -> None:
-    """Send one model call to Langfuse as an OpenTelemetry generation, with metadata only.
-
-    Leaving out prompts and answers is the masking.
-    """
-    end_ns = time.time_ns()
-    start_ns = end_ns - round(float(event["seconds"]) * 1_000_000_000)
-    attributes = {
-        "langfuse.observation.type": "generation",
-        "langfuse.observation.model.name": event["model"],
-        "langfuse.observation.usage_details": json.dumps(
-            {"input": event["input_tokens"], "output": event["output_tokens"]}
-        ),
-        "langfuse.observation.cost_details": json.dumps({"total": float(event["cost_usd"])}),
-        "langfuse.observation.input": json.dumps(NOT_RECORDED),
-        "langfuse.observation.output": json.dumps(NOT_RECORDED),
-        "langfuse.trace.name": event["step"],
-        "langfuse.user.id": event["user_id"],
-    }
-    span = {
-        "traceId": event["trace_id"],
-        "spanId": uuid4().hex[:16],
-        "name": event["step"],
-        "kind": 1,
-        "startTimeUnixNano": str(start_ns),
-        "endTimeUnixNano": str(end_ns),
-        "attributes": [
-            {"key": key, "value": {"stringValue": str(value)}} for key, value in attributes.items()
-        ],
-    }
-    body = {
-        "resourceSpans": [
-            {
-                "resource": {
-                    "attributes": [{"key": "service.name", "value": {"stringValue": "job-copilot"}}]
-                },
-                "scopeSpans": [{"scope": {"name": "job-copilot"}, "spans": [span]}],
-            }
-        ]
-    }
-    httpx.post(
-        f"{settings.host.rstrip('/')}/api/public/otel/v1/traces",
-        json=body,
-        auth=(settings.public_key, settings.secret_key),
-        # Without this header, Langfuse can take up to 10 minutes to show the data.
-        headers={"x-langfuse-ingestion-version": "4"},
-        timeout=TRACE_TIMEOUT_SECONDS,
-    ).raise_for_status()
-
-
-def delete_trace(settings: TraceSettings, trace_id: str) -> bool:
-    """Delete one trace at Langfuse; whether it's gone. Already gone counts as deleted."""
-    response = httpx.delete(
-        f"{settings.host.rstrip('/')}/api/public/traces/{trace_id}",
-        auth=(settings.public_key, settings.secret_key),
-        timeout=TRACE_DELETION_TIMEOUT_SECONDS,
-    )
-    if response.status_code in (200, 204, 404):
-        return True
-    log.warning("Trace deletion failed: HTTP %s", response.status_code)
-    return False
-
-
-def _price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
-    return PER_TOKEN * (
-        input_tokens * rule.input_usd_per_million + output_tokens * rule.output_usd_per_million
-    )
-
-
-# The start of this calendar month in UTC, when every cap starts again.
-MONTH_START = "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
-
-
-def spenders(user_id: UUID) -> tuple[UUID, ...]:
-    """Whose paid calls count towards a person's cap: the owner's covers evals too."""
-    # ponytail: one owner in local mode; evals belong to whoever owns the install.
-    return (user_id, EVAL_USER_ID) if user_id == SEEDED_USER_ID else (user_id,)
-
-
-def caps_for(user_id: UUID) -> tuple[UUID, ...]:
-    """Each cap a person's paid call counts against: an eval call is held to the Eval Runs
-    cap first, and to the owner's."""
-    return (EVAL_USER_ID, SEEDED_USER_ID) if user_id == EVAL_USER_ID else (user_id,)
-
-
-def cap_and_spent(conn: Any, user_id: UUID) -> tuple[Decimal, Decimal]:
-    """A person's monthly cap, and this month's spending towards it."""
-    row: Any = conn.execute(
-        f"""SELECT u.monthly_cap_usd AS cap,
-                   (SELECT COALESCE(SUM(c.cost_usd), 0) FROM model_calls c
-                    WHERE c.user_id = ANY(%s) AND c.created_at >= {MONTH_START}) AS spent
-            FROM users u WHERE u.id = %s""",
-        (list(spenders(user_id)), user_id),
-    ).fetchone()
-    return Decimal(row["cap"]), Decimal(row["spent"])
-
-
 def _check_cap(
-    user_id: UUID, rule: ModelRule, messages: list[dict[str, str]], max_output_tokens: int
+    user_id: UUID, model: str, messages: list[dict[str, str]], max_output_tokens: int
 ) -> None:
     chars = sum(len(message["content"]) for message in messages)
-    estimate = _price_of(rule, _tokens_of(chars), max_output_tokens)
-    # ponytail: check then call, so the worker's threads (WORKER_THREADS, 3 by default) can
-    # overshoot the cap by up to two calls' estimates each, as a Pack writes its resume and
-    # cover letter at once; reserve spend under a lock if that ever matters.
-    with connect() as conn:
-        for cap_owner in caps_for(user_id):
-            cap, spent = cap_and_spent(conn, cap_owner)
-            if spent + estimate > cap:
-                raise CapReached("The monthly paid API cap has been reached")
-
-
-def _trace(settings: TraceSettings, event: dict[str, Any]) -> None:
-    try:
-        send_trace(settings, event)
-    except Exception as error:  # Tracing must never lose an answer that was paid for.
-        log.warning("Trace not sent: %s", type(error).__name__)
+    if caps.over_cap(user_id, price(model, _tokens_of(chars), max_output_tokens)):
+        raise CapReached("The monthly paid API cap has been reached")
 
 
 def complete(
@@ -599,10 +301,9 @@ def complete(
 ) -> Completion:
     if not eligible(model, data_class):
         raise NotEligible(f"{model} may not receive {data_class.value} data")
-    rule = _MODELS[model]
-    if rule.input_usd_per_million or rule.output_usd_per_million:
-        _check_cap(user_id, rule, messages, max_output_tokens)
-    if rule.may_train:
+    if not is_free(model):
+        _check_cap(user_id, model, messages, max_output_tokens)
+    if MODELS[model].may_train:
         messages = [{**m, "content": strip_contacts(m["content"])} for m in messages]
 
     started = time.monotonic()
@@ -621,8 +322,8 @@ def complete(
             f"{model} failed: {failure}", _reason_of(failure, out_of_credit), out_of_credit
         )
 
-    cost = _price_of(rule, answer.input_tokens, answer.output_tokens)
-    settings = trace_settings()
+    cost = price(model, answer.input_tokens, answer.output_tokens)
+    settings = tracing.trace_settings()
     # A failed send may still have been delivered, so the ID is kept for later deletion.
     trace_id = uuid4().hex if settings else None
     with connect() as conn:
@@ -646,7 +347,7 @@ def complete(
             ),
         )
     if settings:
-        _trace(
+        tracing.send_safely(
             settings,
             {
                 "trace_id": trace_id,
@@ -692,11 +393,7 @@ class ModelStatus:
     personal_work_waits: bool
 
 
-def model_name(model: str) -> str:
-    return MODEL_NAMES.get(model, model)
-
-
-def settings_owner(user_id: UUID) -> UUID:
+def _settings_owner(user_id: UUID) -> UUID:
     """Whose keys and model settings a call uses: evals use the owner's."""
     return SEEDED_USER_ID if user_id == EVAL_USER_ID else user_id
 
@@ -706,23 +403,12 @@ def has_keys(model: str) -> bool:
     return all(os.environ.get(name) for name in PROVIDER_KEYS[provider])
 
 
-def data_policy(model: str) -> tuple[str, str]:
-    """The name of the provider that runs this model, and the link to its data policy."""
-    return DATA_POLICIES[model.split("/", 1)[0]]
-
-
-def is_free(model: str) -> bool:
-    """Whether the model costs nothing at its rates, so it never counts against the cap."""
-    rule = _MODELS[model]
-    return not (rule.input_usd_per_million or rule.output_usd_per_million)
-
-
 def approved_model(user_id: UUID, step: str) -> str | None:
     """The model the owner approved for this model step, if any."""
     with connect() as conn:
         row: Any = conn.execute(
             "SELECT model FROM step_models WHERE user_id = %s AND step = %s",
-            (settings_owner(user_id), step),
+            (_settings_owner(user_id), step),
         ).fetchone()
     return row["model"] if row else None
 
@@ -736,13 +422,13 @@ def _ordered(user_id: UUID, step: str, models: Sequence[str]) -> Sequence[str]:
     return (approved, *(m for m in models if m != approved)) if approved else models
 
 
-def model_settings(user_id: UUID) -> Any:
+def _model_settings(user_id: UUID) -> Any:
     """Whether Groq's Zero Data Retention is confirmed, and until when paid models are out."""
     with connect() as conn:
         return conn.execute(
             """SELECT groq_zdr_confirmed, paid_unavailable_until, paid_unavailable_reason
                FROM users WHERE id = %s""",
-            (settings_owner(user_id),),
+            (_settings_owner(user_id),),
         ).fetchone()
 
 
@@ -760,18 +446,18 @@ def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
     month's cap for paid ones."""
     record = step_for(step)
     models, data_class = record.models, record.data_class
-    settings = model_settings(user_id)
+    settings = _model_settings(user_id)
     with connect() as conn:
-        cap, spent = cap_and_spent(conn, settings_owner(user_id))
+        cap, spent = caps.cap_and_spent(conn, _settings_owner(user_id))
     ordered = _ordered(user_id, model_step(step), models)
     return [m for m in ordered if not _skip(m, data_class, settings)], cap - spent
 
 
 def model_status(user_id: UUID) -> ModelStatus:
     """Which models personal-data work uses now, by the same rules complete_first follows."""
-    settings = model_settings(user_id)
+    settings = _model_settings(user_id)
     with connect() as conn:
-        cap, spent = cap_and_spent(conn, settings_owner(user_id))
+        cap, spent = caps.cap_and_spent(conn, _settings_owner(user_id))
     if not has_keys(HAIKU):
         note: str | None = NO_KEY
     elif _skip(HAIKU, DataClass.PERSONAL, settings):
@@ -853,20 +539,14 @@ def estimate(user_id: UUID, step: str, calls: Sequence[tuple[int, int]]) -> Esti
     or Approved model first, as a real call, with a paid one only if every call fits the cap."""
     usable, room = _usable_models(user_id, step)
     for model in usable:
-        rule = _MODELS[model]
         cost = sum(
-            (_price_of(rule, _tokens_of(chars), out) for chars, out in calls),
+            (price(model, _tokens_of(chars), out) for chars, out in calls),
             Decimal(0),
         )
         if not is_free(model) and cost > room:
             continue
         return Estimate(model, cost, not cost)
     return Estimate(None, Decimal(0), False)
-
-
-def price(model: str, input_tokens: int, output_tokens: int) -> Decimal:
-    """What these tokens cost at this model's rates."""
-    return _price_of(_MODELS[model], input_tokens, output_tokens)
 
 
 def challenger_can_run(user_id: UUID, challenger: Challenger) -> bool:
@@ -876,7 +556,7 @@ def challenger_can_run(user_id: UUID, challenger: Challenger) -> bool:
     if approved_model(user_id, step) == model:
         return False
     data_class = STEPS[step].data_class
-    return eligible(model, data_class) and not _skip(model, data_class, model_settings(user_id))
+    return eligible(model, data_class) and not _skip(model, data_class, _model_settings(user_id))
 
 
 def _paid_out_until_tomorrow(user_id: UUID) -> None:
@@ -887,7 +567,7 @@ def _paid_out_until_tomorrow(user_id: UUID) -> None:
         conn.execute(
             """UPDATE users SET paid_unavailable_until = %s, paid_unavailable_reason = %s
                WHERE id = %s""",
-            (tomorrow, NO_CREDIT, settings_owner(user_id)),
+            (tomorrow, NO_CREDIT, _settings_owner(user_id)),
         )
 
 
@@ -925,7 +605,7 @@ def complete_first(
     for model in models:
         if not eligible(model, data_class):
             raise NotEligible(f"{model} may not receive {data_class.value} data")
-    settings = model_settings(user_id)
+    settings = _model_settings(user_id)
     failures: list[str] = []
     reasons: list[Reason] = []
     # Only models that were called and failed count towards a pause, not the cap or missing keys.

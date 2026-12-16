@@ -10,9 +10,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, worker
+from job_copilot import gateway, model_rules, worker
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
-from job_copilot.gateway import CapReached, DataClass, ModelUnavailable, NotEligible
+from job_copilot.gateway import CapReached, ModelUnavailable, NotEligible
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 from tests.test_rating import POSTING, answer
@@ -39,7 +40,11 @@ class PermissionDeniedError(Exception):
 
 
 def ask(user_id: Any = SEEDED_USER_ID, data_class: DataClass = DataClass.PERSONAL) -> str:
-    models = gateway.PERSONAL_MODELS if data_class is DataClass.PERSONAL else gateway.POSTING_MODELS
+    models = (
+        model_rules.PERSONAL_MODELS
+        if data_class is DataClass.PERSONAL
+        else model_rules.POSTING_MODELS
+    )
     return gateway.complete_first(
         user_id=user_id,
         models=models,
@@ -209,11 +214,13 @@ def test_every_model_that_may_train_on_data_is_kept_from_personal_data() -> None
     # A privacy guard over the gateway's model declarations, so it reads them directly.
     # Adding any model for personal data, such as a Groq preview model, fails here first, so
     # its terms get checked.
-    personal = {m for m, rule in gateway._MODELS.items() if DataClass.PERSONAL in rule.data_classes}
+    personal = {
+        m for m, rule in model_rules.MODELS.items() if DataClass.PERSONAL in rule.data_classes
+    }
 
     # Sonnet is under the same Anthropic terms as Haiku; it runs only as a Challenger.
-    assert personal == {HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL, gateway.SONNET}
-    assert set(gateway.PERSONAL_MODELS) == personal - {gateway.SONNET}
+    assert personal == {HAIKU, GROQ_PERSONAL, CLOUDFLARE_PERSONAL, model_rules.SONNET}
+    assert set(model_rules.PERSONAL_MODELS) == personal - {model_rules.SONNET}
 
 
 def test_a_match_is_rated_by_the_free_model_without_a_paid_key(
@@ -300,7 +307,7 @@ def test_a_model_still_rate_limited_after_waiting_falls_to_the_next(
     ],
 )
 def test_packs_name_the_model_that_wrote_them_readably(model: str, name: str) -> None:
-    assert gateway.model_name(model) == name
+    assert model_rules.model_name(model) == name
 
 
 def failure(*models: str) -> ModelUnavailable:
@@ -424,6 +431,6 @@ def test_the_profile_names_the_provider_that_would_read_the_resume_now(
 
 
 def test_every_provider_that_may_read_personal_data_has_a_data_policy() -> None:
-    personal = {m for m in gateway.MODEL_NAMES if gateway.eligible(m, DataClass.PERSONAL)}
+    personal = {m for m in model_rules.MODEL_NAMES if model_rules.eligible(m, DataClass.PERSONAL)}
     for model in personal:
-        assert gateway.data_policy(model)
+        assert model_rules.data_policy(model)

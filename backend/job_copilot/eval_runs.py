@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import gateway, jobs
+from job_copilot import caps, gateway, jobs, model_rules, model_steps
 from job_copilot.db import EVAL_USER_ID, UserId, connect
 from job_copilot.tracked_scores import CaseScores, TrackedScore, scores_for
 
@@ -40,22 +40,22 @@ def load_cases(cases_file: Path = CASES_FILE) -> dict[str, Any]:
 # Challengers tried weekly; Sonnet elsewhere runs by hand, at about $0.70 a run.
 CHALLENGERS = (
     # Free and from another model family; its terms allow training, so Filter only.
-    gateway.Challenger("filter", gateway.GEMINI_POSTING),
-    gateway.Challenger("rating", gateway.GROQ_PERSONAL),
-    gateway.Challenger("pack", gateway.GROQ_PERSONAL),
+    gateway.Challenger("filter", model_rules.GEMINI_POSTING),
+    gateway.Challenger("rating", model_rules.GROQ_PERSONAL),
+    gateway.Challenger("pack", model_rules.GROQ_PERSONAL),
     # Paid: about $0.15 a run, with writing on Haiku, or $0.60 a month.
-    gateway.Challenger("verification", gateway.SONNET),
+    gateway.Challenger("verification", model_rules.SONNET),
 )
 CHALLENGER_EVERY_DAYS = 7
 # The model steps a Challenger can take over: those with scores to judge it on.
-CHALLENGER_STEPS = tuple(name for name, step in gateway.STEPS.items() if step.scores)
-PACK_LABELS = gateway.PACK_CASE_LABELS
+CHALLENGER_STEPS = tuple(name for name, step in model_steps.STEPS.items() if step.scores)
+PACK_LABELS = model_steps.PACK_CASE_LABELS
 Challenger = gateway.Challenger
 
 
 def uses_step(case: dict[str, Any], step: str) -> bool:
     """Whether a case reaches this model step, by the labels its record names."""
-    record, labels = gateway.STEPS[step], case["expect"].keys()
+    record, labels = model_steps.STEPS[step], case["expect"].keys()
     if record.cases_with:
         return bool(record.cases_with & labels)
     return bool(record.cases_without) and not record.cases_without & labels
@@ -64,7 +64,7 @@ def uses_step(case: dict[str, Any], step: str) -> bool:
 def for_challenger(case: dict[str, Any], challenger: Challenger | None) -> dict[str, Any]:
     """The case as a Challenger runs it: one that stops after its step, as rating does, is
     judged on that step's labels only."""
-    judged_on = challenger and gateway.STEPS[challenger.step].judged_on
+    judged_on = challenger and model_steps.STEPS[challenger.step].judged_on
     if not judged_on:
         return case
     return {**case, "expect": {k: v for k, v in case["expect"].items() if k in judged_on}}
@@ -395,8 +395,8 @@ def _with_challenger_named(row: Any) -> dict[str, Any]:
     step, model = row["challenger_step"], row["challenger_model"]
     return {
         **row,
-        "challenger_label": step and gateway.step_label(step),
-        "challenger_name": model and gateway.model_name(model),
+        "challenger_label": step and model_steps.step_label(step),
+        "challenger_name": model and model_rules.model_name(model),
     }
 
 
@@ -420,7 +420,7 @@ def get_eval_run(run_id: int, user_id: UserId) -> EvalRun:
                     **r,
                     "models": r["models"]
                     and {
-                        gateway.step_label(step): gateway.model_name(m)
+                        model_steps.step_label(step): model_rules.model_name(m)
                         for step, m in r["models"].items()
                     },
                 }
@@ -475,7 +475,7 @@ def get_eval_plan(user_id: UserId) -> EvalPlan:
                    ORDER BY started_at DESC LIMIT 3) recent""",
             (user_id,),
         ).fetchone()
-        cap, spent = gateway.cap_and_spent(conn, EVAL_USER_ID)
+        cap, spent = caps.cap_and_spent(conn, EVAL_USER_ID)
     next_run = (
         "With your first Search now on a day without one yet."
         if paid

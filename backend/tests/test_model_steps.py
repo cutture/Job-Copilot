@@ -4,9 +4,10 @@ from typing import Any
 
 import pytest
 
-from job_copilot import eval_runs, evals, gateway
+from job_copilot import eval_runs, evals, gateway, model_rules
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.gateway import STEPS, DataClass
+from job_copilot.model_rules import DataClass
+from job_copilot.model_steps import STEPS
 from tests.conftest import FakeProvider
 
 
@@ -19,17 +20,17 @@ def test_a_steps_fallback_list_may_take_its_data(name: str) -> None:
     step = STEPS[name]
     assert step.models
     for model in step.models:
-        assert gateway.eligible(model, step.data_class), model
+        assert model_rules.eligible(model, step.data_class), model
         # A privacy guard over the gateway's model declarations, so it reads them directly.
         if step.data_class is DataClass.PERSONAL:
-            assert not gateway._MODELS[model].may_train, model
+            assert not model_rules.MODELS[model].may_train, model
 
 
 def test_a_challenger_is_tried_only_on_a_step_with_scores_and_data_it_may_take() -> None:
     for challenger in eval_runs.CHALLENGERS:
         step = STEPS[challenger.step]
         assert step.scores
-        assert gateway.eligible(challenger.model, step.data_class)
+        assert model_rules.eligible(challenger.model, step.data_class)
         if step.must_win_on:
             assert step.must_win_on in step.scores
 
@@ -51,14 +52,16 @@ def test_the_cases_that_reach_each_step_come_from_its_record() -> None:
 
 def test_a_challenger_is_judged_on_its_steps_labels_only() -> None:
     labelled = case("band", "requirements", "in_pack")
-    rating = eval_runs.for_challenger(labelled, gateway.Challenger("rating", gateway.GROQ_PERSONAL))
+    rating = eval_runs.for_challenger(
+        labelled, gateway.Challenger("rating", model_rules.GROQ_PERSONAL)
+    )
     assert rating["expect"].keys() == {"band", "requirements"}
-    pack = eval_runs.for_challenger(labelled, gateway.Challenger("pack", gateway.GROQ_PERSONAL))
+    pack = eval_runs.for_challenger(labelled, gateway.Challenger("pack", model_rules.GROQ_PERSONAL))
     assert pack == labelled
 
 
 @pytest.mark.parametrize(
-    ("call", "first"), [("filter", gateway.POSTING_MODELS[0]), ("rescore", gateway.HAIKU)]
+    ("call", "first"), [("filter", model_rules.POSTING_MODELS[0]), ("rescore", model_rules.HAIKU)]
 )
 def test_a_call_takes_its_fallback_list_and_data_class_from_its_step(
     call: str, first: str, provider: FakeProvider
@@ -78,7 +81,7 @@ def test_a_personal_data_call_cant_be_made_as_posting_data(provider: FakeProvide
             user_id=SEEDED_USER_ID,
             step="rating",
             data_class=DataClass.POSTING,
-            models=gateway.POSTING_MODELS,
+            models=model_rules.POSTING_MODELS,
             messages=[{"role": "user", "content": "An invented posting"}],
             max_output_tokens=50,
         )
@@ -86,7 +89,7 @@ def test_a_personal_data_call_cant_be_made_as_posting_data(provider: FakeProvide
 
 
 def test_the_challenger_cli_accepts_a_model_that_may_take_the_steps_data() -> None:
-    assert evals.challengeable("filter", gateway.GEMINI_POSTING)
-    assert evals.challengeable("rating", gateway.SONNET)
-    assert not evals.challengeable("rating", gateway.GEMINI_POSTING)
-    assert not evals.challengeable("evidence", gateway.HAIKU)
+    assert evals.challengeable("filter", model_rules.GEMINI_POSTING)
+    assert evals.challengeable("rating", model_rules.SONNET)
+    assert not evals.challengeable("rating", model_rules.GEMINI_POSTING)
+    assert not evals.challengeable("evidence", model_rules.HAIKU)

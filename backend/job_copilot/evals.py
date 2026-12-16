@@ -43,6 +43,8 @@ from job_copilot import (  # noqa: E402
     filter,
     form_answers,
     gateway,
+    model_rules,
+    model_steps,
     pack_writing,
     rating,
 )
@@ -498,8 +500,8 @@ def table(owner: UUID, run_id: int | None = None) -> str:
 
 def challengeable(step: str, model: str) -> bool:
     """Whether a Challenger can take over this step with this model: it may take its data."""
-    return step in eval_runs.CHALLENGER_STEPS and gateway.eligible(
-        model, gateway.STEPS[step].data_class
+    return step in eval_runs.CHALLENGER_STEPS and model_rules.eligible(
+        model, model_steps.STEPS[step].data_class
     )
 
 

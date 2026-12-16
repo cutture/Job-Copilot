@@ -12,7 +12,8 @@ from job_copilot import gateway
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.deletion import EVAL_LEDGER_DELETED, EVAL_LEDGER_KEPT, LEDGER_NOTE, ZDR_RESET
-from job_copilot.gateway import CapReached, DataClass
+from job_copilot.gateway import CapReached
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_deletion import as_other_person, ready_application
 

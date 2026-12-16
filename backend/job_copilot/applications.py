@@ -15,7 +15,7 @@ from fastapi import APIRouter, Body, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import gateway, pack_versions
+from job_copilot import gateway, model_rules, pack_versions
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import EvalStatus, eval_status
@@ -225,7 +225,7 @@ def _view(row: Any, evals: EvalStatus) -> ApplicationView:
             version=row["version"],
             status=row["status"],
             warning=WARNINGS.get(row["failure"], UNKNOWN_FAILURE) if waiting else None,
-            model=row["model"] and gateway.model_name(row["model"]),
+            model=row["model"] and model_rules.model_name(row["model"]),
             # Only a verified Pack's documents are ever shown.
             resume=resume,
             cover_letter=CoverLetter(**row["cover_letter"]) if ready else None,

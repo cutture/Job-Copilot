@@ -12,7 +12,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, jobs, worker
+from job_copilot import gateway, jobs, tracing, worker
 
 TEST_DB = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://postgres:test@127.0.0.1:55432/job_copilot_test"
@@ -24,7 +24,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 OTHER = UUID("00000000-0000-0000-0000-000000000002")
 
 real_call_provider = gateway.call_provider
-real_send_trace = gateway.send_trace
+real_send_trace = tracing.send_trace
 # LiteLLM loads .env as it's imported, so it's imported now: each test then clears and sets keys
 # after it, and never runs with the real ones.
 gateway.load_provider_library()
@@ -140,10 +140,10 @@ def no_search_day_evals(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 def traces(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     sent: list[dict[str, Any]] = []
 
-    def record(settings: gateway.TraceSettings, event: dict[str, Any]) -> None:
+    def record(settings: tracing.TraceSettings, event: dict[str, Any]) -> None:
         sent.append({"host": settings.host, **event})
 
-    monkeypatch.setattr(gateway, "send_trace", record)
+    monkeypatch.setattr(tracing, "send_trace", record)
     return sent
 
 

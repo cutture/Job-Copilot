@@ -11,8 +11,8 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from job_copilot.caps import MONTH_START, cap_and_spent, spenders
 from job_copilot.db import EVAL_USER_ID, UserId, connect
-from job_copilot.gateway import MONTH_START, cap_and_spent, spenders
 
 router = APIRouter()
 

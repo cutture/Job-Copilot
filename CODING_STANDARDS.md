@@ -14,7 +14,7 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 
 - Every query filters on `user_id`, and so does every join and subquery between a person's tables (`a.user_id = p.user_id`), even when an ownership check ran first.
 - A new table with a `user_id` column joins the Delete everything table lists. A test fails until it does.
-- Eval Runs run as the invented eval person. The owner's Monthly cap and spending include that person's spending, through `gateway.spenders`.
+- Eval Runs run as the invented eval person. The owner's Monthly cap and spending include that person's spending, through `caps.spenders`.
 
 ## Shortcuts
 
@@ -44,6 +44,6 @@ The app has one local user. Records still carry `user_id`, so the invented eval 
 ## Tests
 
 - Tests sit at the agreed seams: API and worker journeys that fake only model providers, Source responses and GitHub's responses, and pure rules tested directly. Tests may also tune limits, intervals and the clock.
-- Langfuse is faked by replacing the gateway's `send_trace` and `delete_trace`, and GitHub by replacing `github.fetch_repos`. Only those functions' own tests fake the HTTP calls beneath them.
+- Langfuse is faked by replacing `tracing.send_trace` and `tracing.delete_trace`, and GitHub by replacing `github.fetch_repos`. Only those functions' own tests fake the HTTP calls beneath them.
 - Tests check what a person or caller can observe (responses, rows, opened files), never prompt wording or how many internal calls were made.
 - A broken input may be swapped in only to reach a guard no honest input can reach, such as the ATS check refusing a file, with a comment saying so.

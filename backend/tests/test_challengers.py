@@ -10,9 +10,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import eval_runs, evals, gateway, pack_writing
+from job_copilot import eval_runs, evals, gateway, model_rules, pack_writing
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.gateway import DataClass
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider, task_of
 from tests.test_application_pack import rated_match, write
 from tests.test_evals import LOADED, OWNER, cases_file
@@ -22,16 +22,16 @@ from tests.test_rating import answer
 pytestmark = pytest.mark.search_day_evals
 
 
-HAIKU = gateway.HAIKU
-GROQ = gateway.GROQ_PERSONAL
-SONNET = gateway.SONNET
+HAIKU = model_rules.HAIKU
+GROQ = model_rules.GROQ_PERSONAL
+SONNET = model_rules.SONNET
 RATING_GROQ = gateway.Challenger("rating", GROQ)
 
 
 def ask(step: str = "rating") -> str:
     return gateway.complete_first(
         user_id=SEEDED_USER_ID,
-        models=gateway.PERSONAL_MODELS,
+        models=model_rules.PERSONAL_MODELS,
         data_class=DataClass.PERSONAL,
         step=step,
         messages=[{"role": "user", "content": "hello"}],

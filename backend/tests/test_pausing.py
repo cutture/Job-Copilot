@@ -7,9 +7,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, jobs, worker
+from job_copilot import gateway, jobs, model_rules, worker
 from job_copilot.db import SEEDED_USER_ID, connect
-from job_copilot.gateway import DataClass
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_filter import facts
 from tests.test_never_stuck import waiting_pack
@@ -20,7 +20,7 @@ from tests.test_rescore import judged, listed, rated
 def ask(step: str = "rating") -> str:
     return gateway.complete_first(
         user_id=SEEDED_USER_ID,
-        models=gateway.PERSONAL_MODELS,
+        models=model_rules.PERSONAL_MODELS,
         data_class=DataClass.PERSONAL,
         step=step,
         messages=[{"role": "user", "content": "hello"}],
@@ -55,7 +55,7 @@ def test_three_failures_of_the_whole_list_in_a_row_pause_only_that_step(
     assert len(provider.received) == asked
 
     provider.error = None
-    assert ask("pack_resume") == gateway.HAIKU
+    assert ask("pack_resume") == model_rules.HAIKU
 
 
 def test_a_success_clears_the_count(provider: FakeProvider) -> None:
@@ -67,7 +67,7 @@ def test_a_success_clears_the_count(provider: FakeProvider) -> None:
     fail_times(2)
 
     provider.error = None
-    assert ask() == gateway.HAIKU
+    assert ask() == model_rules.HAIKU
 
 
 def test_a_success_on_another_thread_leaves_a_pause_set_meanwhile(
@@ -89,7 +89,7 @@ def test_a_success_on_another_thread_leaves_a_pause_set_meanwhile(
     # Retry still starts the step again at once.
     with connect() as conn:
         jobs.retry(conn, SEEDED_USER_ID, "rate_match")
-    assert ask() == gateway.HAIKU
+    assert ask() == model_rules.HAIKU
 
 
 def test_reaching_the_cap_isnt_a_failure(provider: FakeProvider, monkeypatch: Any) -> None:
@@ -112,7 +112,7 @@ def test_a_paused_step_tries_again_after_30_minutes(provider: FakeProvider) -> N
     provider.error = None
     age_pause(31)
 
-    assert ask() == gateway.HAIKU
+    assert ask() == model_rules.HAIKU
 
 
 def test_a_paused_steps_queued_work_waits_while_other_work_goes_on(

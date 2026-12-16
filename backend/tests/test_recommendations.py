@@ -7,12 +7,12 @@ from typing import Any
 import psycopg
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway
+from job_copilot import gateway, model_rules
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.tracked_scores import CaseScores
 from tests.conftest import TEST_DB, FakeProvider
 
-HAIKU, GROQ, SONNET = gateway.HAIKU, gateway.GROQ_PERSONAL, gateway.SONNET
+HAIKU, GROQ, SONNET = model_rules.HAIKU, model_rules.GROQ_PERSONAL, model_rules.SONNET
 
 
 def past_run(
@@ -219,7 +219,7 @@ def test_a_filter_challenger_right_more_often_is_recommended_and_shown_on_settin
     client: TestClient, provider: FakeProvider, monkeypatch: Any
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
+    gemini, groq = model_rules.GEMINI_POSTING, model_rules.POSTING_MODELS[0]
     for week in (3, 2, 1):
         past_run(week, groq, False, right=3, step="filter", score="filter_right")
         past_run(week, gemini, True, right=4, step="filter", score="filter_right")
@@ -241,7 +241,7 @@ def test_a_filter_challenger_right_more_often_is_recommended_and_shown_on_settin
 def test_a_filter_challenger_without_its_key_isnt_recommended(
     client: TestClient, provider: FakeProvider
 ) -> None:
-    gemini, groq = gateway.GEMINI_POSTING, gateway.POSTING_MODELS[0]
+    gemini, groq = model_rules.GEMINI_POSTING, model_rules.POSTING_MODELS[0]
     for week in (3, 2, 1):
         past_run(week, groq, False, right=3, step="filter", score="filter_right")
         past_run(week, gemini, True, right=4, step="filter", score="filter_right")

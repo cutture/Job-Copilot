@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 from pypdf import PdfReader
 
-from job_copilot import gateway, jobs
+from job_copilot import gateway, jobs, model_rules
 from job_copilot.db import UserId, connect
 from job_copilot.jobs import JobKind
 from job_copilot.photo import MAX_PHOTO_BYTES, checked_photo, photo_in_resume
@@ -565,7 +565,7 @@ def resume_reader(user_id: UUID) -> ModelProvider | None:
     ).model
     if model is None:
         return None
-    name, policy_url = gateway.data_policy(model)
+    name, policy_url = model_rules.data_policy(model)
     return ModelProvider(name=name, policy_url=policy_url)
 
 

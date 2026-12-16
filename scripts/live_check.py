@@ -260,18 +260,18 @@ def main() -> None:
 # so it calls gateway.complete rather than ask_json, which always takes the Fallback List.
 FREE_MODELS_CHECK = """
 import sys
-from job_copilot import filter, gateway
+from job_copilot import filter, gateway, model_rules
 from job_copilot.db import EVAL_USER_ID
 posting = sys.stdin.read()
-free = [m for m in dict.fromkeys(gateway.POSTING_MODELS + gateway.PERSONAL_MODELS)
-        if gateway.is_free(m)]
+free = [m for m in dict.fromkeys(model_rules.POSTING_MODELS + model_rules.PERSONAL_MODELS)
+        if model_rules.is_free(m)]
 for model in free:
     if not gateway.has_keys(model):
         print(model, "skipped: no key")
         continue
     try:
         done = gateway.complete(user_id=EVAL_USER_ID, model=model,
-                data_class=gateway.DataClass.POSTING, step="live_check",
+                data_class=model_rules.DataClass.POSTING, step="live_check",
                 messages=[{"role": "system", "content": filter.FACTS_PROMPT},
                           {"role": "user", "content": posting}],
                 max_output_tokens=filter.FILTER_MAX_OUTPUT_TOKENS)

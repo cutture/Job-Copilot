@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, retention, worker
+from job_copilot import retention, tracing, worker
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_evals import OWNER, cases_file
@@ -263,11 +263,11 @@ def tracing_on(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setenv("LANGFUSE_HOST", "https://langfuse.example.com")
     deleted: list[str] = []
 
-    def delete(settings: gateway.TraceSettings, trace_id: str) -> bool:
+    def delete(settings: tracing.TraceSettings, trace_id: str) -> bool:
         deleted.append(trace_id)
         return True
 
-    monkeypatch.setattr(gateway, "delete_trace", delete)
+    monkeypatch.setattr(tracing, "delete_trace", delete)
     return deleted
 
 
@@ -295,7 +295,7 @@ def test_traces_wait_while_tracing_isnt_set_up(monkeypatch: pytest.MonkeyPatch) 
 def test_a_failed_trace_deletion_stays_queued(monkeypatch: pytest.MonkeyPatch) -> None:
     tracing_on(monkeypatch)
 
-    monkeypatch.setattr(gateway, "delete_trace", lambda settings, trace_id: False)
+    monkeypatch.setattr(tracing, "delete_trace", lambda settings, trace_id: False)
     queue_traces(2)
 
     retention.send_trace_deletions()
@@ -309,11 +309,11 @@ def test_failed_trace_deletions_count_towards_the_50_a_day(
     tracing_on(monkeypatch)
     tried: list[str] = []
 
-    def refuse(settings: gateway.TraceSettings, trace_id: str) -> bool:
+    def refuse(settings: tracing.TraceSettings, trace_id: str) -> bool:
         tried.append(trace_id)
         return False
 
-    monkeypatch.setattr(gateway, "delete_trace", refuse)
+    monkeypatch.setattr(tracing, "delete_trace", refuse)
     queue_traces(60)
 
     retention.send_trace_deletions()

@@ -14,7 +14,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ValidationError
 
-from job_copilot import bands, evidence_changes, gateway, jobs
+from job_copilot import bands, evidence_changes, gateway, jobs, model_rules
 from job_copilot.applied import has_application
 from job_copilot.db import connect
 from job_copilot.evidence_changes import ProfileChange
@@ -570,7 +570,7 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
         count=len(rows),
         full_ratings=full,
         cost_usd=found.cost_usd,
-        model=gateway.model_name(found.model) if found.model else None,
+        model=model_rules.model_name(found.model) if found.model else None,
         free=found.free,
     )
 

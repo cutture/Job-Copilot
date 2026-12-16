@@ -8,7 +8,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from job_copilot import eval_runs, gateway, pack_versions, postings
+from job_copilot import eval_runs, pack_versions, postings, tracing
 from job_copilot.applied import has_application
 from job_copilot.db import connect
 
@@ -73,7 +73,7 @@ def clean_up() -> None:
 def send_trace_deletions() -> None:
     """Delete queued traces at Langfuse, at most 50 tries a day. Without tracing set up, they
     wait; a failed one is tried again another day."""
-    settings = gateway.trace_settings()
+    settings = tracing.trace_settings()
     if settings is None:
         return
     today = "date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
@@ -91,7 +91,7 @@ def send_trace_deletions() -> None:
         ).fetchall()
     for row in waiting:
         # One not deleted stays queued for another day.
-        sent = gateway.delete_trace(settings, row["trace_id"])
+        sent = tracing.delete_trace(settings, row["trace_id"])
         with connect() as conn:
             conn.execute(
                 """UPDATE trace_deletions

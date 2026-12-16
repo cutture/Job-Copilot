@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway
+from job_copilot import gateway, model_rules
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB
 
@@ -30,7 +30,7 @@ def spend_all_but(usd: str) -> None:
 def test_with_room_under_the_cap_the_paid_model_is_named_at_its_price() -> None:
     found = estimate()
 
-    assert found.model == gateway.HAIKU and found.cost_usd > 0 and found.free is False
+    assert found.model == model_rules.HAIKU and found.cost_usd > 0 and found.free is False
 
 
 def test_without_the_paid_key_the_free_model_is_named_at_no_cost(
@@ -41,7 +41,11 @@ def test_without_the_paid_key_the_free_model_is_named_at_no_cost(
 
     found = estimate()
 
-    assert (found.model, found.cost_usd, found.free) == (gateway.GROQ_PERSONAL, Decimal(0), True)
+    assert (found.model, found.cost_usd, found.free) == (
+        model_rules.GROQ_PERSONAL,
+        Decimal(0),
+        True,
+    )
 
 
 def test_a_paid_model_is_named_only_if_every_call_fits_under_the_cap(
@@ -52,24 +56,28 @@ def test_a_paid_model_is_named_only_if_every_call_fits_under_the_cap(
 
     found = estimate()
 
-    assert (found.model, found.cost_usd, found.free) == (gateway.GROQ_PERSONAL, Decimal(0), True)
+    assert (found.model, found.cost_usd, found.free) == (
+        model_rules.GROQ_PERSONAL,
+        Decimal(0),
+        True,
+    )
 
 
 def test_an_approved_model_comes_first(client: TestClient) -> None:
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute(
             "INSERT INTO step_models (user_id, step, model) VALUES (%s, 'rating', %s)",
-            (SEEDED_USER_ID, gateway.SONNET),
+            (SEEDED_USER_ID, model_rules.SONNET),
         )
 
-    assert estimate().model == gateway.SONNET
+    assert estimate().model == model_rules.SONNET
 
 
 def test_a_challenger_set_for_the_step_is_named_alone() -> None:
-    with gateway.challenging(gateway.Challenger("rating", gateway.SONNET)):
+    with gateway.challenging(gateway.Challenger("rating", model_rules.SONNET)):
         found = estimate()
 
-    assert found.model == gateway.SONNET and found.cost_usd > 0
+    assert found.model == model_rules.SONNET and found.cost_usd > 0
 
 
 def test_with_no_model_set_up_none_is_named(monkeypatch: pytest.MonkeyPatch) -> None:

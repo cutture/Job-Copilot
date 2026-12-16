@@ -7,13 +7,18 @@ from typing import Any
 import psycopg
 import pytest
 
-from job_copilot import eval_runs, gateway
+from job_copilot import eval_runs, gateway, model_rules
 from job_copilot.db import SEEDED_USER_ID
-from job_copilot.gateway import DataClass, NotEligible
+from job_copilot.gateway import NotEligible
+from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider
 
-GROQ_POSTING, CLOUDFLARE_POSTING = gateway.GROQ_POSTING, gateway.CLOUDFLARE_POSTING
-TRAIN_ALLOWED = (gateway.GEMINI_POSTING, gateway.OPENROUTER_POSTING, gateway.MISTRAL_POSTING)
+GROQ_POSTING, CLOUDFLARE_POSTING = model_rules.GROQ_POSTING, model_rules.CLOUDFLARE_POSTING
+TRAIN_ALLOWED = (
+    model_rules.GEMINI_POSTING,
+    model_rules.OPENROUTER_POSTING,
+    model_rules.MISTRAL_POSTING,
+)
 KEYS = {m: gateway.PROVIDER_KEYS[m.split("/", 1)[0]][0] for m in TRAIN_ALLOWED}
 POSTING = (
     "Applied AI Engineer at Example Labs. Remote. Pay 120000 - 150000 USD a year, "
@@ -39,7 +44,7 @@ CONTACTS = [
 def ask(data_class: DataClass = DataClass.POSTING, models: Any = None) -> str:
     return gateway.complete_first(
         user_id=SEEDED_USER_ID,
-        models=models or gateway.POSTING_MODELS,
+        models=models or model_rules.POSTING_MODELS,
         data_class=data_class,
         step="filter",
         messages=[{"role": "user", "content": POSTING}],
@@ -56,7 +61,7 @@ def only_keys(monkeypatch: pytest.MonkeyPatch, *models: str) -> None:
 
 
 def test_the_filters_fallback_list_matches_the_spec() -> None:
-    assert gateway.POSTING_MODELS == (GROQ_POSTING, CLOUDFLARE_POSTING, *TRAIN_ALLOWED)
+    assert model_rules.POSTING_MODELS == (GROQ_POSTING, CLOUDFLARE_POSTING, *TRAIN_ALLOWED)
 
 
 @pytest.mark.parametrize("model", TRAIN_ALLOWED)
@@ -109,7 +114,7 @@ def test_models_that_may_train_never_receive_personal_data(
     with pytest.raises(NotEligible):
         ask(DataClass.PERSONAL, (model,))
     with pytest.raises(NotEligible):
-        ask(DataClass.PERSONAL, (*gateway.PERSONAL_MODELS, model))
+        ask(DataClass.PERSONAL, (*model_rules.PERSONAL_MODELS, model))
     assert provider.received == []
 
 
@@ -127,7 +132,7 @@ def test_one_cant_be_put_first_on_a_personal_data_step(
     with pytest.raises(NotEligible):
         gateway.complete_first(
             user_id=SEEDED_USER_ID,
-            models=gateway.PERSONAL_MODELS,
+            models=model_rules.PERSONAL_MODELS,
             data_class=DataClass.PERSONAL,
             step="rating",
             messages=[{"role": "user", "content": "hello"}],
@@ -138,20 +143,20 @@ def test_one_cant_be_put_first_on_a_personal_data_step(
 
 def test_every_model_that_may_train_takes_posting_text_only() -> None:
     # A privacy guard over the gateway's model declarations, so it reads them directly.
-    for model, rule in gateway._MODELS.items():
+    for model, rule in model_rules.MODELS.items():
         if rule.may_train:
             assert rule.data_classes == {DataClass.POSTING}, model
 
 
 def test_openrouter_uses_one_pinned_free_model_never_a_router_or_a_paid_one() -> None:
     # Its free hosts all train, so a "deny data collection" setting would leave none to answer.
-    options = gateway.provider_options(gateway.OPENROUTER_POSTING)
+    options = gateway.provider_options(model_rules.OPENROUTER_POSTING)
     assert "extra_body" not in options
     # It reasons at length, so it reasons less, with room to answer.
     assert options["reasoning_effort"] == "low"
     assert options["max_tokens"] >= 4000
-    assert gateway.OPENROUTER_POSTING.endswith(":free")
-    assert "openrouter/free" not in gateway.OPENROUTER_POSTING
+    assert model_rules.OPENROUTER_POSTING.endswith(":free")
+    assert "openrouter/free" not in model_rules.OPENROUTER_POSTING
 
 
 def test_a_weekly_filter_challenger_runs_gemini_on_the_filter_cases_only(
@@ -164,7 +169,7 @@ def test_a_weekly_filter_challenger_runs_gemini_on_the_filter_cases_only(
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        eval_runs, "CHALLENGERS", (gateway.Challenger("filter", gateway.GEMINI_POSTING),)
+        eval_runs, "CHALLENGERS", (gateway.Challenger("filter", model_rules.GEMINI_POSTING),)
     )
 
     eval_runs.start(SEEDED_USER_ID, eval_runs.CHALLENGERS[0], cases_file=cases)
@@ -181,13 +186,13 @@ def queued_filter_cases() -> list[str]:
             """SELECT j.payload ->> 'case_id' FROM jobs j
                JOIN eval_runs r ON r.id = (j.payload ->> 'run_id')::bigint
                WHERE r.challenger_step = 'filter' AND r.challenger_model = %s""",
-            (gateway.GEMINI_POSTING,),
+            (model_rules.GEMINI_POSTING,),
         ).fetchall()
     return [row[0] for row in rows]
 
 
 def test_gemini_is_the_filters_weekly_challenger() -> None:
-    assert gateway.Challenger("filter", gateway.GEMINI_POSTING) in eval_runs.CHALLENGERS
+    assert gateway.Challenger("filter", model_rules.GEMINI_POSTING) in eval_runs.CHALLENGERS
     assert "filter" in eval_runs.CHALLENGER_STEPS
 
 
@@ -198,7 +203,7 @@ def test_an_empty_answer_moves_to_the_next_model(
     # A reasoning model that spends every output token answers with nothing.
     provider.answers[GROQ_POSTING] = "  "
 
-    assert ask() == gateway.GEMINI_POSTING
+    assert ask() == model_rules.GEMINI_POSTING
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         counted = conn.execute(
             "SELECT count(*) FROM model_calls WHERE model = %s", (GROQ_POSTING,)

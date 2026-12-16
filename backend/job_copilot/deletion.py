@@ -14,8 +14,8 @@ from pydantic import BaseModel
 
 from job_copilot import evidence_changes, jobs, pack_versions, postings, sources
 from job_copilot.applied import has_application
+from job_copilot.caps import MONTH_START, spenders
 from job_copilot.db import EVAL_USER_ID, UserId, connect
-from job_copilot.gateway import MONTH_START, spenders
 from job_copilot.pack_versions import APPLICATION_GONE
 from job_copilot.profile import EVIDENCE_GONE
 

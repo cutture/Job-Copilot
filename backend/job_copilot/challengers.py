@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from job_copilot import eval_runs, gateway
+from job_copilot import caps, eval_runs, gateway, model_rules, model_steps
 from job_copilot.db import UserId, connect
 
 router = APIRouter()
@@ -86,7 +86,7 @@ def _averages(conn: Any, owner: UUID, run_ids: list[int], names: set[str]) -> di
 
 def _projected_monthly(conn: Any, owner: UUID, challenger: gateway.Challenger) -> Decimal:
     """Last month's total spending, with the step's own calls repriced at the Challenger's rates."""
-    calls = list(gateway.STEPS[challenger.step].calls)
+    calls = list(model_steps.STEPS[challenger.step].calls)
     spent: Any = conn.execute(
         f"""SELECT COALESCE(sum(cost_usd), 0) AS total,
                    COALESCE(sum(cost_usd) FILTER (WHERE user_id = %(owner)s
@@ -97,9 +97,9 @@ def _projected_monthly(conn: Any, owner: UUID, challenger: gateway.Challenger) -
                                                          AND step = ANY(%(calls)s)), 0) AS output
             FROM model_calls WHERE user_id = ANY(%(spenders)s)
               AND created_at > now() - interval '{USE_DAYS} days'""",
-        {"owner": owner, "calls": calls, "spenders": list(gateway.spenders(owner))},
+        {"owner": owner, "calls": calls, "spenders": list(caps.spenders(owner))},
     ).fetchone()
-    repriced = gateway.price(challenger.model, spent["input"], spent["output"])
+    repriced = model_rules.price(challenger.model, spent["input"], spent["output"])
     projected: Decimal = spent["total"] - spent["step_cost"] + repriced
     return projected
 
@@ -137,7 +137,7 @@ def _recommendation(
         and used.get(step) == current
         and all(_same_other_steps(used, c or {}, step) for c in challenger_models)
     ]
-    judged = gateway.STEPS[step].scores
+    judged = model_steps.STEPS[step].scores
     theirs = _averages(conn, owner, [r["id"] for r in challenger_runs], set(judged))
     ours = _averages(conn, owner, current_runs, set(judged))
     compared = [name for name in judged if name in theirs and name in ours]
@@ -147,20 +147,20 @@ def _recommendation(
 
     if not compared or any(ahead(n, ours, theirs) for n in compared):
         return None
-    must = gateway.STEPS[step].must_win_on
+    must = model_steps.STEPS[step].must_win_on
     better_on = [must] if must else compared
     if not any(n in compared and ahead(n, theirs, ours) for n in better_on):
         return None
     projected = _projected_monthly(conn, owner, challenger)
-    cap, _ = gateway.cap_and_spent(conn, owner)
+    cap, _ = caps.cap_and_spent(conn, owner)
     if projected > cap:
         return None
     return ModelRecommendation(
         step=step,
-        label=gateway.STEPS[step].label,
+        label=model_steps.STEPS[step].label,
         model=model,
-        model_name=gateway.model_name(model),
-        current_name=gateway.model_name(current),
+        model_name=model_rules.model_name(model),
+        current_name=model_rules.model_name(current),
         runs=[r["id"] for r in challenger_runs],
         compared=[
             ScoreComparison(score=n, challenger=theirs[n], current=ours[n]) for n in compared
@@ -219,12 +219,12 @@ def get_step_models(user_id: UserId) -> list[StepModel]:
     shown = []
     for step in eval_runs.CHALLENGER_STEPS:
         approved = gateway.approved_model(user_id, step)
-        in_use = approved or gateway.STEPS[step].models[0]
+        in_use = approved or model_steps.STEPS[step].models[0]
         shown.append(
             StepModel(
                 step=step,
-                label=gateway.STEPS[step].label,
-                model_name=gateway.model_name(in_use),
+                label=model_steps.STEPS[step].label,
+                model_name=model_rules.model_name(in_use),
                 approved=approved is not None,
             )
         )
