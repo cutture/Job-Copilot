@@ -94,11 +94,16 @@ class EvidenceSnapshot:
 
     def gone_since(self, conn: Any) -> list[Gone]:
         """The items deleted or no longer Confirmed since this was taken, in the caller's
-        transaction. A corrected text isn't gone: it counts as new Evidence."""
+        transaction. A corrected text isn't gone: it counts as new Evidence.
+
+        The rows still there are locked for share until the caller commits, so a deletion in
+        progress is waited for and seen, and one that starts later waits for what the caller
+        saves. Both take the Evidence row before anything else, so they can't deadlock."""
         still = {
             row["id"]
             for row in conn.execute(
-                "SELECT id FROM evidence WHERE user_id = %s AND confirmed AND id = ANY(%s)",
+                """SELECT id FROM evidence WHERE user_id = %s AND confirmed AND id = ANY(%s)
+                   FOR SHARE""",
                 (self.user_id, [item.id for item in self.items.values() if item.id is not None]),
             ).fetchall()
         }

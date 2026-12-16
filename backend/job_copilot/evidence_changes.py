@@ -1,6 +1,7 @@
 """The one place that turns evidence changes into their effects: Confirmed Evidence added, or
 any Evidence deleted. It alone marks Matches "Profile changed", and takes deleted Evidence out
-of Application Packs and Form answers; a new rating clears the label with CLEARED."""
+of Application Packs and Form answers; a new rating clears the label, unless its Evidence
+went while it ran (after_rating)."""
 
 import re
 from typing import Any, Literal
@@ -24,9 +25,6 @@ from job_copilot.pack_contents import (
     listed,
     regroup,
 )
-
-# What a new rating sets: a Match rated against the current Evidence has nothing changed.
-CLEARED = "profile_changed = false, profile_change = NULL"
 
 EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
 
@@ -56,6 +54,12 @@ def _telling_words(text: str) -> set[str]:
 
 
 ProfileChange = Literal["added", "deleted", "both"]
+
+
+def after_rating(gone: bool) -> tuple[bool, ProfileChange | None]:
+    """A new rating's Profile changed label: cleared, as it was rated against the Evidence now,
+    unless Evidence it was given went while it ran; then it's rated again to clear it."""
+    return (True, "deleted") if gone else (False, None)
 
 
 def _change_with(change: Literal["added", "deleted"]) -> str:

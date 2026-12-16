@@ -2,6 +2,7 @@
 Requirements already read from the posting. Only model providers are faked."""
 
 import json
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -9,7 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import worker
+from job_copilot import gateway, worker
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import apply
 from tests.test_rating import POSTING, add_evidence, answer, rate_posting, set_profile, three_met
@@ -348,3 +349,82 @@ def test_a_rescore_never_takes_a_number_written_as_text_for_evidence(
     match = listed(client, posting["id"])["match"]
     judged = [r for r in match["requirements"] if r["profile_field"] != "languages"]
     assert [r["result"] for r in judged] == ["missing"] * 3
+
+
+def delete(client: TestClient, evidence_id: int) -> None:
+    assert client.delete(f"/api/evidence/{evidence_id}").status_code == 204
+
+
+def while_rating(monkeypatch: pytest.MonkeyPatch, change: Callable[[], None]) -> None:
+    """Change the Profile once, while the rating step's model call runs."""
+    answer_model = gateway.call_provider
+    done: list[bool] = []
+
+    def changing(model: str, messages: list[dict[str, str]], tokens: int, step: str) -> Any:
+        if step == "rating" and not done:
+            done.append(True)
+            change()
+        return answer_model(model, messages, tokens, step)
+
+    monkeypatch.setattr(gateway, "call_provider", changing)
+
+
+def test_evidence_deleted_while_a_rating_runs_leaves_the_match_profile_changed(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_profile(client)
+    evidence_id = add_evidence(client)
+    while_rating(monkeypatch, lambda: delete(client, evidence_id))
+
+    match = rate_posting(client, provider, answer(*three_met(evidence_id)))["match"]
+
+    assert (match["profile_changed"], match["profile_change"]) == (True, "deleted")
+
+
+def test_evidence_deleted_while_a_rescore_runs_leaves_the_match_profile_changed(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    posting, evidence_id = rated(client, provider)
+    other = add_evidence(client, "Led a migration to Postgres")
+    provider.steps["rating"] = judged("met", "met", "met", evidence=evidence_id)
+    while_rating(monkeypatch, lambda: delete(client, other))
+
+    assert client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]}).status_code == 202
+    run_worker()
+
+    match = listed(client, posting["id"])["match"]
+    assert (match["profile_changed"], match["profile_change"]) == (True, "deleted")
+
+
+def test_evidence_unconfirmed_while_a_rating_runs_counts_as_gone(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_profile(client)
+    evidence_id = add_evidence(client)
+
+    def unconfirm() -> None:
+        changed = client.patch(f"/api/evidence/{evidence_id}", json={"confirmed": False})
+        assert changed.status_code == 200, changed.text
+
+    while_rating(monkeypatch, unconfirm)
+
+    match = rate_posting(client, provider, answer(*three_met(evidence_id)))["match"]
+
+    assert (match["profile_changed"], match["profile_change"]) == (True, "deleted")
+
+
+def test_a_rescore_with_all_its_evidence_still_there_clears_profile_changed(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting, evidence_id = rated(client, provider)
+    other = add_evidence(client, "Led a migration to Postgres")
+    client.delete(f"/api/evidence/{other}")
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute("UPDATE matches SET profile_changed = true, profile_change = 'deleted'")
+    provider.steps["rating"] = judged("met", "met", "met", evidence=evidence_id)
+
+    client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
+    run_worker()
+
+    match = listed(client, posting["id"])["match"]
+    assert (match["profile_changed"], match.get("profile_change")) == (False, None)
