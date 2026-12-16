@@ -203,7 +203,7 @@ def _parse_reading(text: str) -> Any:
         return json.loads(text[: last_complete + 1] + ("]" if opening == "[" else "]}"))
 
 
-def _sections_from(raw: Any) -> Headings:
+def _sections_from(raw: list[Any]) -> Headings:
     """The headings of the resume's own sections: those mapped to standard kinds, each kind
     once, and the rest as custom headings.
 
@@ -212,7 +212,7 @@ def _sections_from(raw: Any) -> Headings:
     """
     sections: dict[str, SectionSpec] = {}
     custom: list[str] = []
-    for section in raw if isinstance(raw, list) else []:
+    for section in raw:
         if not isinstance(section, dict):
             continue
         heading = strip_controls(str(section.get("heading") or ""))[:MAX_HEADING_LENGTH]
@@ -241,7 +241,7 @@ def _reading_from(answer: str) -> tuple[list[str], Headings]:
     if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
         raise ValueError("The model's answer wasn't a list of strings")
     texts = (strip_controls(item)[:MAX_ITEM_LENGTH] for item in items)
-    sections = _sections_from(parsed.get("sections") if isinstance(parsed, dict) else None)
+    sections = _sections_from(gateway.answer_list(parsed, "sections"))
     # An item with a mask in it would put "[your name]" and the like on the Profile.
     kept = [text for text in texts if text and not any(mask in text for mask in MASKS)]
     return kept[:MAX_ITEMS], sections

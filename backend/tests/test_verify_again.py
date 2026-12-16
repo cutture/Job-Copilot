@@ -79,6 +79,23 @@ def test_a_line_still_skipped_after_asking_again_is_removed_as_unchecked(
     assert "still unjudged after asking again: {'summary': 1}" in caplog.text
 
 
+def test_a_verification_list_that_isnt_a_list_keeps_no_claim(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, ids = rated_match(client, provider)
+    write_sections(provider, ids)
+    provider.tasks["verify"] = json.dumps({"statements": 5})
+    application = apply(client, posting_id)
+    run_worker()
+    pack = client.get(f"/api/applications/{application['id']}").json()["pack"]
+
+    # Read as no list: every line is asked about twice, then removed as unchecked, or with a
+    # heading that was.
+    assert {r["kind"] for r in pack["removed_claims"]} == {"unchecked", "with_heading"}
+    kept = [c for s in (pack["resume"] or {}).get("sections", []) for c in s["claims"]]
+    assert kept == []
+
+
 @pytest.mark.parametrize(
     ("claim_id", "kind"),
     [

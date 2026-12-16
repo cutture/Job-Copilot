@@ -367,8 +367,8 @@ def parse_json(answer: str) -> Any:
 
 
 def answer_list(answer: Any, key: str) -> list[Any]:
-    """The list a model's answer holds under `key`, or none when the answer is malformed. Its
-    items are unchecked: each caller checks the ones it reads."""
+    """The list a model's answer holds under `key`, or an empty list when the answer is malformed.
+    Its items are unchecked: each caller checks the ones it reads."""
     value = answer.get(key) if isinstance(answer, dict) else None
     return value if isinstance(value, list) else []
 
