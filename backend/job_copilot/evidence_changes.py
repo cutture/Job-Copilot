@@ -1,7 +1,7 @@
 """The one place that turns evidence changes into their effects: Confirmed Evidence added, or
 any Evidence deleted. It alone marks Matches "Profile changed", and takes deleted Evidence out
 of Application Packs and Form answers; a new rating clears the label, unless its Evidence
-went while it ran (after_rating)."""
+went while it ran (rated)."""
 
 import re
 from typing import Any, Literal
@@ -56,14 +56,15 @@ def _telling_words(text: str) -> set[str]:
 ProfileChange = Literal["added", "deleted", "both"]
 
 
-def after_rating(gone: bool) -> tuple[bool, ProfileChange | None]:
-    """A new rating's Profile changed label, inserted with it: cleared, as it was rated against
-    the Evidence now, unless Evidence it was given went while it ran; then it's rated again to
-    clear it. RATED sets the same label when the rating replaces one."""
-    return (True, "deleted") if gone else (False, None)
-
-
-RATED = "profile_changed = EXCLUDED.profile_changed, profile_change = EXCLUDED.profile_change"
+def rated(conn: Any, user_id: UUID, posting_id: Any, gone: bool) -> None:
+    """Label a Match just rated, in the transaction that saved it: Profile changed is cleared, as
+    it was rated against the Evidence now, unless Evidence it was given went while it ran. Then
+    it says Evidence was deleted, until the person rates it again."""
+    conn.execute(
+        """UPDATE matches SET profile_changed = %s, profile_change = %s
+           WHERE job_posting_id = %s AND user_id = %s""",
+        (gone, "deleted" if gone else None, posting_id, user_id),
+    )
 
 
 def _change_with(change: Literal["added", "deleted"]) -> str:

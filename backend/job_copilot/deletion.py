@@ -213,6 +213,8 @@ def delete_everything(request: DeleteEverything, user_id: UserId) -> DeletionRep
     with_evals = request.include_eval_runs and EVAL_USER_ID in spenders(user_id)
     ledger = [user_id, EVAL_USER_ID] if with_evals else [user_id]
     with connect() as conn:
+        # Evidence first, as a rating's or Pack's save takes it, so the two can't deadlock.
+        conn.execute("SELECT 1 FROM evidence WHERE user_id = %s FOR UPDATE", (user_id,))
         traces: Any = conn.execute(
             """SELECT count(DISTINCT trace_id) AS traces FROM model_calls
                WHERE user_id = ANY(%s) AND trace_id IS NOT NULL""",

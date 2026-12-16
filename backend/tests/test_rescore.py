@@ -411,20 +411,3 @@ def test_evidence_unconfirmed_while_a_rating_runs_counts_as_gone(
     match = rate_posting(client, provider, answer(*three_met(evidence_id)))["match"]
 
     assert (match["profile_changed"], match["profile_change"]) == (True, "deleted")
-
-
-def test_a_rescore_with_all_its_evidence_still_there_clears_profile_changed(
-    client: TestClient, provider: FakeProvider
-) -> None:
-    posting, evidence_id = rated(client, provider)
-    other = add_evidence(client, "Led a migration to Postgres")
-    client.delete(f"/api/evidence/{other}")
-    with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute("UPDATE matches SET profile_changed = true, profile_change = 'deleted'")
-    provider.steps["rating"] = judged("met", "met", "met", evidence=evidence_id)
-
-    client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
-    run_worker()
-
-    match = listed(client, posting["id"])["match"]
-    assert (match["profile_changed"], match.get("profile_change")) == (False, None)

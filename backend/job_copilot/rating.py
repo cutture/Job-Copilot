@@ -438,7 +438,8 @@ def _save(
     """Save a rating; a Rescore's, with unless_applied, only while the Match has no Application,
     checked in the same statement. Returns whether it was saved. Evidence it was given that has
     gone since leaves the Match Profile changed, so the person rates it again."""
-    label = evidence_changes.after_rating(bool(evidence.gone_since(conn)))
+    # Read first: it locks the Evidence before the Match, in the order a deletion takes them.
+    gone = bool(evidence.gone_since(conn))
     guard = (
         f" WHERE NOT {has_application('matches.job_posting_id', 'matches.user_id')}"
         if unless_applied
@@ -447,16 +448,15 @@ def _save(
     saved: int = conn.execute(
         """INSERT INTO matches (job_posting_id, user_id, band, nice_met, reasons, gaps,
                                 profile_prompts, requirements, rubric_version, seniority,
-                                previous_band, profile_changed, profile_change)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                previous_band)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (job_posting_id) DO UPDATE SET
                band = EXCLUDED.band, nice_met = EXCLUDED.nice_met,
                reasons = EXCLUDED.reasons, gaps = EXCLUDED.gaps,
                profile_prompts = EXCLUDED.profile_prompts, requirements = EXCLUDED.requirements,
                rubric_version = EXCLUDED.rubric_version, seniority = EXCLUDED.seniority,
                previous_band = EXCLUDED.previous_band, rated_at = now(),
-               rescore_requested_at = NULL, """
-        + evidence_changes.RATED
+               rescore_requested_at = NULL"""
         + guard,
         (
             posting_id,
@@ -470,9 +470,10 @@ def _save(
             RUBRIC_VERSION,
             Jsonb(match.seniority) if match.seniority is not None else None,
             previous_band,
-            *label,
         ),
     ).rowcount
+    if saved:
+        evidence_changes.rated(conn, user_id, posting_id, gone)
     return saved > 0
 
 

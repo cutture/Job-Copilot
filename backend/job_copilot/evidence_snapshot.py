@@ -98,7 +98,9 @@ class EvidenceSnapshot:
 
         The rows still there are locked for share until the caller commits, so a deletion in
         progress is waited for and seen, and one that starts later waits for what the caller
-        saves. Both take the Evidence row before anything else, so they can't deadlock."""
+        saves. A deletion takes the Evidence before the Matches and Packs it changes, and a
+        rating reads this before saving its Match, so they can't deadlock. Pack writing holds
+        its own Pack first, which a deletion never waits for: it changes only ready Packs."""
         still = {
             row["id"]
             for row in conn.execute(
