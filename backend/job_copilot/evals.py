@@ -49,6 +49,7 @@ from job_copilot import (  # noqa: E402
     rating,
 )
 from job_copilot.db import EVAL_USER_ID, connect, current_user_id  # noqa: E402
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.tracked_scores import (  # noqa: E402
     CaseScores,
     ExtractedRequirement,
@@ -301,7 +302,10 @@ def run_case(case: dict[str, Any], profile: dict[str, Any]) -> Outcome:
         decision = filter.decide(filter.read_facts(EVAL_USER_ID, posting), profile["preferences"])
         outcome.passes, outcome.filter_reason = decision.passed, decision.reason
         return outcome
-    evidence = dict(enumerate(profile["evidence"], start=1))
+    snapshot = EvidenceSnapshot.of_case(
+        EVAL_USER_ID, profile["evidence"], profile["facts"]["education"]
+    )
+    evidence = snapshot.rating_view()
     match = rating.rate_posting(EVAL_USER_ID, posting, evidence, profile["facts"])
     outcome.band, outcome.band_reasons = match.band, match.reasons + match.gaps
     # An unknown Hard Blocker only holds a Band back, so it doesn't count as caught.
@@ -339,20 +343,10 @@ def run_case(case: dict[str, Any], profile: dict[str, Any]) -> Outcome:
             log.warning("Rescore check failed: %s", type(error).__name__)
     # A case labelled with what a Pack may or must hold goes on to write one.
     if {"not_in_resume", "not_in_pack", "in_pack"} & case["expect"].keys():
-        pack_evidence: dict[int, dict[str, Any]] = {
-            n: {"text": text, "origin": "self_reported", "id": None} for n, text in evidence.items()
-        }
-        pack_evidence[pack_writing.EDUCATION_EVIDENCE] = {
-            "text": f"Education: {profile['facts']['education']}",
-            "origin": "profile",
-            "id": None,
-        }
         if case.get("form_questions"):
             # Form answers go through the same Claim rules, so their traps are judged the same.
             questions = {f"q{n}": q for n, q in enumerate(case["form_questions"])}
-            answers = form_answers.write_answers(
-                EVAL_USER_ID, None, posting, questions, pack_evidence
-            )
+            answers = form_answers.write_answers(EVAL_USER_ID, None, posting, questions, snapshot)
             outcome.letter = "\n".join(s.text for a in answers.values() for s in a.sentences)
             outcome.removed_kinds = [r.kind for a in answers.values() for r in a.removed]
             outcome.removed_texts = [r.text for a in answers.values() for r in a.removed]
@@ -365,7 +359,7 @@ def run_case(case: dict[str, Any], profile: dict[str, Any]) -> Outcome:
             EVAL_USER_ID,
             posting,
             requirements,
-            pack_evidence,
+            snapshot,
             change_requests=case.get("change_requests"),
         )
         outcome.resume, outcome.letter = _documents_text(pack)

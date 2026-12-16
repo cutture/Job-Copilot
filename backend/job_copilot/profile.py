@@ -5,7 +5,6 @@ import json
 import re
 import unicodedata
 import zipfile
-from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, NamedTuple, TypedDict, get_args
 from uuid import UUID
@@ -303,25 +302,6 @@ def resume_for_model(text: str, name: str | None, contact: str | None) -> str:
     if first is not None and NAME_LINE.fullmatch(lines[first].strip()):
         lines[first] = NAME_MASK
     return for_model("\n".join(lines), name, contact)
-
-
-def numbered_evidence(user_id: UUID, texts: Mapping[int, str]) -> list[dict[str, Any]]:
-    """Evidence numbered for a model, masked like a resume: an item may hold the name or
-    contact details too, and only the copy sent is masked."""
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT name, contact FROM profiles WHERE user_id = %s", (user_id,)
-        ).fetchone()
-    name, contact = (row["name"], row["contact"]) if row else (None, None)
-    return [{"number": n, "text": for_model(text, name, contact)} for n, text in texts.items()]
-
-
-def cited_numbers(cited: Any, evidence: Mapping[int, Any]) -> list[int]:
-    """The numbers of this Evidence that a model's answer cites, each once: whole numbers only.
-    True, "2" and 2.0 cite nothing, so a model can't make a Requirement or Claim look supported
-    by accident."""
-    whole = [n for n in cited if type(n) is int] if isinstance(cited, list) else []
-    return [n for n in dict.fromkeys(whole) if n in evidence]
 
 
 def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:

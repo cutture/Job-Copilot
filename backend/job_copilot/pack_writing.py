@@ -17,8 +17,9 @@ from uuid import UUID
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy
 
-from job_copilot import claims, evidence_changes, gateway, pack_versions, profile
+from job_copilot import claims, evidence_changes, gateway, pack_versions
 from job_copilot.db import connect
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
     HEADINGS,
@@ -30,7 +31,6 @@ from job_copilot.pack_contents import (
     DraftGroup,
     DraftRole,
     DraftSection,
-    EvidenceRef,
     PackState,
     Removal,
     RemovedClaim,
@@ -45,8 +45,6 @@ from job_copilot.profile import (
     ReadKind,
     SectionKind,
     SectionSpec,
-    confirmed_evidence,
-    ensure_profile,
     strip_controls,
 )
 
@@ -66,8 +64,6 @@ MAX_ITEMS = 30
 MAX_ROLES = 10
 MAX_SENTENCES = 4
 MAX_PARAGRAPHS = 3
-# The number a Profile's education is cited by; real Evidence IDs start at 1.
-EDUCATION_EVIDENCE = 0
 # The cover letter is about the posting's main Requirements.
 MAIN_KINDS = {"hard_blocker", "must_have"}
 # A failed model call costs nothing, so it is tried once more before the Pack waits.
@@ -171,10 +167,6 @@ def _not_shown(detail: str, kind: RemovedKind) -> Removal:
 # --- Writing -----------------------------------------------------------------------------
 
 
-def numbered_evidence(user_id: UUID, evidence: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
-    return profile.numbered_evidence(user_id, {n: e["text"] for n, e in evidence.items()})
-
-
 def _writing_task(state: PackState, task: str, kinds: set[str] | None = None) -> dict[str, Any]:
     requirements = [r for r in state["requirements"] if kinds is None or r["kind"] in kinds]
     written = {
@@ -183,25 +175,23 @@ def _writing_task(state: PackState, task: str, kinds: set[str] | None = None) ->
         "requirements": [
             {"requirement": r["requirement"], "kind": r["kind"]} for r in requirements
         ],
-        "evidence": numbered_evidence(state["user_id"], state["evidence"]),
+        "evidence": state["evidence"].sent(),
     }
     if state.get("change_requests"):
         written["change_requests"] = state["change_requests"]
     return written
 
 
-def _draft(raw: Any, claim_id: str, evidence: dict[int, Any]) -> DraftClaim | None:
+def _draft(raw: Any, claim_id: str, evidence: EvidenceSnapshot) -> DraftClaim | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
         return None
     text = strip_controls(raw["text"])
     if not text or PERSONAL_FIELDS.search(text):
         return None
-    return DraftClaim(
-        id=claim_id, text=text, evidence=profile.cited_numbers(raw.get("evidence"), evidence)
-    )
+    return DraftClaim(id=claim_id, text=text, evidence=evidence.cited(raw.get("evidence")))
 
 
-def draft_claims(items: Any, prefix: str, evidence: dict[int, Any]) -> list[DraftClaim]:
+def draft_claims(items: Any, prefix: str, evidence: EvidenceSnapshot) -> list[DraftClaim]:
     listed = items[:MAX_ITEMS] if isinstance(items, list) else []
     found = (_draft(raw, f"{prefix}{n}", evidence) for n, raw in enumerate(listed))
     return [d for d in found if d]
@@ -355,7 +345,7 @@ def _judgements(
         VERIFY_PROMPT,
         {
             "task": "verify",
-            "evidence": numbered_evidence(state["user_id"], evidence),
+            "evidence": evidence.sent(),
             # The model's key is "statements", as VERIFY_PROMPT names it.
             "statements": lines,
         },
@@ -367,9 +357,7 @@ def _judgements(
     for item in gateway.answer_list(answer, "statements"):
         if isinstance(item, dict) and item.get("id") in asked and item.get("verdict") in VERDICTS:
             verdict = cast(Verdict, item["verdict"])
-            judgements.setdefault(
-                item["id"], (verdict, profile.cited_numbers(item.get("evidence"), evidence))
-            )
+            judgements.setdefault(item["id"], (verdict, evidence.cited(item.get("evidence"))))
     return judgements
 
 
@@ -381,7 +369,7 @@ def verify(state: PackState) -> PackState:
     removed: dict[str, Removal] = {}
 
     def texts(numbers: list[int]) -> list[str]:
-        return [evidence[n]["text"] for n in numbers]
+        return [evidence.text(n) for n in numbers]
 
     # Exact checks first: a Claim must be short enough to check, and a number, link or email
     # must be in the Evidence the writer cited.
@@ -480,7 +468,7 @@ def _documents(state: PackState) -> tuple[Resume, CoverLetter, list[RemovedClaim
             shown = text if len(text) <= MAX_CLAIM_LENGTH else text[:MAX_CLAIM_LENGTH] + "…"
             taken_out.append(listed(shown, removal or UNCHECKED, draft["id"]))
             return None
-        refs = [EvidenceRef.model_validate(evidence[n]) for n in supported[draft["id"]]]
+        refs = [evidence.ref(n) for n in supported[draft["id"]]]
         return Claim(text=draft["text"], evidence=refs, id=draft["id"])
 
     resume, letter = assemble(
@@ -490,24 +478,6 @@ def _documents(state: PackState) -> tuple[Resume, CoverLetter, list[RemovedClaim
         lambda heading: taken_out.append(listed(heading.text, EMPTY_GROUP, heading.id)),
     )
     return resume, letter, taken_out
-
-
-def pack_evidence(user_id: UUID) -> dict[int, dict[str, Any]]:
-    items: dict[int, dict[str, Any]] = {
-        e.id: {"text": e.text, "origin": e.origin, "id": e.id} for e in confirmed_evidence(user_id)
-    }
-    with connect() as conn:
-        ensure_profile(conn, user_id)
-        row: Any = conn.execute(
-            "SELECT education FROM profiles WHERE user_id = %s", (user_id,)
-        ).fetchone()
-    if row["education"]:
-        items[EDUCATION_EVIDENCE] = {
-            "text": f"Education: {row['education']}",
-            "origin": "profile",
-            "id": None,
-        }
-    return items
 
 
 class WrittenPack(NamedTuple):
@@ -544,7 +514,7 @@ def write_pack(
     user_id: UUID,
     posting: str,
     requirements: list[dict[str, Any]],
-    evidence: dict[int, dict[str, Any]],
+    evidence: EvidenceSnapshot,
     application_id: UUID | None = None,
     sections: list[SectionSpec] | None = None,
     change_requests: list[str] | None = None,
@@ -587,7 +557,7 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
         ).fetchone()
     if row is None:
         return
-    evidence = pack_evidence(user_id)
+    evidence = EvidenceSnapshot.taken(user_id)
     with connect() as conn:
         profile: Any = conn.execute(
             "SELECT resume_sections, custom_sections FROM profiles WHERE user_id = %s",
@@ -622,17 +592,9 @@ def generate_pack(user_id: UUID, payload: dict[str, Any]) -> None:
         if not pack_versions.still_writing(conn, user_id, pack_id):
             return
         # Evidence deleted while the Pack was being written leaves it like any other deletion.
-        still = {
-            row["id"]
-            for row in conn.execute(
-                "SELECT id FROM evidence WHERE user_id = %s AND confirmed", (user_id,)
-            ).fetchall()
-        }
-        for number, item in evidence.items():
-            if item["id"] is not None and number not in still:
-                removed += evidence_changes.take_out(
-                    resume, letter, item["id"], item["text"], False
-                )[1]
+        for item in evidence.gone_since(conn):
+            assert item.id is not None
+            removed += evidence_changes.take_out(resume, letter, item.id, item.text, False)[1]
         pack_versions.settle_written(
             conn,
             user_id,

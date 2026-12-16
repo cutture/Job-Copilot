@@ -19,6 +19,7 @@ from job_copilot import gateway, model_rules, pack_versions
 from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import EvalStatus, eval_status
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
     Claim,
     CoverLetter,
@@ -39,7 +40,6 @@ from job_copilot.pack_versions import (
     settle_check_again,
 )
 from job_copilot.pack_writing import (
-    pack_evidence,
     verify,
 )
 from job_copilot.profile import DEFAULT_ACCENT, strip_controls
@@ -375,7 +375,7 @@ def check_again(application_id: UUID, claim_id: str, user_id: UserId) -> Applica
     with connect() as conn:
         pack_id, drafted, in_letter = claim_to_check_again(conn, user_id, application_id, claim_id)
     candidate = DraftClaim(id=claim_id, text=drafted["text"], evidence=[])
-    evidence = pack_evidence(user_id)
+    evidence = EvidenceSnapshot.taken(user_id)
     alone = DraftSection(kind="custom", heading="Claim", claims=[candidate], groups=[], roles=[])
     try:
         result = verify(

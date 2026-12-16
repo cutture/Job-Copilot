@@ -18,13 +18,11 @@ from job_copilot import bands, evidence_changes, gateway, jobs, model_rules
 from job_copilot.applied import has_application
 from job_copilot.db import connect
 from job_copilot.evidence_changes import ProfileChange
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
-    cited_numbers,
-    confirmed_evidence,
     ensure_profile,
-    numbered_evidence,
     strip_controls,
 )
 
@@ -191,10 +189,14 @@ def _years(value: float) -> str:
 
 
 def _judge(
-    raw: _Requirement, quote: str, evidence: dict[int, str], facts: dict[str, Any], asks: list[str]
+    raw: _Requirement,
+    quote: str,
+    evidence: EvidenceSnapshot,
+    facts: dict[str, Any],
+    asks: list[str],
 ) -> RequirementView:
-    cited_ids = cited_numbers(raw.evidence, evidence)
-    cited = [evidence[i] for i in cited_ids]
+    cited_ids = evidence.cited(raw.evidence)
+    cited = [evidence.text(i) for i in cited_ids]
     result, gap = raw.result, raw.gap
     fact = raw.profile_field if raw.profile_field in FACT_NAMES else None
     kind = "hard_blocker" if fact in HARD_BLOCKER_FACTS else raw.kind
@@ -281,7 +283,9 @@ def _seniority(stated: dict[str, Any], mine: str | None) -> bands.Seniority:
     return "two_off_firm" if above > 0 and stated.get("firm_minimum") is True else "two_off"
 
 
-def judge(answer: Any, posting: str, evidence: dict[int, str], facts: dict[str, Any]) -> MatchView:
+def judge(
+    answer: Any, posting: str, evidence: EvidenceSnapshot, facts: dict[str, Any]
+) -> MatchView:
     if not isinstance(answer, dict) or not isinstance(answer.get("requirements"), list):
         raise ValueError("The model's answer has no Requirements")
     asks: list[str] = []
@@ -334,10 +338,10 @@ def _facts(user_id: UUID) -> dict[str, Any]:
 
 
 def rate_posting(
-    user_id: UUID, posting: str, evidence: dict[int, str], facts: dict[str, Any]
+    user_id: UUID, posting: str, evidence: EvidenceSnapshot, facts: dict[str, Any]
 ) -> MatchView:
     """Rate one posting against this Evidence and these Profile facts."""
-    person = _person(numbered_evidence(user_id, evidence), facts)
+    person = _person(evidence.sent(), facts)
     answer, _ = gateway.ask_json(
         user_id, "rating", PROMPT, {"posting": posting, **person}, RATING_MAX_OUTPUT_TOKENS
     )
@@ -376,13 +380,13 @@ def rejudge(
     posting: str,
     requirements: list[RequirementView],
     seniority: dict[str, Any] | None,
-    evidence: dict[int, str],
+    evidence: EvidenceSnapshot,
     facts: dict[str, Any],
 ) -> MatchView:
     """Judge a Match again: the same Requirements and seniority statement, read from the
     posting before, against this Evidence and these facts. Only judging calls a model."""
     asked = _judged(requirements)
-    task = _judging_task(asked, numbered_evidence(user_id, evidence), facts)
+    task = _judging_task(asked, evidence.sent(), facts)
     answer, _ = gateway.ask_json(user_id, "rescore", JUDGE_PROMPT, task, RATING_MAX_OUTPUT_TOKENS)
     judged = {
         item.get("id"): item
@@ -477,7 +481,7 @@ def rate_match(user_id: UUID, payload: dict[str, Any]) -> None:
         ).fetchone()
     if posting is None:
         return
-    evidence = {item.id: item.text for item in confirmed_evidence(user_id)}
+    evidence = EvidenceSnapshot.taken(user_id).rating_view()
     match = rate_posting(user_id, posting["text"], evidence, _facts(user_id))
     with connect() as conn:
         _save(conn, user_id, posting_id, match)
@@ -506,7 +510,7 @@ def rescore_match(user_id: UUID, payload: dict[str, Any]) -> None:
         # Applied to since it was asked for: the saved rating stays.
         rescore_failed(user_id, payload)
         return
-    evidence = {item.id: item.text for item in confirmed_evidence(user_id)}
+    evidence = EvidenceSnapshot.taken(user_id).rating_view()
     facts = _facts(user_id)
     if row["seniority"] is None:
         match = rate_posting(user_id, row["posting"], evidence, facts)
@@ -547,8 +551,7 @@ def rescore_estimate(user_id: UUID, posting_ids: list[UUID]) -> RescoreEstimate:
     """What Rescoring these Matches should cost now, priced at the model that would take it."""
     with connect() as conn:
         rows = conn.execute(RESCORABLE, (user_id, posting_ids)).fetchall()
-    evidence = {item.id: item.text for item in confirmed_evidence(user_id)}
-    numbered = numbered_evidence(user_id, evidence)
+    numbered = EvidenceSnapshot.taken(user_id).rating_view().sent()
     facts = _facts(user_id)
     # Each call's request, in characters, and its typical answer, in tokens.
     calls: list[tuple[int, int]] = []

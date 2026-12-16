@@ -21,11 +21,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from job_copilot import gateway, pack_writing, profile, sources
 from job_copilot.db import UserId, connect
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
     UNCHECKED,
     Claim,
     DraftClaim,
-    EvidenceRef,
     PackState,
 )
 from job_copilot.pack_versions import APPLICATION_GONE
@@ -198,7 +198,7 @@ def write_answers(
     application_id: UUID | None,
     posting: str,
     questions: dict[str, str],
-    evidence: dict[int, dict[str, Any]],
+    evidence: EvidenceSnapshot,
 ) -> dict[str, Written]:
     """Answers to free-text questions by ID, written from Evidence and verified sentence by
     sentence like the documents; a question nothing in the Evidence answers gets no sentences."""
@@ -207,7 +207,7 @@ def write_answers(
         "task": "form_answers",
         "posting": posting,
         "questions": [{"id": key, "question": text} for key, text in questions.items()],
-        "evidence": pack_writing.numbered_evidence(user_id, evidence),
+        "evidence": evidence.sent(),
     }
     answer, _ = gateway.ask_json(
         user_id,
@@ -233,7 +233,7 @@ def write_answers(
         sentences, removed = [], []
         for d in drafts:
             if d["id"] in supported and d["id"] not in removals:
-                refs = [EvidenceRef.model_validate(evidence[n]) for n in supported[d["id"]]]
+                refs = [evidence.ref(n) for n in supported[d["id"]]]
                 sentences.append(Claim(text=d["text"], evidence=refs, id=d["id"]))
             else:
                 removal = removals.get(d["id"], UNCHECKED)
@@ -426,7 +426,7 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
     }
     try:
         written = write_answers(
-            user_id, application_id, app["posting"], questions, pack_writing.pack_evidence(user_id)
+            user_id, application_id, app["posting"], questions, EvidenceSnapshot.taken(user_id)
         )
     except gateway.GatewayError as error:
         log.warning("Form answers not written: %s", type(error).__name__)

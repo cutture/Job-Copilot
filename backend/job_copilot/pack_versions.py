@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from job_copilot import jobs
 from job_copilot.db import connect
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
     TOO_LONG,
@@ -19,7 +20,6 @@ from job_copilot.pack_contents import (
     Claim,
     CoverLetter,
     DraftClaim,
-    EvidenceRef,
     ListedClaim,
     PackState,
     RemovedClaim,
@@ -343,7 +343,7 @@ def settle_check_again(
     pack_id: UUID,
     claim: Claim,
     result: PackState,
-    evidence: dict[int, Any],
+    evidence: EvidenceSnapshot,
 ) -> None:
     """Bring a checked Claim back with its Evidence, or bring its reason up to date."""
     assert claim.id is not None
@@ -363,7 +363,7 @@ def settle_check_again(
     else:
         now.removed.pop(index)
         present = now.present()
-        refs = [EvidenceRef.model_validate(evidence[n]) for n in supported]
+        refs = [evidence.ref(n) for n in supported]
         present[claim.id] = claim.model_copy(update={"evidence": refs})
         _save_placed(conn, user_id, latest, present, now.removed)
 

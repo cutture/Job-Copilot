@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from job_copilot import eval_runs, evals, gateway, model_rules, pack_writing
 from job_copilot.db import SEEDED_USER_ID
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider, task_of
 from tests.test_application_pack import rated_match, write
@@ -277,7 +278,7 @@ def test_a_writing_challenger_writes_both_the_resume_and_the_cover_letter(
     # The two are written at the same time, in LangGraph's threads; the Challenger set here
     # must still reach both.
     with gateway.challenging(gateway.Challenger("pack", GROQ)):
-        pack_writing.write_pack(OWNER, "A posting", [], pack_writing.pack_evidence(OWNER))
+        pack_writing.write_pack(OWNER, "A posting", [], EvidenceSnapshot.taken(OWNER))
 
     writers = {
         task: c["model"]

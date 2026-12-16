@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, model_validator
 
+from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.profile import SectionKind, SectionSpec
 
 NEXT_STEP = (
@@ -79,7 +80,7 @@ class PackState(TypedDict, total=False):
     application_id: UUID | None
     posting: str
     requirements: list[dict[str, Any]]
-    evidence: dict[int, dict[str, Any]]
+    evidence: EvidenceSnapshot
     # The person's Change Requests for this version, oldest first.
     change_requests: list[str]
     # Set for Check again, whose Verification call is counted apart from writing Packs.
