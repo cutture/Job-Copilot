@@ -218,7 +218,7 @@ def write_answers(
         application_id=application_id,
     )
     drafted: dict[str, list[DraftClaim]] = {key: [] for key in questions}
-    for item in answer.get("answers") or [] if isinstance(answer, dict) else []:
+    for item in gateway.answer_list(answer, "answers"):
         key = item.get("id") if isinstance(item, dict) else None
         if key in drafted and not drafted[key]:
             drafted[key] = pack_writing.draft_claims(item.get("sentences"), f"{key}s", evidence)

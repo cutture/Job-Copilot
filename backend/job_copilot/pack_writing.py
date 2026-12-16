@@ -244,11 +244,9 @@ def write_resume(state: PackState) -> PackState:
         WRITE_MAX_OUTPUT_TOKENS,
         application_id=state["application_id"],
     )
-    answer = answer if isinstance(answer, dict) else {}
     evidence = state["evidence"]
     roles: list[DraftRole] = []
-    raw_roles = answer.get("experience")
-    for n, raw in enumerate(raw_roles[:MAX_ROLES] if isinstance(raw_roles, list) else []):
+    for n, raw in enumerate(gateway.answer_list(answer, "experience")[:MAX_ROLES]):
         raw = raw if isinstance(raw, dict) else {}
         heading = _draft(raw.get("heading"), f"e{n}", evidence)
         if heading:
@@ -267,8 +265,7 @@ def write_resume(state: PackState) -> PackState:
                 )
             )
             continue
-        raw = answer.get(key)
-        items = raw[:MAX_ITEMS] if isinstance(raw, list) else []
+        items = gateway.answer_list(answer, key)[:MAX_ITEMS]
         if kind == "summary":
             items = [
                 {**item, "text": sentence}
@@ -306,9 +303,8 @@ def write_cover_letter(state: PackState) -> PackState:
         WRITE_MAX_OUTPUT_TOKENS,
         application_id=state["application_id"],
     )
-    raw = answer.get("paragraphs") if isinstance(answer, dict) else None
     paragraphs = []
-    for n, paragraph in enumerate(raw[:MAX_PARAGRAPHS] if isinstance(raw, list) else []):
+    for n, paragraph in enumerate(gateway.answer_list(answer, "paragraphs")[:MAX_PARAGRAPHS]):
         sentences = paragraph.get("sentences") if isinstance(paragraph, dict) else None
         listed = sentences[:MAX_SENTENCES] if isinstance(sentences, list) else []
         paragraphs.append(draft_claims(listed, f"c{n}s", state["evidence"]))
@@ -368,7 +364,7 @@ def _judgements(
     )
     asked = {line["id"] for line in lines}
     judgements: dict[str, tuple[Verdict, list[int]]] = {}
-    for item in answer.get("statements") or [] if isinstance(answer, dict) else []:
+    for item in gateway.answer_list(answer, "statements"):
         if isinstance(item, dict) and item.get("id") in asked and item.get("verdict") in VERDICTS:
             verdict = cast(Verdict, item["verdict"])
             judgements.setdefault(

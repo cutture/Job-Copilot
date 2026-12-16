@@ -396,3 +396,23 @@ def test_a_trace_deletion_asks_langfuse_and_says_whether_the_trace_is_gone(
         "https://eu.langfuse.example.com/api/public/traces/0af7651916cd43dd8448eb211c80319c"
     )
     assert sent["auth"] == ("pk-lf-test", "sk-lf-test")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"answers": "not a list"},
+        {"answers": {"id": "q0"}},
+        {"other": []},
+        ["answers"],
+        "answers",
+        None,
+    ],
+)
+def test_a_models_list_is_empty_unless_the_answer_holds_one(answer: Any) -> None:
+    assert gateway.answer_list(answer, "answers") == []
+
+
+def test_a_models_list_comes_back_whole() -> None:
+    items = [{"id": "q0"}, "kept for the caller to check", 3]
+    assert gateway.answer_list({"answers": items}, "answers") == items

@@ -237,7 +237,7 @@ def _judge(
 def _languages(answer: dict[str, Any], posting: str, spoken: list[str]) -> list[RequirementView]:
     """A posting requires English unless it names its languages."""
     named: dict[str, str] = {}
-    for item in answer.get("languages") or []:
+    for item in gateway.answer_list(answer, "languages"):
         if isinstance(item, dict) and isinstance(item.get("language"), str):
             quote = _verified_quote(item.get("quote"), posting)
             if quote and item["language"].strip():
@@ -386,7 +386,7 @@ def rejudge(
     answer, _ = gateway.ask_json(user_id, "rescore", JUDGE_PROMPT, task, RATING_MAX_OUTPUT_TOKENS)
     judged = {
         item.get("id"): item
-        for item in (answer.get("requirements") or [] if isinstance(answer, dict) else [])
+        for item in gateway.answer_list(answer, "requirements")
         if isinstance(item, dict)
     }
     # Each Requirement keeps its name, kind and quote; one left unjudged reads as unknown.
