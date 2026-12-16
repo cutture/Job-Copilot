@@ -103,7 +103,7 @@ Judging a Match again against the current Profile, at the person's request. It i
 _Avoid_: Refresh, re-rank
 
 **Profile changed**:
-A label on an unapplied Match whose rating relied on Evidence the person has since deleted, or that has a missing or partly met Requirement that newly Confirmed Evidence may cover. It stays until the Match is rated again.
+A label on an unapplied Match whose rating relied on Evidence the person has since deleted, or that has a missing or partly met Requirement that newly Confirmed Evidence may cover. A rating that was given Evidence deleted or no longer Confirmed while it ran is saved with the label too. It stays until the Match is rated again.
 _Avoid_: Stale, outdated
 
 ### Applying
