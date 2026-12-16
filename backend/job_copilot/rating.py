@@ -438,7 +438,7 @@ def _save(
     """Save a rating; a Rescore's, with unless_applied, only while the Match has no Application,
     checked in the same statement. Returns whether it was saved. Evidence it was given that has
     gone since leaves the Match Profile changed, so the person rates it again."""
-    profile_changed, profile_change = evidence_changes.after_rating(bool(evidence.gone_since(conn)))
+    label = evidence_changes.after_rating(bool(evidence.gone_since(conn)))
     guard = (
         f" WHERE NOT {has_application('matches.job_posting_id', 'matches.user_id')}"
         if unless_applied
@@ -455,8 +455,8 @@ def _save(
                profile_prompts = EXCLUDED.profile_prompts, requirements = EXCLUDED.requirements,
                rubric_version = EXCLUDED.rubric_version, seniority = EXCLUDED.seniority,
                previous_band = EXCLUDED.previous_band, rated_at = now(),
-               rescore_requested_at = NULL, profile_changed = EXCLUDED.profile_changed,
-               profile_change = EXCLUDED.profile_change"""
+               rescore_requested_at = NULL, """
+        + evidence_changes.RATED
         + guard,
         (
             posting_id,
@@ -470,8 +470,7 @@ def _save(
             RUBRIC_VERSION,
             Jsonb(match.seniority) if match.seniority is not None else None,
             previous_band,
-            profile_changed,
-            profile_change,
+            *label,
         ),
     ).rowcount
     return saved > 0

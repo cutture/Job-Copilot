@@ -57,9 +57,13 @@ ProfileChange = Literal["added", "deleted", "both"]
 
 
 def after_rating(gone: bool) -> tuple[bool, ProfileChange | None]:
-    """A new rating's Profile changed label: cleared, as it was rated against the Evidence now,
-    unless Evidence it was given went while it ran; then it's rated again to clear it."""
+    """A new rating's Profile changed label, inserted with it: cleared, as it was rated against
+    the Evidence now, unless Evidence it was given went while it ran; then it's rated again to
+    clear it. RATED sets the same label when the rating replaces one."""
     return (True, "deleted") if gone else (False, None)
+
+
+RATED = "profile_changed = EXCLUDED.profile_changed, profile_change = EXCLUDED.profile_change"
 
 
 def _change_with(change: Literal["added", "deleted"]) -> str:
