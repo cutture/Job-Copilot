@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import form_answers, sources
+from job_copilot import form_answers, gateway, sources
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import PYTHON, RETRIEVAL, TEAM
@@ -388,8 +388,9 @@ TEAMWORK = "I have built retrieval systems as one of a team of six."
 PYTHON_YEARS = "I have written Python professionally since 2021."
 
 
-def answered(client: TestClient, provider: FakeProvider) -> tuple[str, dict[str, int]]:
-    """An Application whose answer cites retrieval alone, retrieval and the team, and Python."""
+def to_answer(client: TestClient, provider: FakeProvider) -> tuple[str, dict[str, int]]:
+    """An Application whose answer, once written, cites retrieval alone, retrieval and the team,
+    and Python."""
     application_id = ready_pack(client, provider)
     as_greenhouse(application_id)
     why = by_question(form(client, application_id))[WHY]["id"]
@@ -416,8 +417,23 @@ def answered(client: TestClient, provider: FakeProvider) -> tuple[str, dict[str,
             ]
         }
     )
-    view = client.post(f"/api/applications/{application_id}/form-answers/prepare").json()
-    assert [s["text"] for s in by_question(view)[WHY]["sentences"]] == texts
+    return application_id, ids
+
+
+def prepare(client: TestClient, application_id: str) -> dict[str, Any]:
+    response = client.post(f"/api/applications/{application_id}/form-answers/prepare")
+    assert response.status_code == 200, response.text
+    answer: dict[str, Any] = by_question(response.json())[WHY]
+    return answer
+
+
+def answered(client: TestClient, provider: FakeProvider) -> tuple[str, dict[str, int]]:
+    application_id, ids = to_answer(client, provider)
+    assert [s["text"] for s in prepare(client, application_id)["sentences"]] == [
+        SHIPPED,
+        TEAMWORK,
+        PYTHON_YEARS,
+    ]
     return application_id, ids
 
 
@@ -485,3 +501,31 @@ def test_an_answer_that_loses_every_sentence_stays_written_and_empty(
     # Written, with nothing left: not back to unwritten.
     assert answer["sentences"] == []
     assert sorted(r["text"] for r in answer["removed"]) == sorted([SHIPPED, TEAMWORK, PYTHON_YEARS])
+
+
+def test_evidence_deleted_while_form_answers_are_written_is_taken_out_before_theyre_saved(
+    client: TestClient,
+    provider: FakeProvider,
+    greenhouse: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application_id, ids = to_answer(client, provider)
+    answer_model = gateway.call_provider
+
+    def delete_while_writing(
+        model: str, messages: list[dict[str, str]], tokens: int, step: str
+    ) -> Any:
+        if '"task": "form_answers"' in messages[-1]["content"]:
+            assert client.delete(f"/api/evidence/{ids[RETRIEVAL]}").status_code == 204
+        return answer_model(model, messages, tokens, step)
+
+    monkeypatch.setattr(gateway, "call_provider", delete_while_writing)
+
+    answer = prepare(client, application_id)
+
+    assert {s["text"]: cited(s) for s in answer["sentences"]} == {
+        TEAMWORK: [(TEAM, False)],
+        PYTHON_YEARS: [(PYTHON, False)],
+    }
+    assert [(r["text"], r["kind"]) for r in answer["removed"]] == [(SHIPPED, "evidence_deleted")]
+    assert by_question(form(client, application_id))[WHY]["sentences"] == answer["sentences"]

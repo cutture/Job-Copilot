@@ -231,23 +231,36 @@ def _take_out_of_form_answers(conn: Any, user_id: UUID, evidence_id: int, text: 
         (user_id,),
     ).fetchall()
     for row in rows:
-        sentences, removed = [Claim(**s) for s in row["answer"]], list(row["removed"])
-        kept, changed = [], False
-        for sentence in sentences:
-            touched, supported = _drop_evidence(sentence, evidence_id, text, row["submitted"])
-            changed = changed or touched
-            if supported:
-                kept.append(sentence)
-            else:
-                removed.append(
-                    Removed(
-                        text=sentence.text,
-                        kind=EVIDENCE_DELETED.kind,
-                        reason=EVIDENCE_DELETED.reason,
-                    ).model_dump()
-                )
-        if changed:
+        sentences = [Claim(**s) for s in row["answer"]]
+        removed = [Removed(**r) for r in row["removed"]]
+        if take_out_of_answer(sentences, removed, evidence_id, text, row["submitted"]):
             conn.execute(
                 "UPDATE form_answers SET answer = %s, removed = %s WHERE id = %s AND user_id = %s",
-                (Jsonb([s.model_dump() for s in kept]), Jsonb(removed), row["id"], user_id),
+                (
+                    Jsonb([s.model_dump() for s in sentences]),
+                    Jsonb([r.model_dump() for r in removed]),
+                    row["id"],
+                    user_id,
+                ),
             )
+
+
+def take_out_of_answer(
+    sentences: list[Claim], removed: list[Removed], evidence_id: int, text: str, submitted: bool
+) -> bool:
+    """Take a deleted Evidence item out of one Form answer, changing it in place, by the Pack's
+    rule: a sentence left with no Evidence joins the removed list. Returns whether it changed."""
+    kept, changed = [], False
+    for sentence in sentences:
+        touched, supported = _drop_evidence(sentence, evidence_id, text, submitted)
+        changed = changed or touched
+        if supported:
+            kept.append(sentence)
+        else:
+            removed.append(
+                Removed(
+                    text=sentence.text, kind=EVIDENCE_DELETED.kind, reason=EVIDENCE_DELETED.reason
+                )
+            )
+    sentences[:] = kept
+    return changed

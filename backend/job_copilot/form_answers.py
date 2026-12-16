@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from job_copilot import gateway, pack_writing, profile, sources
+from job_copilot import evidence_changes, gateway, pack_writing, profile, sources
 from job_copilot.db import UserId, connect
 from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
@@ -419,10 +419,9 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
         )
         for r in rows
     }
+    evidence = EvidenceSnapshot.taken(user_id)
     try:
-        written = write_answers(
-            user_id, application_id, app["posting"], questions, EvidenceSnapshot.taken(user_id)
-        )
+        written = write_answers(user_id, application_id, app["posting"], questions, evidence)
     except gateway.GatewayError as error:
         log.warning("Form answers not written: %s", type(error).__name__)
         raise HTTPException(
@@ -438,6 +437,13 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
             "these yourself.",
         ) from error
     with connect() as conn:
+        # Evidence deleted while they were written goes, as it would from saved answers; read
+        # first, so the Evidence is locked before the answers, in the order a deletion takes them.
+        for gone in evidence.gone_since(conn):
+            for done in written.values():
+                evidence_changes.take_out_of_answer(
+                    done.sentences, done.removed, gone.id, gone.text, False
+                )
         for r in rows:
             done = written[f"q{r['id']}"]
             conn.execute(
