@@ -6,9 +6,9 @@ import pytest
 from docx import Document
 from pydantic import ValidationError
 
-from job_copilot.applications import Claim, CoverLetter, EvidenceRef, Resume, Role, Section
-from job_copilot.documents import cover_letter_docx, resume_docx
+from job_copilot.documents import Signature, cover_letter_docx, resume_docx
 from job_copilot.downloads import filename
+from job_copilot.pack_contents import Claim, CoverLetter, EvidenceRef, Resume, Role, Section
 
 SOURCE = [EvidenceRef(text="Resume line the Claim came from", origin="self_reported")]
 
@@ -39,7 +39,7 @@ def test_the_resume_is_one_column_ordered_skills_experience_education() -> None:
         ]
     )
 
-    content = resume_docx(resume, "Sam Rivera", "sam@example.com")
+    content = resume_docx(resume, Signature("Sam Rivera", "sam@example.com"))
     document = Document(BytesIO(content))
 
     assert opened(content) == [
@@ -69,7 +69,7 @@ def test_sections_render_in_the_packs_order_with_their_own_headings() -> None:
         ]
     )
 
-    assert opened(resume_docx(resume, None, None)) == [
+    assert opened(resume_docx(resume, Signature(None, None))) == [
         "Education",
         "BSc Computer Science",
         "Core Skills",
@@ -101,7 +101,7 @@ def test_a_section_needs_a_heading_and_only_experience_holds_roles() -> None:
 def test_the_cover_letter_is_its_paragraphs_signed_with_the_name() -> None:
     letter = CoverLetter(paragraphs=[[claim("Dear team,")], [claim("I build."), claim("Thanks.")]])
 
-    assert opened(cover_letter_docx(letter, "Sam Rivera", None)) == [
+    assert opened(cover_letter_docx(letter, Signature("Sam Rivera", None))) == [
         "Sam Rivera",
         "Dear team,",
         "I build. Thanks.",

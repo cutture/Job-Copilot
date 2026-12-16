@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import applications, gateway
+from job_copilot import gateway, pack_writing
 from tests.conftest import FakeProvider
 from tests.test_application_pack import apply, rated_match, run_worker
 from tests.test_my_sections import write_sections
@@ -100,4 +100,4 @@ def test_a_line_still_skipped_after_asking_again_is_removed_as_unchecked(
     ],
 )
 def test_each_claim_id_names_where_its_line_is(claim_id: str, kind: str) -> None:
-    assert applications.claim_kind(claim_id) == kind
+    assert pack_writing.claim_kind(claim_id) == kind

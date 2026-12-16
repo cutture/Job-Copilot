@@ -28,7 +28,7 @@ from job_copilot.pack_contents import (
     listed,
     resume_drafts,
 )
-from job_copilot.profile import for_model
+from job_copilot.profile import DEFAULT_ACCENT, for_model
 
 NOT_READY = "This Application Pack isn't ready yet. Wait for it to finish, then reload the page."
 NO_PACK = "This Application has no Application Pack. Reload the page to see it as it is now."
@@ -51,14 +51,14 @@ def latest_pack(conn: Any, user_id: UUID, application_id: UUID) -> Any:
     """
     pack = conn.execute(
         f"""SELECT pack.*, a.submitted_at, p.title, p.employer, pr.name, pr.contact,
-                   COALESCE(pr.accent_colour, 'navy') AS accent_colour
+                   COALESCE(pr.accent_colour, %s) AS accent_colour
             FROM applications a
             LEFT JOIN application_packs pack ON pack.id = {LATEST_PACK} AND pack.user_id = a.user_id
             JOIN job_postings p ON p.id = a.job_posting_id AND p.user_id = a.user_id
             LEFT JOIN profiles pr ON pr.user_id = a.user_id
             WHERE a.id = %s AND a.user_id = %s
             FOR UPDATE OF a""",
-        (application_id, user_id),
+        (DEFAULT_ACCENT, application_id, user_id),
     ).fetchone()
     if pack is None:
         raise HTTPException(404, APPLICATION_GONE)

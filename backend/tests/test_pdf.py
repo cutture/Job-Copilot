@@ -12,7 +12,8 @@ from PIL import Image
 from pypdf import PdfReader
 
 from job_copilot import downloads, pdf
-from job_copilot.applications import Resume
+from job_copilot.documents import Signature
+from job_copilot.pack_contents import Resume
 from tests.conftest import FakeProvider
 from tests.test_application_pack import run_worker
 from tests.test_photo import image
@@ -112,9 +113,9 @@ def test_a_pdf_that_fails_the_ats_check_is_refused_with_the_reason(
     # check refuses, so one missing its Skills is put in its place to reach the guard.
     drawn = pdf.styled_resume_pdf
 
-    def without_skills(resume: Resume, *rest: Any) -> bytes:
+    def without_skills(resume: Resume, signature: Signature) -> bytes:
         kept = [s for s in resume.sections if s.kind != "skills"]
-        return drawn(Resume(sections=kept), *rest)
+        return drawn(Resume(sections=kept), signature)
 
     monkeypatch.setitem(
         downloads.FORMATS, "pdf", downloads.FORMATS["pdf"]._replace(styled_resume=without_skills)
@@ -153,7 +154,9 @@ def test_a_new_version_locks_the_pdfs_again_until_its_reviewed(
 def test_a_long_name_shrinks_to_fit_beside_the_photo() -> None:
     name = "Maximiliana Alexandrina Wolkenstein-Rodenegg de la Fuente y Montenegro"
     resume = Resume(sections=[])
-    content = pdf.styled_resume_pdf(resume, name, "sam@example.com", "navy", image(size=(400, 400)))
+    content = pdf.styled_resume_pdf(
+        resume, Signature(name, "sam@example.com", photo=image(size=(400, 400)))
+    )
 
     read = text(content)
     assert words(read)[: len(words(name))] == words(name)
@@ -171,7 +174,7 @@ def test_a_long_name_shrinks_to_fit_beside_the_photo() -> None:
 
 def test_a_wrapped_role_title_reads_before_its_dates_by_drawing_order_and_by_position() -> None:
     from job_copilot import ats
-    from job_copilot.applications import Claim, EvidenceRef, Role, Section
+    from job_copilot.pack_contents import Claim, EvidenceRef, Role, Section
 
     title = (
         "Principal Machine Learning Platform Engineer and Technical Lead for Retrieval Systems, "
@@ -181,6 +184,6 @@ def test_a_wrapped_role_title_reads_before_its_dates_by_drawing_order_and_by_pos
     role = Role(heading=Claim(text=title, evidence=cited), lines=[])
     resume = Resume(sections=[Section(kind="experience", heading="Experience", roles=[role])])
 
-    content = pdf.styled_resume_pdf(resume, "Sam Rivera", "sam@example.com", "navy")
+    content = pdf.styled_resume_pdf(resume, Signature("Sam Rivera", "sam@example.com"))
 
     assert ats.pdf_problems(content, ["Sam Rivera", "sam@example.com", title]) == []

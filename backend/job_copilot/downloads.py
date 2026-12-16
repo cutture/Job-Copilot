@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Response
 
 from job_copilot import ats, documents, pdf
 from job_copilot.db import UserId, connect
+from job_copilot.documents import Signature
 from job_copilot.pack_contents import (
     CoverLetter,
     Resume,
@@ -31,10 +32,10 @@ Which = Literal["Resume", "Cover letter"]
 class Renderers(NamedTuple):
     """How one file format is drawn in each pair, checked and served."""
 
-    resume: Callable[..., bytes]
-    styled_resume: Callable[..., bytes]
-    letter: Callable[..., bytes]
-    styled_letter: Callable[..., bytes]
+    resume: Callable[[Resume, Signature], bytes]
+    styled_resume: Callable[[Resume, Signature], bytes]
+    letter: Callable[[CoverLetter, Signature], bytes]
+    styled_letter: Callable[[CoverLetter, Signature], bytes]
     problems: Callable[[bytes, list[str]], list[str]]
     media_type: str
 
@@ -80,24 +81,16 @@ def _rendered(
 ) -> tuple[bytes, list[str]]:
     """The file, and the lines an ATS must read back from it in order."""
     draw = FORMATS[file_format]
-    name, contact, accent = pack["name"], pack["contact"], pack["accent_colour"]
-    signature = [line for line in (name, contact) if line]
+    signature = Signature(pack["name"], pack["contact"], pack["accent_colour"], photo)
+    header = [line for line in (signature.name, signature.contact) if line]
     styled = pair == "styled"
     if which == "Resume":
         resume = Resume(**pack["resume"])
-        content = (
-            draw.styled_resume(resume, name, contact, accent, photo)
-            if styled
-            else draw.resume(resume, name, contact)
-        )
-        return content, [*signature, *(claim.text for claim in resume.all_claims())]
+        content = (draw.styled_resume if styled else draw.resume)(resume, signature)
+        return content, [*header, *(claim.text for claim in resume.all_claims())]
     letter = CoverLetter(**pack["cover_letter"])
-    content = (
-        draw.styled_letter(letter, name, contact, accent)
-        if styled
-        else draw.letter(letter, name, contact)
-    )
-    return content, [*signature, *(s.text for paragraph in letter.paragraphs for s in paragraph)]
+    content = (draw.styled_letter if styled else draw.letter)(letter, signature)
+    return content, [*header, *(s.text for paragraph in letter.paragraphs for s in paragraph)]
 
 
 # What to do when a file fails the ATS check.

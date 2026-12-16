@@ -13,8 +13,11 @@ Every file passes the ATS parsing check before it can be downloaded.
 """
 
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
+from typing import NamedTuple
 
 from docx import Document
 from docx.document import Document as DocumentObject
@@ -28,10 +31,12 @@ from docx.text.paragraph import Paragraph
 from job_copilot.pack_contents import (
     Claim,
     CoverLetter,
+    Group,
     Resume,
+    Role,
     Section,
 )
-from job_copilot.profile import AccentColour
+from job_copilot.profile import DEFAULT_ACCENT, AccentColour
 
 # Each accent colour: its text colour, and the light band behind headings. Text stays dark on
 # light, so every pairing keeps its contrast.
@@ -49,6 +54,49 @@ DATES = re.compile(
     r",?\s*((?:[A-Z][a-z]{2,8}\.?\s+)?(?:19|20)\d{2}\s*(?:-|–|—|to|until)\s*"
     r"(?:(?:[A-Z][a-z]{2,8}\.?\s+)?(?:19|20)\d{2}|[Pp]resent|[Nn]ow|[Cc]urrent|[Tt]oday))\s*$"
 )
+
+
+@dataclass(frozen=True)
+class Signature:
+    """Who the files are from: the name, contact line, Accent colour and photo at their top.
+
+    The plain pair shows only the name and contact line, and only the styled resume the photo.
+    """
+
+    name: str | None
+    contact: str | None
+    accent: AccentColour = DEFAULT_ACCENT
+    photo: bytes | None = None
+
+
+class Layout(NamedTuple):
+    """How one renderer draws each part of a resume section. What each returns is ignored."""
+
+    heading: Callable[[str], object]
+    summary: Callable[[str], object]
+    skills: Callable[[list[Claim]], object]
+    group: Callable[[Group], object]
+    claim: Callable[[str], object]
+    role: Callable[[Role], object]
+
+
+def draw_sections(resume: Resume, layout: Layout) -> None:
+    """Each section in the Pack's order: its heading, its Claims as its kind lays them out, then
+    its Roles. Every renderer goes through here, so none lays out a kind differently."""
+    for section in resume.sections:
+        layout.heading(section.heading)
+        if section.kind == "summary":
+            layout.summary(summary_text(section))
+        elif section.kind == "skills":
+            if section.claims:
+                layout.skills(section.claims)
+            for group in section.groups:
+                layout.group(group)
+        else:
+            for claim in section.claims:
+                layout.claim(claim.text)
+        for role in section.roles:
+            layout.role(role)
 
 
 def split_dates(heading: str) -> tuple[str, str | None]:
@@ -98,37 +146,41 @@ def paragraph_text(paragraph: list[Claim]) -> str:
     return " ".join(sentence.text for sentence in paragraph)
 
 
-def resume_docx(resume: Resume, name: str | None, contact: str | None) -> bytes:
-    document = _blank_document(name, "Resume")
-    _header(document, name, contact)
-    for section in resume.sections:
-        document.add_heading(section.heading, level=2)
-        if section.kind == "summary":
-            document.add_paragraph(summary_text(section))
-        elif section.kind == "skills":
-            if section.claims:
-                document.add_paragraph(", ".join(skill.text for skill in section.claims))
-            for group in section.groups:
-                grouped = document.add_paragraph()
-                grouped.add_run(f"{group.heading.text}: ").bold = True
-                grouped.add_run(", ".join(skill.text for skill in group.claims))
-        else:
-            for claim in section.claims:
-                document.add_paragraph(claim.text)
-        for role in section.roles:
-            document.add_paragraph().add_run(role.heading.text).bold = True
-            for line in role.lines:
-                document.add_paragraph(line.text, style="List Bullet")
+def resume_docx(resume: Resume, signature: Signature) -> bytes:
+    document = _blank_document(signature.name, "Resume")
+    _header(document, signature.name, signature.contact)
+
+    def group(group: Group) -> None:
+        grouped = document.add_paragraph()
+        grouped.add_run(f"{group.heading.text}: ").bold = True
+        grouped.add_run(", ".join(skill.text for skill in group.claims))
+
+    def role(role: Role) -> None:
+        document.add_paragraph().add_run(role.heading.text).bold = True
+        for line in role.lines:
+            document.add_paragraph(line.text, style="List Bullet")
+
+    draw_sections(
+        resume,
+        Layout(
+            heading=lambda text: document.add_heading(text, level=2),
+            summary=lambda text: document.add_paragraph(text),
+            skills=lambda skills: document.add_paragraph(", ".join(s.text for s in skills)),
+            group=group,
+            claim=lambda text: document.add_paragraph(text),
+            role=role,
+        ),
+    )
     return _bytes(document)
 
 
-def cover_letter_docx(letter: CoverLetter, name: str | None, contact: str | None) -> bytes:
-    document = _blank_document(name, "Cover letter")
-    _header(document, name, contact)
+def cover_letter_docx(letter: CoverLetter, signature: Signature) -> bytes:
+    document = _blank_document(signature.name, "Cover letter")
+    _header(document, signature.name, signature.contact)
     for paragraph in letter.paragraphs:
         document.add_paragraph(paragraph_text(paragraph))
-    if name:
-        document.add_paragraph(name)
+    if signature.name:
+        document.add_paragraph(signature.name)
     return _bytes(document)
 
 
@@ -182,13 +234,13 @@ def _round_photo(line: Paragraph, photo: bytes) -> None:
     line.add_run("  ")
 
 
-def _styled_header(
-    document: DocumentObject,
-    name: str | None,
-    contact: str | None,
-    accent: AccentColour,
-    photo: bytes | None = None,
-) -> None:
+def _styled_header(document: DocumentObject, signature: Signature) -> None:
+    name, contact, accent, photo = (
+        signature.name,
+        signature.contact,
+        signature.accent,
+        signature.photo,
+    )
     colour = RGBColor.from_string(ACCENTS[accent][0])
     if photo and not name:
         _round_photo(document.add_paragraph(), photo)
@@ -243,51 +295,48 @@ def _skill_columns(document: DocumentObject, skills: list[Claim]) -> None:
     _columns(document, 1)
 
 
-def styled_resume_docx(
-    resume: Resume,
-    name: str | None,
-    contact: str | None,
-    accent: AccentColour,
-    photo: bytes | None = None,
-) -> bytes:
-    document = _styled_document(name, "Resume")
-    _styled_header(document, name, contact, accent, photo)
+def styled_resume_docx(resume: Resume, signature: Signature) -> bytes:
+    document = _styled_document(signature.name, "Resume")
+    _styled_header(document, signature)
     page = document.sections[0]
     right_margin_tab = page.page_width - page.left_margin - page.right_margin  # type: ignore[operator]
-    for section in resume.sections:
-        _heading(document, section.heading, accent)
-        if section.kind == "summary":
-            document.add_paragraph(summary_text(section))
-        elif section.kind == "skills":
-            if section.claims:
-                _skill_columns(document, section.claims)
-            for group in section.groups:
-                _run(document.add_paragraph(), group.heading.text, DARK, 10.5, bold=True)
-                _skill_columns(document, group.claims)
-        else:
-            for claim in section.claims:
-                document.add_paragraph(claim.text)
-        for role in section.roles:
-            title, dates = split_dates(role.heading.text)
-            line = document.add_paragraph()
-            line.paragraph_format.tab_stops.add_tab_stop(right_margin_tab, WD_TAB_ALIGNMENT.RIGHT)
-            line.paragraph_format.space_before = Pt(6)
-            _run(line, title, DARK, 10.5, bold=True)
-            if dates:
-                _run(line, f"\t{dates}", DARK, 10)
-            for bullet in role.lines:
-                document.add_paragraph(bullet.text, style="List Bullet")
+
+    def group(group: Group) -> None:
+        _run(document.add_paragraph(), group.heading.text, DARK, 10.5, bold=True)
+        _skill_columns(document, group.claims)
+
+    def role(role: Role) -> None:
+        title, dates = split_dates(role.heading.text)
+        line = document.add_paragraph()
+        line.paragraph_format.tab_stops.add_tab_stop(right_margin_tab, WD_TAB_ALIGNMENT.RIGHT)
+        line.paragraph_format.space_before = Pt(6)
+        _run(line, title, DARK, 10.5, bold=True)
+        if dates:
+            _run(line, f"\t{dates}", DARK, 10)
+        for bullet in role.lines:
+            document.add_paragraph(bullet.text, style="List Bullet")
+
+    draw_sections(
+        resume,
+        Layout(
+            heading=lambda text: _heading(document, text, signature.accent),
+            summary=lambda text: document.add_paragraph(text),
+            skills=lambda skills: _skill_columns(document, skills),
+            group=group,
+            claim=lambda text: document.add_paragraph(text),
+            role=role,
+        ),
+    )
     return _bytes(document)
 
 
-def styled_cover_letter_docx(
-    letter: CoverLetter, name: str | None, contact: str | None, accent: AccentColour
-) -> bytes:
-    document = _styled_document(name, "Cover letter")
-    _styled_header(document, name, contact, accent)
+def styled_cover_letter_docx(letter: CoverLetter, signature: Signature) -> bytes:
+    """The photo is the resume's alone, so the letter's header never draws it."""
+    document = _styled_document(signature.name, "Cover letter")
+    _styled_header(document, Signature(signature.name, signature.contact, signature.accent))
     for paragraph in letter.paragraphs:
         line = document.add_paragraph(paragraph_text(paragraph))
         line.paragraph_format.space_after = Pt(8)
-    if name:
-        document.add_paragraph(name)
+    if signature.name:
+        document.add_paragraph(signature.name)
     return _bytes(document)

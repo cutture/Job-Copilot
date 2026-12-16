@@ -14,11 +14,20 @@ from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 from PIL import Image, ImageDraw
 
-from job_copilot.documents import ACCENTS, paragraph_text, split_dates, summary_text
+from job_copilot.documents import (
+    ACCENTS,
+    Layout,
+    Signature,
+    draw_sections,
+    paragraph_text,
+    split_dates,
+)
 from job_copilot.pack_contents import (
     Claim,
     CoverLetter,
+    Group,
     Resume,
+    Role,
 )
 from job_copilot.profile import AccentColour
 
@@ -85,38 +94,42 @@ def _plain_header(page: _Page, name: str | None, contact: str | None) -> None:
         page.paragraph(contact, 11, after=6)
 
 
-def resume_pdf(resume: Resume, name: str | None, contact: str | None) -> bytes:
-    page = _Page(name, "Resume", PLAIN_MARGINS)
-    _plain_header(page, name, contact)
-    for section in resume.sections:
+def resume_pdf(resume: Resume, signature: Signature) -> bytes:
+    page = _Page(signature.name, "Resume", PLAIN_MARGINS)
+    _plain_header(page, signature.name, signature.contact)
+
+    def heading(text: str) -> None:
         page.ln(4)
-        page.paragraph(section.heading, 13, bold=True)
-        if section.kind == "summary":
-            page.paragraph(summary_text(section), 11)
-        elif section.kind == "skills":
-            if section.claims:
-                page.paragraph(", ".join(skill.text for skill in section.claims), 11)
-            for group in section.groups:
-                page.paragraph(
-                    f"{group.heading.text}: " + ", ".join(s.text for s in group.claims), 11
-                )
-        else:
-            for claim in section.claims:
-                page.paragraph(claim.text, 11)
-        for role in section.roles:
-            page.paragraph(role.heading.text, 11, bold=True)
-            for line in role.lines:
-                page.bullet(line.text, 11)
+        page.paragraph(text, 13, bold=True)
+
+    def role(role: Role) -> None:
+        page.paragraph(role.heading.text, 11, bold=True)
+        for line in role.lines:
+            page.bullet(line.text, 11)
+
+    draw_sections(
+        resume,
+        Layout(
+            heading=heading,
+            summary=lambda text: page.paragraph(text, 11),
+            skills=lambda skills: page.paragraph(", ".join(s.text for s in skills), 11),
+            group=lambda group: page.paragraph(
+                f"{group.heading.text}: " + ", ".join(s.text for s in group.claims), 11
+            ),
+            claim=lambda text: page.paragraph(text, 11),
+            role=role,
+        ),
+    )
     return page.content()
 
 
-def cover_letter_pdf(letter: CoverLetter, name: str | None, contact: str | None) -> bytes:
-    page = _Page(name, "Cover letter", PLAIN_MARGINS)
-    _plain_header(page, name, contact)
+def cover_letter_pdf(letter: CoverLetter, signature: Signature) -> bytes:
+    page = _Page(signature.name, "Cover letter", PLAIN_MARGINS)
+    _plain_header(page, signature.name, signature.contact)
     for paragraph in letter.paragraphs:
         page.paragraph(paragraph_text(paragraph), 11, after=8)
-    if name:
-        page.paragraph(name, 11)
+    if signature.name:
+        page.paragraph(signature.name, 11)
     return page.content()
 
 
@@ -137,14 +150,9 @@ def round_photo(photo: bytes) -> bytes:
     return out.getvalue()
 
 
-def _styled_header(
-    page: _Page,
-    name: str | None,
-    contact: str | None,
-    accent: AccentColour,
-    photo: bytes | None = None,
-) -> None:
-    colour = _rgb(ACCENTS[accent][0])
+def _styled_header(page: _Page, signature: Signature) -> None:
+    name, contact, photo = signature.name, signature.contact, signature.photo
+    colour = _rgb(ACCENTS[signature.accent][0])
     first, _, surname = (name or "").rpartition(" ")
     # The round photo sits beside the name, the pair centred together, as on the DOCX.
     beside = PHOTO_SIZE + PHOTO_GAP if photo else 0
@@ -215,66 +223,64 @@ def _skill_columns(page: _Page, skills: list[Claim]) -> None:
         page.set_y(max(bottoms) + 1)
 
 
-def styled_resume_pdf(
-    resume: Resume,
-    name: str | None,
-    contact: str | None,
-    accent: AccentColour,
-    photo: bytes | None = None,
-) -> bytes:
-    page = _Page(name, "Resume", STYLED_MARGINS)
-    _styled_header(page, name, contact, accent, photo)
-    for section in resume.sections:
-        _heading(page, section.heading, accent)
-        if section.kind == "summary":
-            page.paragraph(summary_text(section), 10.5)
-        elif section.kind == "skills":
-            if section.claims:
-                _skill_columns(page, section.claims)
-            for group in section.groups:
-                page.paragraph(group.heading.text, 10.5, bold=True, after=1)
-                _skill_columns(page, group.claims)
-        else:
-            for claim in section.claims:
-                page.paragraph(claim.text, 10.5)
-        for role in section.roles:
-            title, dates = split_dates(role.heading.text)
-            page.ln(4)
-            page.set_font(FONT, "B", 10.5)
-            if dates:
-                # The dates at the right margin, on the title's last line: read in drawing order
-                # or by position on the page, they come right after the title.
-                page.set_font(FONT, "", 10)
-                room = page.get_string_width(dates) + 6
-                page.set_font(FONT, "B", 10.5)
-                page.multi_cell(
-                    page.w - page.l_margin - page.r_margin - room,
-                    13,
-                    f"{title} ",
-                    align="L",
-                    new_x=XPos.LMARGIN,
-                    new_y=YPos.NEXT,
-                )
-                below = page.get_y()
-                page.set_xy(page.w - page.r_margin - room, below - 13)
-                page.set_font(FONT, "", 10)
-                page.cell(room, 13, dates, align="R")
-                page.set_y(below)
-            else:
-                page.paragraph(title, 10.5, bold=True, after=0)
-            for bullet in role.lines:
-                page.bullet(bullet.text, 10.5)
+def _styled_role(page: _Page, role: Role) -> None:
+    title, dates = split_dates(role.heading.text)
+    page.ln(4)
+    page.set_font(FONT, "B", 10.5)
+    if dates:
+        # The dates at the right margin, on the title's last line: read in drawing order or by
+        # position on the page, they come right after the title.
+        page.set_font(FONT, "", 10)
+        room = page.get_string_width(dates) + 6
+        page.set_font(FONT, "B", 10.5)
+        page.multi_cell(
+            page.w - page.l_margin - page.r_margin - room,
+            13,
+            f"{title} ",
+            align="L",
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+        below = page.get_y()
+        page.set_xy(page.w - page.r_margin - room, below - 13)
+        page.set_font(FONT, "", 10)
+        page.cell(room, 13, dates, align="R")
+        page.set_y(below)
+    else:
+        page.paragraph(title, 10.5, bold=True, after=0)
+    for bullet in role.lines:
+        page.bullet(bullet.text, 10.5)
+
+
+def styled_resume_pdf(resume: Resume, signature: Signature) -> bytes:
+    page = _Page(signature.name, "Resume", STYLED_MARGINS)
+    _styled_header(page, signature)
+
+    def group(group: Group) -> None:
+        page.paragraph(group.heading.text, 10.5, bold=True, after=1)
+        _skill_columns(page, group.claims)
+
+    draw_sections(
+        resume,
+        Layout(
+            heading=lambda text: _heading(page, text, signature.accent),
+            summary=lambda text: page.paragraph(text, 10.5),
+            skills=lambda skills: _skill_columns(page, skills),
+            group=group,
+            claim=lambda text: page.paragraph(text, 10.5),
+            role=lambda role: _styled_role(page, role),
+        ),
+    )
     return page.content()
 
 
-def styled_cover_letter_pdf(
-    letter: CoverLetter, name: str | None, contact: str | None, accent: AccentColour
-) -> bytes:
-    page = _Page(name, "Cover letter", STYLED_MARGINS)
-    _styled_header(page, name, contact, accent)
+def styled_cover_letter_pdf(letter: CoverLetter, signature: Signature) -> bytes:
+    """The photo is the resume's alone, so the letter's header never draws it."""
+    page = _Page(signature.name, "Cover letter", STYLED_MARGINS)
+    _styled_header(page, Signature(signature.name, signature.contact, signature.accent))
     page.ln(8)
     for paragraph in letter.paragraphs:
         page.paragraph(paragraph_text(paragraph), 10.5, after=8)
-    if name:
-        page.paragraph(name, 10.5)
+    if signature.name:
+        page.paragraph(signature.name, 10.5)
     return page.content()

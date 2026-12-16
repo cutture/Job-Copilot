@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.api import app
-from job_copilot.applications import Claim, CoverLetter, Group, Resume, Section
-from job_copilot.export import Signature, cover_letter_text, resume_text
+from job_copilot.documents import Signature
+from job_copilot.export import cover_letter_text, resume_text
+from job_copilot.pack_contents import Claim, CoverLetter, Group, Resume, Section
 from tests.conftest import FakeProvider
 from tests.test_application_pack import PYTHON, apply
 from tests.test_deletion import as_other_person, ready_application

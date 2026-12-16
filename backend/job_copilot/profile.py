@@ -423,6 +423,7 @@ PREFERENCE_FIELDS = (
 )
 ShortText = Annotated[str, Field(min_length=1, max_length=200)]
 AccentColour = Literal["navy", "teal", "burgundy", "gold"]
+DEFAULT_ACCENT: AccentColour = "navy"
 Seniority = Literal["Junior", "Mid", "Senior", "Staff"]
 SENIORITY_LEVELS: tuple[str, ...] = get_args(Seniority)
 
@@ -444,7 +445,7 @@ class Preferences(BaseModel):
     name: ShortText | None = None
     contact: ShortText | None = None
     # The colour of the styled resume and cover letter's name and headings.
-    accent_colour: AccentColour = "navy"
+    accent_colour: AccentColour = DEFAULT_ACCENT
     # Headings for resume sections that fit no standard one, after the standard ones.
     custom_sections: list[str] = Field(default_factory=list, max_length=MAX_CUSTOM_SECTIONS)
     # The person asked to add a photo of their own, since their resume has none. Turning it off

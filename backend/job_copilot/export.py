@@ -9,14 +9,14 @@ import re
 import zipfile
 from collections import defaultdict
 from datetime import UTC, datetime
-from typing import Any, NamedTuple
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
 
 from job_copilot.applications import application_views
 from job_copilot.db import UserId, connect
-from job_copilot.documents import paragraph_text, summary_text
+from job_copilot.documents import Layout, Signature, draw_sections, paragraph_text
 from job_copilot.pack_contents import (
     CoverLetter,
     Resume,
@@ -39,17 +39,12 @@ Files you downloaded before are on your computer, not here. Job Copilot can't im
 """
 
 
-class Signature(NamedTuple):
+def _header(signature: Signature) -> list[str]:
     """The name and contact line at the top of both documents."""
-
-    name: str | None
-    contact: str | None
-
-    def header(self) -> list[str]:
-        return [
-            *([f"# {self.name}"] if self.name else []),
-            *([self.contact] if self.contact else []),
-        ]
+    return [
+        *([f"# {signature.name}"] if signature.name else []),
+        *([signature.contact] if signature.contact else []),
+    ]
 
 
 def _slug(text: str) -> str:
@@ -59,29 +54,29 @@ def _slug(text: str) -> str:
 
 def resume_text(resume: Resume, signature: Signature) -> str:
     """The resume as Markdown, laid out like the plain resume."""
-    lines = signature.header()
-    for section in resume.sections:
-        lines += ["", f"## {section.heading}"]
-        if section.kind == "summary":
-            lines.append(summary_text(section))
-        elif section.kind == "skills":
-            if section.claims:
-                lines.append(", ".join(skill.text for skill in section.claims))
-            lines += [
+    lines = _header(signature)
+    draw_sections(
+        resume,
+        Layout(
+            heading=lambda text: lines.extend(["", f"## {text}"]),
+            summary=lines.append,
+            skills=lambda skills: lines.append(", ".join(skill.text for skill in skills)),
+            group=lambda group: lines.append(
                 f"**{group.heading.text}:** {', '.join(skill.text for skill in group.claims)}"
-                for group in section.groups
-            ]
-        else:
-            lines += [f"- {claim.text}" for claim in section.claims]
-        for role in section.roles:
-            lines += ["", f"### {role.heading.text}", *(f"- {line.text}" for line in role.lines)]
+            ),
+            claim=lambda text: lines.append(f"- {text}"),
+            role=lambda role: lines.extend(
+                ["", f"### {role.heading.text}", *(f"- {line.text}" for line in role.lines)]
+            ),
+        ),
+    )
     return "\n".join(lines).strip() + "\n"
 
 
 def cover_letter_text(letter: CoverLetter, signature: Signature) -> str:
     """The cover letter as Markdown, laid out like the plain cover letter."""
     paragraphs = [paragraph_text(paragraph) for paragraph in letter.paragraphs]
-    blocks = ["\n".join(signature.header()), *paragraphs, signature.name or ""]
+    blocks = ["\n".join(_header(signature)), *paragraphs, signature.name or ""]
     return "\n\n".join(block for block in blocks if block) + "\n"
 
 

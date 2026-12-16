@@ -10,8 +10,13 @@ from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 
 from job_copilot import ats, documents, downloads
-from job_copilot.applications import Claim, CoverLetter, EvidenceRef, Resume, Role, Section
-from job_copilot.documents import split_dates, styled_cover_letter_docx, styled_resume_docx
+from job_copilot.documents import (
+    Signature,
+    split_dates,
+    styled_cover_letter_docx,
+    styled_resume_docx,
+)
+from job_copilot.pack_contents import Claim, CoverLetter, EvidenceRef, Resume, Role, Section
 from tests.conftest import FakeProvider
 from tests.test_application_pack import EDUCATION, apply, rated_match, run_worker, write
 from tests.test_rating import set_profile
@@ -52,7 +57,7 @@ def border_and_fill(paragraph: Any) -> tuple[str | None, str | None]:
 
 
 def test_the_styled_resume_has_the_agreed_layout_and_reads_cleanly() -> None:
-    content = styled_resume_docx(RESUME, "Sam Rivera", "sam@example.com", "teal")
+    content = styled_resume_docx(RESUME, Signature("Sam Rivera", "sam@example.com", "teal"))
     document = Document(BytesIO(content))
     paragraphs = document.paragraphs
 
@@ -90,7 +95,9 @@ def test_each_accent_colour_is_dark_on_a_light_band() -> None:
     for accent, (text, band) in documents.ACCENTS.items():
         heading = next(
             p
-            for p in Document(BytesIO(styled_resume_docx(RESUME, None, None, accent))).paragraphs
+            for p in Document(
+                BytesIO(styled_resume_docx(RESUME, Signature(None, None, accent)))
+            ).paragraphs
             if p.text == "Skills"
         )
         assert border_and_fill(heading) == (text, band)
@@ -101,7 +108,9 @@ def test_each_accent_colour_is_dark_on_a_light_band() -> None:
 def test_the_styled_cover_letter_matches_the_name_contact_and_accent() -> None:
     letter = CoverLetter(paragraphs=[[claim("Dear team,")], [claim("I build."), claim("Thanks.")]])
 
-    content = styled_cover_letter_docx(letter, "Sam Rivera", "sam@example.com", "burgundy")
+    content = styled_cover_letter_docx(
+        letter, Signature("Sam Rivera", "sam@example.com", "burgundy")
+    )
 
     paragraphs = Document(BytesIO(content)).paragraphs
     assert colours(paragraphs[0]) == ["333333", "7A1F3D"]
@@ -195,7 +204,7 @@ def test_a_file_that_fails_the_ats_check_is_refused_with_the_reason(
 
     # A deliberate exception to faking only providers and Sources: the renderer never writes a
     # file the check refuses, so a broken one is put in its place to reach the guard.
-    def boxed_in(resume: Resume, *_: Any) -> bytes:
+    def boxed_in(resume: Resume, _: Signature) -> bytes:
         document = Document()
         document.add_table(rows=1, cols=1).cell(0, 0).text = "Python"
         out = BytesIO()

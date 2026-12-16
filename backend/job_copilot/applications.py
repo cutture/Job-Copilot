@@ -20,10 +20,13 @@ from job_copilot.coverage import Coverage, keyword_coverage
 from job_copilot.db import UserId, connect
 from job_copilot.eval_runs import EvalStatus, eval_status
 from job_copilot.pack_contents import (
+    Claim,
+    CoverLetter,
     DraftClaim,
     DraftSection,
     ListedClaim,
     PackState,
+    Resume,
 )
 from job_copilot.pack_versions import (
     APPLICATION_GONE,
@@ -39,24 +42,7 @@ from job_copilot.pack_writing import (
     pack_evidence,
     verify,
 )
-
-# isort: off
-# Re-exported for the tests that build documents, or name a Claim's kind, through here.
-from job_copilot.pack_writing import (
-    claim_kind as claim_kind,
-)
-from job_copilot.pack_contents import (
-    Claim as Claim,
-    CoverLetter as CoverLetter,
-    EvidenceRef as EvidenceRef,
-    Group as Group,
-    Resume as Resume,
-    Role as Role,
-    Section as Section,
-)
-
-# isort: on
-from job_copilot.profile import strip_controls
+from job_copilot.profile import DEFAULT_ACCENT, strip_controls
 from job_copilot.rating import RequirementView
 
 log = logging.getLogger(__name__)
@@ -194,7 +180,7 @@ def application_views(
                        a.rubric_version, a.created_at, p.apply_url,
                        pack.reviewed_at IS NOT NULL AS reviewed, a.submitted_at, a.outcome,
                        {COST} AS cost_usd, pr.name, pr.contact,
-                       COALESCE(pr.accent_colour, 'navy') AS accent_colour,
+                       COALESCE(pr.accent_colour, %s) AS accent_colour,
                        COALESCE(pr.photo IS NOT NULL, false) AS has_photo,
                        pack.version, pack.status, pack.failure, pack.model, pack.resume,
                        pack.cover_letter, pack.removed_claims, pack.draft, a.requirements,
@@ -213,7 +199,7 @@ def application_views(
                 LEFT JOIN profiles pr ON pr.user_id = a.user_id
                 WHERE a.user_id = %s {only_one}
                 ORDER BY a.created_at""",
-        (user_id, application_id) if application_id else (user_id,),
+        (DEFAULT_ACCENT, user_id, *([application_id] if application_id else [])),
     ).fetchall()
     if not rows:
         return []
