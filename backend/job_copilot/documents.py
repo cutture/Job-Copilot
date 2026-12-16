@@ -14,7 +14,7 @@ Every file passes the ATS parsing check before it can be downloaded.
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import NamedTuple
@@ -60,7 +60,7 @@ DATES = re.compile(
 class Signature:
     """Who the files are from: the name, contact line, Accent colour and photo at their top.
 
-    The plain pair shows only the name and contact line, and only the styled resume the photo.
+    Only the styled resume shows the photo; the plain pair shows only the name and contact line.
     """
 
     name: str | None
@@ -150,12 +150,12 @@ def resume_docx(resume: Resume, signature: Signature) -> bytes:
     document = _blank_document(signature.name, "Resume")
     _header(document, signature.name, signature.contact)
 
-    def group(group: Group) -> None:
+    def draw_group(group: Group) -> None:
         grouped = document.add_paragraph()
         grouped.add_run(f"{group.heading.text}: ").bold = True
         grouped.add_run(", ".join(skill.text for skill in group.claims))
 
-    def role(role: Role) -> None:
+    def draw_role(role: Role) -> None:
         document.add_paragraph().add_run(role.heading.text).bold = True
         for line in role.lines:
             document.add_paragraph(line.text, style="List Bullet")
@@ -166,9 +166,9 @@ def resume_docx(resume: Resume, signature: Signature) -> bytes:
             heading=lambda text: document.add_heading(text, level=2),
             summary=lambda text: document.add_paragraph(text),
             skills=lambda skills: document.add_paragraph(", ".join(s.text for s in skills)),
-            group=group,
+            group=draw_group,
             claim=lambda text: document.add_paragraph(text),
-            role=role,
+            role=draw_role,
         ),
     )
     return _bytes(document)
@@ -235,29 +235,23 @@ def _round_photo(line: Paragraph, photo: bytes) -> None:
 
 
 def _styled_header(document: DocumentObject, signature: Signature) -> None:
-    name, contact, accent, photo = (
-        signature.name,
-        signature.contact,
-        signature.accent,
-        signature.photo,
-    )
-    colour = RGBColor.from_string(ACCENTS[accent][0])
-    if photo and not name:
-        _round_photo(document.add_paragraph(), photo)
-    if name:
+    colour = RGBColor.from_string(ACCENTS[signature.accent][0])
+    if signature.photo and not signature.name:
+        _round_photo(document.add_paragraph(), signature.photo)
+    if signature.name:
         line = document.add_paragraph()
-        if photo:
-            _round_photo(line, photo)
-        first, _, surname = name.rpartition(" ")
+        if signature.photo:
+            _round_photo(line, signature.photo)
+        first, _, surname = signature.name.rpartition(" ")
         if first:
             _run(line, f"{first} ", DARK, 24, bold=True)
         _run(line, surname, colour, 24, bold=True)
         line.alignment = WD_ALIGN_PARAGRAPH.CENTER
         line.paragraph_format.space_after = Pt(2)
-    if contact:
+    if signature.contact:
         line = document.add_paragraph()
-        _rule_and_band(line, ACCENTS[accent][0])
-        _run(line, contact, DARK, 10)
+        _rule_and_band(line, ACCENTS[signature.accent][0])
+        _run(line, signature.contact, DARK, 10)
         line.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 
@@ -301,11 +295,11 @@ def styled_resume_docx(resume: Resume, signature: Signature) -> bytes:
     page = document.sections[0]
     right_margin_tab = page.page_width - page.left_margin - page.right_margin  # type: ignore[operator]
 
-    def group(group: Group) -> None:
+    def draw_group(group: Group) -> None:
         _run(document.add_paragraph(), group.heading.text, DARK, 10.5, bold=True)
         _skill_columns(document, group.claims)
 
-    def role(role: Role) -> None:
+    def draw_role(role: Role) -> None:
         title, dates = split_dates(role.heading.text)
         line = document.add_paragraph()
         line.paragraph_format.tab_stops.add_tab_stop(right_margin_tab, WD_TAB_ALIGNMENT.RIGHT)
@@ -322,9 +316,9 @@ def styled_resume_docx(resume: Resume, signature: Signature) -> bytes:
             heading=lambda text: _heading(document, text, signature.accent),
             summary=lambda text: document.add_paragraph(text),
             skills=lambda skills: _skill_columns(document, skills),
-            group=group,
+            group=draw_group,
             claim=lambda text: document.add_paragraph(text),
-            role=role,
+            role=draw_role,
         ),
     )
     return _bytes(document)
@@ -333,7 +327,7 @@ def styled_resume_docx(resume: Resume, signature: Signature) -> bytes:
 def styled_cover_letter_docx(letter: CoverLetter, signature: Signature) -> bytes:
     """The photo is the resume's alone, so the letter's header never draws it."""
     document = _styled_document(signature.name, "Cover letter")
-    _styled_header(document, Signature(signature.name, signature.contact, signature.accent))
+    _styled_header(document, replace(signature, photo=None))
     for paragraph in letter.paragraphs:
         line = document.add_paragraph(paragraph_text(paragraph))
         line.paragraph_format.space_after = Pt(8)

@@ -7,6 +7,7 @@ two Skills columns fill across each row for the same reason. Every file passes t
 before it can be downloaded.
 """
 
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 
@@ -102,7 +103,7 @@ def resume_pdf(resume: Resume, signature: Signature) -> bytes:
         page.ln(4)
         page.paragraph(text, 13, bold=True)
 
-    def role(role: Role) -> None:
+    def draw_role(role: Role) -> None:
         page.paragraph(role.heading.text, 11, bold=True)
         for line in role.lines:
             page.bullet(line.text, 11)
@@ -117,7 +118,7 @@ def resume_pdf(resume: Resume, signature: Signature) -> bytes:
                 f"{group.heading.text}: " + ", ".join(s.text for s in group.claims), 11
             ),
             claim=lambda text: page.paragraph(text, 11),
-            role=role,
+            role=draw_role,
         ),
     )
     return page.content()
@@ -151,11 +152,10 @@ def round_photo(photo: bytes) -> bytes:
 
 
 def _styled_header(page: _Page, signature: Signature) -> None:
-    name, contact, photo = signature.name, signature.contact, signature.photo
     colour = _rgb(ACCENTS[signature.accent][0])
-    first, _, surname = (name or "").rpartition(" ")
+    first, _, surname = (signature.name or "").rpartition(" ")
     # The round photo sits beside the name, the pair centred together, as on the DOCX.
-    beside = PHOTO_SIZE + PHOTO_GAP if photo else 0
+    beside = PHOTO_SIZE + PHOTO_GAP if signature.photo else 0
     room = page.w - page.l_margin - page.r_margin - beside
     # A long name shrinks until it fits on its line, never past the margins.
     size = NAME_SIZE
@@ -167,21 +167,21 @@ def _styled_header(page: _Page, signature: Signature) -> None:
         size -= 1
     x = (page.w - beside - min(width, room)) / 2
     top = page.get_y()
-    line = max(30.0, PHOTO_SIZE if photo else 0)
-    if photo:
-        page.image(BytesIO(round_photo(photo)), x=x, y=top, w=PHOTO_SIZE, h=PHOTO_SIZE)
-    if name:
+    line = max(30.0, PHOTO_SIZE if signature.photo else 0)
+    if signature.photo:
+        page.image(BytesIO(round_photo(signature.photo)), x=x, y=top, w=PHOTO_SIZE, h=PHOTO_SIZE)
+    if signature.name:
         page.set_xy(x + beside, top + (line - 30) / 2)
         if first:
             page.cell(page.get_string_width(f"{first} "), 30, f"{first} ")
         page.set_text_color(*colour)
         page.cell(page.get_string_width(surname), 30, surname)
         page.set_text_color(*DARK)
-    if name or photo:
+    if signature.name or signature.photo:
         page.set_y(top + line + 2)
-    if contact:
+    if signature.contact:
         page.set_font(FONT, "", 10)
-        page.multi_cell(0, 13, contact, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        page.multi_cell(0, 13, signature.contact, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         _rule(page, colour)
     page.ln(4)
 
@@ -256,7 +256,7 @@ def styled_resume_pdf(resume: Resume, signature: Signature) -> bytes:
     page = _Page(signature.name, "Resume", STYLED_MARGINS)
     _styled_header(page, signature)
 
-    def group(group: Group) -> None:
+    def draw_group(group: Group) -> None:
         page.paragraph(group.heading.text, 10.5, bold=True, after=1)
         _skill_columns(page, group.claims)
 
@@ -266,7 +266,7 @@ def styled_resume_pdf(resume: Resume, signature: Signature) -> bytes:
             heading=lambda text: _heading(page, text, signature.accent),
             summary=lambda text: page.paragraph(text, 10.5),
             skills=lambda skills: _skill_columns(page, skills),
-            group=group,
+            group=draw_group,
             claim=lambda text: page.paragraph(text, 10.5),
             role=lambda role: _styled_role(page, role),
         ),
@@ -277,7 +277,7 @@ def styled_resume_pdf(resume: Resume, signature: Signature) -> bytes:
 def styled_cover_letter_pdf(letter: CoverLetter, signature: Signature) -> bytes:
     """The photo is the resume's alone, so the letter's header never draws it."""
     page = _Page(signature.name, "Cover letter", STYLED_MARGINS)
-    _styled_header(page, Signature(signature.name, signature.contact, signature.accent))
+    _styled_header(page, replace(signature, photo=None))
     page.ln(8)
     for paragraph in letter.paragraphs:
         page.paragraph(paragraph_text(paragraph), 10.5, after=8)
