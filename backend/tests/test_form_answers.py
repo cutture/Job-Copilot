@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from job_copilot import form_answers, sources
 from job_copilot.db import SEEDED_USER_ID
 from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import RETRIEVAL
+from tests.test_application_pack import PYTHON, RETRIEVAL, TEAM
 from tests.test_review_and_record import ready_pack
 
 WHY = "Why do you want to join Example Labs?"
@@ -381,3 +381,93 @@ def test_an_unusable_model_answer_is_reported_as_such(
 
     assert response.status_code == 502
     assert response.json()["detail"].startswith("The model's answer couldn't be used")
+
+
+SHIPPED = "I have shipped retrieval systems to production."
+TEAMWORK = "I have built retrieval systems as one of a team of six."
+PYTHON_YEARS = "I have written Python professionally since 2021."
+
+
+def answered(client: TestClient, provider: FakeProvider) -> tuple[str, dict[str, int]]:
+    """An Application whose answer cites retrieval alone, retrieval and the team, and Python."""
+    application_id = ready_pack(client, provider)
+    as_greenhouse(application_id)
+    why = by_question(form(client, application_id))[WHY]["id"]
+    ids = evidence_ids(client)
+    cites = [[ids[RETRIEVAL]], [ids[RETRIEVAL], ids[TEAM]], [ids[PYTHON]]]
+    texts = [SHIPPED, TEAMWORK, PYTHON_YEARS]
+    provider.tasks["form_answers"] = json.dumps(
+        {
+            "answers": [
+                {
+                    "id": f"q{why}",
+                    "sentences": [
+                        {"text": t, "evidence": c} for t, c in zip(texts, cites, strict=True)
+                    ],
+                }
+            ]
+        }
+    )
+    provider.tasks["verify"] = json.dumps(
+        {
+            "statements": [
+                {"id": f"q{why}s{n}", "verdict": "reworded", "evidence": c}
+                for n, c in enumerate(cites)
+            ]
+        }
+    )
+    view = client.post(f"/api/applications/{application_id}/form-answers/prepare").json()
+    assert [s["text"] for s in by_question(view)[WHY]["sentences"]] == texts
+    return application_id, ids
+
+
+def cited(sentence: dict[str, Any]) -> list[tuple[str, bool]]:
+    return [(e["text"], e["deleted"]) for e in sentence["evidence"]]
+
+
+def test_deleting_evidence_takes_it_out_of_written_form_answers(
+    client: TestClient, provider: FakeProvider, greenhouse: list[str]
+) -> None:
+    application_id, ids = answered(client, provider)
+
+    assert client.delete(f"/api/evidence/{ids[RETRIEVAL]}").status_code == 204
+
+    answer = by_question(form(client, application_id))[WHY]
+    # Its only Evidence gone, the sentence is taken out; one with Evidence left keeps that.
+    assert {s["text"]: cited(s) for s in answer["sentences"]} == {
+        TEAMWORK: [(TEAM, False)],
+        PYTHON_YEARS: [(PYTHON, False)],
+    }
+    assert [(r["text"], r["kind"]) for r in answer["removed"]] == [(SHIPPED, "evidence_deleted")]
+    assert answer["removed"][0]["reason"] == "Its Evidence was deleted from your Profile."
+
+
+def test_a_submitted_applications_form_answers_keep_every_sentence_as_sent(
+    client: TestClient, provider: FakeProvider, greenhouse: list[str]
+) -> None:
+    application_id, ids = answered(client, provider)
+    base = f"/api/applications/{application_id}"
+    assert client.put(f"{base}/review", json={"reviewed": True}).status_code == 200
+    assert client.post(f"{base}/submitted").status_code == 200
+
+    assert client.delete(f"/api/evidence/{ids[RETRIEVAL]}").status_code == 204
+
+    answer = by_question(form(client, application_id))[WHY]
+    assert {s["text"]: cited(s) for s in answer["sentences"]} == {
+        SHIPPED: [(RETRIEVAL, True)],
+        TEAMWORK: [(RETRIEVAL, True), (TEAM, False)],
+        PYTHON_YEARS: [(PYTHON, False)],
+    }
+    assert answer["removed"] == []
+
+
+def test_deleting_evidence_no_answer_cites_leaves_form_answers_as_they_were(
+    client: TestClient, provider: FakeProvider, greenhouse: list[str]
+) -> None:
+    application_id, _ = answered(client, provider)
+    before = form(client, application_id)
+    unused = client.post("/api/evidence", json={"text": "Gave a talk on search"}).json()["id"]
+
+    assert client.delete(f"/api/evidence/{unused}").status_code == 204
+
+    assert form(client, application_id) == before

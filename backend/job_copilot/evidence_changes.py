@@ -1,6 +1,6 @@
 """The one place that turns evidence changes into their effects: Confirmed Evidence added, or
 any Evidence deleted. It alone marks Matches "Profile changed", and takes deleted Evidence out
-of Application Packs; a new rating clears the label with CLEARED."""
+of Application Packs and Form answers; a new rating clears the label with CLEARED."""
 
 import re
 from typing import Any, Literal
@@ -97,6 +97,29 @@ def added(conn: Any, user_id: UUID, texts: list[str]) -> None:
         )
 
 
+def _without(claim: Claim, evidence_id: int, text: str, submitted: bool) -> tuple[bool, bool]:
+    """Take a deleted Evidence item out of one Claim, in place: whether the Claim changed, and
+    whether it's still supported.
+
+    A Submitted Claim stays as it was sent, with that Evidence marked deleted. Otherwise the
+    Evidence goes, and a Claim left with none isn't supported any more.
+    """
+
+    def cites(ref: EvidenceRef) -> bool:
+        # Claims made before IDs were kept are matched by the Evidence text.
+        return ref.id == evidence_id if ref.id is not None else ref.text == text
+
+    gone = [ref for ref in claim.evidence if cites(ref)]
+    if not gone:
+        return False, True
+    if submitted:
+        for ref in gone:
+            ref.deleted = True
+        return True, True
+    claim.evidence = [ref for ref in claim.evidence if not cites(ref)]
+    return True, bool(claim.evidence)
+
+
 def take_out(
     resume: Resume, letter: CoverLetter, evidence_id: int, text: str, submitted: bool
 ) -> tuple[bool, list[RemovedClaim]]:
@@ -109,25 +132,13 @@ def take_out(
     changed = False
     removed: list[RemovedClaim] = []
 
-    def cites(ref: EvidenceRef) -> bool:
-        # Packs made before IDs were kept are matched by the Evidence text.
-        return ref.id == evidence_id if ref.id is not None else ref.text == text
-
     def still_supported(claim: Claim) -> bool:
         nonlocal changed
-        gone = [ref for ref in claim.evidence if cites(ref)]
-        if not gone:
-            return True
-        changed = True
-        if submitted:
-            for ref in gone:
-                ref.deleted = True
-            return True
-        claim.evidence = [ref for ref in claim.evidence if not cites(ref)]
-        if claim.evidence:
-            return True
-        removed.append(listed(claim.text, EVIDENCE_DELETED, claim.id))
-        return False
+        touched, supported = _without(claim, evidence_id, text, submitted)
+        changed = changed or touched
+        if not supported:
+            removed.append(listed(claim.text, EVIDENCE_DELETED, claim.id))
+        return supported
 
     def kept(claims: list[Claim]) -> list[Claim]:
         return [c for c in claims if still_supported(c)]
@@ -159,7 +170,8 @@ def take_out(
 
 
 def deleted(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
-    """Change the Matches and Packs that relied on an Evidence item being deleted."""
+    """Change the Matches, Packs and Form answers that relied on an Evidence item being
+    deleted."""
     conn.execute(
         # Ratings made before Evidence IDs were kept are matched by the Evidence text.
         f"""UPDATE matches m SET profile_changed = true,
@@ -194,3 +206,38 @@ def deleted(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
         pack_versions.rewrite(
             conn, user_id, pack["id"], resume, letter, listing + removed, pack["submitted"]
         )
+    _take_out_of_form_answers(conn, user_id, evidence_id, text)
+
+
+def _take_out_of_form_answers(conn: Any, user_id: UUID, evidence_id: int, text: str) -> None:
+    """Form answers follow the Pack's rule: a sentence left with no Evidence is listed as
+    removed, and a Submitted Application's answers stay as they were sent."""
+    rows = conn.execute(
+        """SELECT f.id, f.answer, f.removed, a.submitted_at IS NOT NULL AS submitted
+           FROM form_answers f
+           JOIN applications a ON a.id = f.application_id AND a.user_id = f.user_id
+           WHERE f.user_id = %s AND f.answer IS NOT NULL
+           FOR UPDATE OF f""",
+        (user_id,),
+    ).fetchall()
+    for row in rows:
+        sentences, removed = [Claim(**s) for s in row["answer"]], list(row["removed"])
+        kept, changed = [], False
+        for sentence in sentences:
+            touched, supported = _without(sentence, evidence_id, text, row["submitted"])
+            changed = changed or touched
+            if supported:
+                kept.append(sentence)
+            else:
+                removed.append(
+                    {
+                        "text": sentence.text,
+                        "kind": EVIDENCE_DELETED.kind,
+                        "reason": EVIDENCE_DELETED.reason,
+                    }
+                )
+        if changed:
+            conn.execute(
+                "UPDATE form_answers SET answer = %s, removed = %s WHERE id = %s AND user_id = %s",
+                (Jsonb([s.model_dump() for s in kept]), Jsonb(removed), row["id"], user_id),
+            )
