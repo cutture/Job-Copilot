@@ -9,9 +9,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, rating, worker
+from job_copilot import gateway, rating
 from job_copilot.api import app, current_user_id
-from tests.conftest import TEST_DB, FakeProvider, task_of
+from tests.conftest import TEST_DB, FakeProvider, run_worker, task_of
 from tests.test_rating import (
     POSTING,
     add_evidence,
@@ -113,11 +113,6 @@ def write(provider: FakeProvider, ids: dict[str, int], **answers: str) -> None:
         "cover_letter": answers.get("cover_letter", json.dumps(letter)),
         "verify": answers.get("verify", json.dumps({"statements": checked})),
     }
-
-
-def run_worker() -> None:
-    while worker.run_once():
-        pass
 
 
 def apply(client: TestClient, posting_id: str) -> dict[str, Any]:

@@ -3,20 +3,20 @@
 import json
 import time
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, model_rules, worker
+from job_copilot import gateway, model_rules
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from job_copilot.gateway import CapReached, ModelUnavailable, NotEligible
 from job_copilot.model_rules import DataClass
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_filter import facts
 from tests.test_rating import POSTING, answer
+from tests.test_spending import spend
 
 HAIKU = "anthropic/claude-haiku-5-5"
 GROQ_PERSONAL = "groq/openai/gpt-oss-120b"
@@ -61,15 +61,6 @@ def confirm_groq_zdr(client: TestClient) -> None:
 
 def models_asked(provider: FakeProvider) -> list[str]:
     return [r["model"] for r in provider.received]
-
-
-def spend(user_id: Any, amount: str) -> None:
-    with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute(
-            """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens, cost_usd)
-               VALUES (%s, 'seed', 'seed', 0, 0, %s)""",
-            (user_id, Decimal(amount)),
-        )
 
 
 def test_with_a_paid_key_haiku_writes_first(provider: FakeProvider) -> None:
@@ -175,7 +166,7 @@ def test_at_the_monthly_cap_free_models_are_used(
     client: TestClient, provider: FakeProvider
 ) -> None:
     confirm_groq_zdr(client)
-    spend(SEEDED_USER_ID, "10.00")
+    spend("10.00", SEEDED_USER_ID)
 
     assert ask() == GROQ_PERSONAL
     assert models_asked(provider) == [GROQ_PERSONAL]
@@ -188,7 +179,7 @@ def test_evals_stop_at_their_own_cap_instead_of_testing_another_model(
     client: TestClient, provider: FakeProvider
 ) -> None:
     confirm_groq_zdr(client)
-    spend(EVAL_USER_ID, "3.00")
+    spend("3.00", EVAL_USER_ID)
 
     with pytest.raises(CapReached):
         ask(EVAL_USER_ID)
@@ -232,8 +223,7 @@ def test_a_match_is_rated_by_the_free_model_without_a_paid_key(
     provider.answers = {GROQ_PERSONAL: json.dumps(answer())}
 
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
-    while worker.run_once():
-        pass
+    run_worker()
 
     posting = next(p for p in client.get("/api/job-postings").json() if p["id"] == created["id"])
     assert posting["match"]["band"] is not None
@@ -417,7 +407,7 @@ def test_the_profile_names_the_provider_that_would_read_the_resume_now(
 
     # With less left under the cap than a resume's reading costs, a paid model isn't used, and
     # Groq waits for Zero Data Retention.
-    spend(SEEDED_USER_ID, "9.9999")
+    spend("9.9999", SEEDED_USER_ID)
     assert resume_reader(client) is None
     confirm_groq_zdr(client)
     assert resume_reader(client) == GROQ

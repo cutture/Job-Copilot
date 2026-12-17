@@ -17,6 +17,7 @@ from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider, task_of
 from tests.test_application_pack import rated_match, write
 from tests.test_evals import LOADED, OWNER, cases_file
+from tests.test_free_models import confirm_groq_zdr
 from tests.test_rating import answer
 
 # These tests queue and run search-day Eval Runs themselves.
@@ -46,10 +47,6 @@ def use_for(step: str, model: str) -> None:
             "INSERT INTO step_models (user_id, step, model) VALUES (%s, %s, %s)",
             (SEEDED_USER_ID, step, model),
         )
-
-
-def confirm_groq_zdr(client: TestClient) -> None:
-    client.put("/api/model-settings/groq-zdr", json={"confirmed": True})
 
 
 def test_an_approved_pack_writing_model_writes_the_cover_letter_too_but_not_verification(

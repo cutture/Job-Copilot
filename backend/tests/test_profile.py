@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from job_copilot import worker
 from job_copilot.api import app, current_user_id
 from job_copilot.profile import confirmed_evidence
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_rating import set_profile
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
@@ -326,8 +326,7 @@ def test_uploading_twice_quickly_reads_the_resume_once(
     upload(client, "resume.docx", make_docx(RESUME_LINES))
     upload(client, "resume.docx", make_docx(RESUME_LINES))
 
-    while worker.run_once():
-        pass
+    run_worker()
 
     assert len(evidence(client)) == 2
     assert len(provider.received) == 1

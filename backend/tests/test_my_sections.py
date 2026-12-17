@@ -9,7 +9,7 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from job_copilot import worker
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_application_pack import (
     EDUCATION,
     PYTHON,
@@ -18,7 +18,6 @@ from tests.test_application_pack import (
     claim,
     judgement,
     rated_match,
-    run_worker,
     texts,
 )
 from tests.test_profile import make_docx, upload

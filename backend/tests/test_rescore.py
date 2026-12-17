@@ -10,8 +10,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, worker
-from tests.conftest import TEST_DB, FakeProvider
+from job_copilot import gateway
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_application_pack import apply
 from tests.test_rating import POSTING, add_evidence, answer, rate_posting, set_profile, three_met
 from tests.test_rating import requirement as rating_requirement
@@ -35,11 +35,6 @@ def rated(client: TestClient, provider: FakeProvider) -> tuple[dict[str, Any], i
     posting = rate_posting(client, provider, answer(*three_met(evidence_id)))
     assert posting["match"]["band"] == "High"
     return posting, evidence_id
-
-
-def run_worker() -> None:
-    while worker.run_once():
-        pass
 
 
 def listed(client: TestClient, posting_id: str) -> dict[str, Any]:
@@ -233,8 +228,7 @@ def test_an_apply_between_asking_and_running_keeps_the_rating_and_clears_rescori
     client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]})
     client.post("/api/applications", json={"job_posting_id": posting["id"]})
 
-    while worker.run_once():
-        pass
+    run_worker()
 
     after = listed(client, posting["id"])
     assert (after["rescoring"], after["match"]["band"]) == (False, "High")

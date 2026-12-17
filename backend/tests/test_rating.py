@@ -7,8 +7,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, worker
-from tests.conftest import TEST_DB, FakeProvider
+from job_copilot import rating
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_filter import facts
 
 USER = UUID("00000000-0000-0000-0000-000000000001")
@@ -69,8 +69,7 @@ def rate_posting(
 ) -> dict[str, Any]:
     provider.steps = {"filter": facts(), "rating": json.dumps(rated)}
     created = client.post("/api/job-postings", json={"text": text}).json()
-    while worker.run_once():
-        pass
+    run_worker()
     posting: dict[str, Any] = next(
         p for p in client.get("/api/job-postings").json() if p["id"] == created["id"]
     )
@@ -247,8 +246,7 @@ def test_a_rating_the_model_couldnt_give_is_marked(
 ) -> None:
     provider.steps = {"filter": facts(), "rating": "I think it's a good fit!"}
     client.post("/api/job-postings", json={"text": POSTING})
-    while worker.run_once():
-        pass
+    run_worker()
 
     posting = client.get("/api/job-postings").json()[0]
     assert (posting["status"], posting["match"]) == ("not_rated", None)

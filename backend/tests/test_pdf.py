@@ -14,8 +14,7 @@ from pypdf import PdfReader
 from job_copilot import downloads, pdf
 from job_copilot.documents import Signature
 from job_copilot.pack_contents import Resume
-from tests.conftest import FakeProvider
-from tests.test_application_pack import run_worker
+from tests.conftest import FakeProvider, run_worker
 from tests.test_photo import image
 from tests.test_review_and_record import APP_LABELS, REMOVED, ready_pack, review
 

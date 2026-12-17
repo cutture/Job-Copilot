@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from job_copilot import eval_runs, evals, jobs, pack_writing, worker
 from job_copilot.api import app
 from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
-from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match
 from tests.test_deletion import as_other_person
 from tests.test_evals import LOADED, OWNER, cases_file
 from tests.test_filter import facts

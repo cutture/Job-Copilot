@@ -16,18 +16,14 @@ from job_copilot.documents import (
     styled_cover_letter_docx,
     styled_resume_docx,
 )
-from job_copilot.pack_contents import Claim, CoverLetter, EvidenceRef, Resume, Role, Section
-from tests.conftest import FakeProvider
-from tests.test_application_pack import EDUCATION, apply, rated_match, run_worker, write
+from job_copilot.pack_contents import CoverLetter, Resume, Role, Section
+from tests.conftest import FakeProvider, run_worker
+from tests.test_application_pack import EDUCATION, apply, rated_match, write
+from tests.test_documents import claim
 from tests.test_rating import set_profile
 from tests.test_review_and_record import APP_LABELS, REMOVED
 
-SOURCE = [EvidenceRef(text="Resume line the Claim came from", origin="self_reported")]
 ROLE = "Python Developer, Example Co, Jan 2021 to present"
-
-
-def claim(text: str) -> Claim:
-    return Claim(text=text, evidence=SOURCE)
 
 
 RESUME = Resume(

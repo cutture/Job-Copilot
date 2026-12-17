@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from job_copilot import gateway, pack_writing
-from tests.conftest import FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker
+from tests.conftest import FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match
 from tests.test_my_sections import write_sections
 
 # A summary line every run of write_sections drafts and Verification judges reworded.

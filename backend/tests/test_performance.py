@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.db import SEEDED_USER_ID
-from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import EDUCATION, apply, rated_match, run_worker
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import EDUCATION, apply, rated_match
 from tests.test_filter import facts
 from tests.test_rating import set_profile
 from tests.test_review_and_record import ready_pack, review

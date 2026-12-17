@@ -78,6 +78,11 @@ def task_of(messages: list[dict[str, str]]) -> str | None:
     return task if isinstance(task, str) else None
 
 
+def run_worker() -> None:
+    while worker.run_once():
+        pass
+
+
 @dataclass
 class FakeProvider:
     """Stands in for model providers and records everything it receives."""

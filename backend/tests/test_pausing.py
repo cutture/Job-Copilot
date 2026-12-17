@@ -7,25 +7,14 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import gateway, jobs, model_rules, worker
+from job_copilot import gateway, jobs, model_rules
 from job_copilot.db import SEEDED_USER_ID, connect
-from job_copilot.model_rules import DataClass
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_challengers import ask
 from tests.test_filter import facts
 from tests.test_never_stuck import waiting_pack
 from tests.test_rating import POSTING, answer
 from tests.test_rescore import judged, listed, rated
-
-
-def ask(step: str = "rating") -> str:
-    return gateway.complete_first(
-        user_id=SEEDED_USER_ID,
-        models=model_rules.PERSONAL_MODELS,
-        data_class=DataClass.PERSONAL,
-        step=step,
-        messages=[{"role": "user", "content": "hello"}],
-        max_output_tokens=100,
-    ).model
 
 
 def fail_times(n: int, step: str = "rating") -> None:
@@ -124,16 +113,14 @@ def test_a_paused_steps_queued_work_waits_while_other_work_goes_on(
     provider.steps = {"filter": facts(), "rating": json.dumps(answer())}
 
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
-    while worker.run_once():
-        pass
+    run_worker()
 
     # Filter ran; rating waits in the queue, untouched.
     [posting] = [p for p in client.get("/api/job-postings").json() if p["id"] == created["id"]]
     assert (posting["status"], posting["rating_state"]) == ("received", "rating")
 
     age_pause(31)
-    while worker.run_once():
-        pass
+    run_worker()
     [posting] = [p for p in client.get("/api/job-postings").json() if p["id"] == created["id"]]
     assert posting["match"] is not None
 
@@ -144,8 +131,7 @@ def test_retrying_a_match_that_wasnt_rated_resumes_rating_at_once(
     provider.steps = {"filter": facts()}
     provider.errors = {"rating": TimeoutError()}
     created = client.post("/api/job-postings", json={"text": POSTING}).json()
-    while worker.run_once():
-        pass
+    run_worker()
     fail_times(2)
     [posting] = [p for p in client.get("/api/job-postings").json() if p["id"] == created["id"]]
     assert posting["status"] == "not_rated"
@@ -154,8 +140,7 @@ def test_retrying_a_match_that_wasnt_rated_resumes_rating_at_once(
     provider.steps = {"filter": facts(), "rating": json.dumps(answer())}
     response = client.post(f"/api/job-postings/{created['id']}/retry-rating")
     assert response.status_code == 202
-    while worker.run_once():
-        pass
+    run_worker()
 
     [posting] = [p for p in client.get("/api/job-postings").json() if p["id"] == created["id"]]
     assert posting["match"] is not None
@@ -190,8 +175,7 @@ def test_retrying_a_waiting_pack_starts_its_paused_step_at_once(
     pause(provider, "pack", "verification")
 
     assert client.post(f"/api/applications/{application_id}/retry").status_code == 202
-    while worker.run_once():
-        pass
+    run_worker()
 
     assert client.get(f"/api/applications/{application_id}").json()["pack"]["status"] == "ready"
     assert client.get("/api/paused-steps").json() == []
@@ -205,8 +189,7 @@ def test_a_rescore_starts_a_paused_rating_at_once(
 
     provider.steps["rating"] = judged("missing", "missing", "missing")
     assert client.post("/api/rescore", json={"job_posting_ids": [posting["id"]]}).status_code == 202
-    while worker.run_once():
-        pass
+    run_worker()
 
     assert listed(client, posting["id"])["rescoring"] is False
     assert client.get("/api/paused-steps").json() == []

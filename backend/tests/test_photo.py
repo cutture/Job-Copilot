@@ -14,8 +14,8 @@ from PIL import Image
 
 from job_copilot import worker
 from job_copilot.photo import photo_in_resume
-from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match
 from tests.test_my_sections import ready_pack, write_sections
 from tests.test_profile import make_docx, upload
 

@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from job_copilot import gateway
 from job_copilot.coverage import keyword_coverage
 from job_copilot.rating import RequirementView
-from tests.conftest import FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker
+from tests.conftest import FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match
 from tests.test_my_sections import ready_pack, write_sections
 
 

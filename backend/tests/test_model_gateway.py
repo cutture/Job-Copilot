@@ -13,8 +13,8 @@ from job_copilot.db import SEEDED_USER_ID
 from job_copilot.gateway import CapReached, ModelUnavailable, NotEligible
 from job_copilot.model_rules import DataClass
 from tests.conftest import TEST_DB, FakeProvider, real_call_provider, real_send_trace
+from tests.test_spending import spend
 
-USER = UUID("00000000-0000-0000-0000-000000000001")
 GROQ_POSTING_MODEL = "groq/openai/gpt-oss-20b"
 HAIKU = "anthropic/claude-haiku-5-5"
 RESUME_TEXT = "Sam Rivera, 12 Example Street, sam@example.com"
@@ -22,23 +22,13 @@ RESUME_TEXT = "Sam Rivera, 12 Example Street, sam@example.com"
 
 def ask(model: str, data_class: DataClass, text: str = "hello") -> gateway.Completion:
     return gateway.complete(
-        user_id=USER,
+        user_id=SEEDED_USER_ID,
         model=model,
         data_class=data_class,
         step="test",
         messages=[{"role": "user", "content": text}],
         max_output_tokens=100,
     )
-
-
-def spend(amount: str, when: str = "now()") -> None:
-    with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute(
-            f"""INSERT INTO model_calls
-                (user_id, model, step, input_tokens, output_tokens, cost_usd, created_at)
-                VALUES (%s, 'seed', 'seed', 0, 0, %s, {when})""",
-            (USER, Decimal(amount)),
-        )
 
 
 def calls() -> list[tuple[Any, ...]]:
@@ -84,7 +74,7 @@ def test_a_call_still_counts_when_its_application_was_deleted_meanwhile(
     gone = UUID("00000000-0000-0000-0000-0000000000aa")
 
     gateway.complete(
-        user_id=USER,
+        user_id=SEEDED_USER_ID,
         model=HAIKU,
         data_class=DataClass.PERSONAL,
         step="test",
@@ -131,7 +121,7 @@ def test_free_models_keep_working_at_the_cap(provider: FakeProvider) -> None:
 
 
 def test_last_months_spending_does_not_count(provider: FakeProvider) -> None:
-    spend("10.00", "now() - interval '40 days'")
+    spend("10.00", when="now() - interval '40 days'")
 
     ask(HAIKU, DataClass.PERSONAL)
 
@@ -141,12 +131,12 @@ def test_last_months_spending_does_not_count(provider: FakeProvider) -> None:
 def test_the_cap_is_configurable_per_user(provider: FakeProvider) -> None:
     spend("10.00")
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        conn.execute("UPDATE users SET monthly_cap_usd = 20 WHERE id = %s", (USER,))
+        conn.execute("UPDATE users SET monthly_cap_usd = 20 WHERE id = %s", (SEEDED_USER_ID,))
     try:
         ask(HAIKU, DataClass.PERSONAL)
     finally:
         with psycopg.connect(TEST_DB, autocommit=True) as conn:
-            conn.execute("UPDATE users SET monthly_cap_usd = 10 WHERE id = %s", (USER,))
+            conn.execute("UPDATE users SET monthly_cap_usd = 10 WHERE id = %s", (SEEDED_USER_ID,))
 
     assert len(provider.received) == 1
 
@@ -282,7 +272,7 @@ def test_traces_go_to_langfuse_as_an_opentelemetry_generation_without_text(
         settings,
         {
             "trace_id": trace_id,
-            "user_id": str(USER),
+            "user_id": str(SEEDED_USER_ID),
             "step": "posting_title",
             "model": HAIKU,
             "input_tokens": 1200,
@@ -308,7 +298,7 @@ def test_traces_go_to_langfuse_as_an_opentelemetry_generation_without_text(
     }
     assert json.loads(attributes["langfuse.observation.cost_details"]) == {"total": 0.00014}
     assert attributes["langfuse.trace.name"] == "posting_title"
-    assert attributes["langfuse.user.id"] == str(USER)
+    assert attributes["langfuse.user.id"] == str(SEEDED_USER_ID)
     assert "Sam Rivera" not in json.dumps(sent["json"])
 
 

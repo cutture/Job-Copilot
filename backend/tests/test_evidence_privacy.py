@@ -7,14 +7,13 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import FakeProvider
+from tests.conftest import FakeProvider, run_worker
 from tests.test_application_pack import (
     EDUCATION,
     PYTHON,
     RETRIEVAL,
     TEAM,
     apply,
-    run_worker,
     write,
 )
 from tests.test_form_answers import form

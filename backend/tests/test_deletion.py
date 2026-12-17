@@ -13,8 +13,8 @@ from psycopg.types.json import Jsonb
 from job_copilot import gateway
 from job_copilot.api import app, current_user_id
 from job_copilot.deletion import EVAL_TABLES, USER_TABLES
-from tests.conftest import OTHER, TEST_DB, FakeProvider
-from tests.test_application_pack import apply, by_kind, rated_match, run_worker, write
+from tests.conftest import OTHER, TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import apply, by_kind, rated_match, write
 from tests.test_filter import prefer
 from tests.test_rating import POSTING, answer, rate_posting, three_met
 from tests.test_search import FakeSources, fake_sources, job, listed, search, watch

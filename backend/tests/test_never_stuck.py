@@ -5,8 +5,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker, write
+from tests.conftest import FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match, write
 
 
 def waiting_pack(client: TestClient, provider: FakeProvider) -> str:

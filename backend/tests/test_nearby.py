@@ -7,8 +7,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import filter, worker
-from tests.conftest import TEST_DB, FakeProvider
+from job_copilot import filter
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_filter import ENGLISH, facts, filter_posting, prefer
 from tests.test_search import FakeSources, fake_sources, job, listed, search, watch  # noqa: F401
 
@@ -101,8 +101,7 @@ def test_a_pasted_nearby_posting_is_labelled_but_never_counted_against_a_search(
     provider.text = facts(work_arrangement="on_site", locations=[DALLAS])
     ids = [client.post("/api/job-postings", json={"text": ENGLISH}).json()["id"] for _ in range(3)]
 
-    while worker.run_once():
-        pass
+    run_worker()
 
     pasted = [p for p in client.get("/api/job-postings").json() if p["id"] in ids]
     # All three pass the Filter, labelled Nearby; none is filed away by a search's limit.
@@ -135,8 +134,7 @@ def test_an_expired_nearby_posting_no_longer_takes_one_of_its_searchs_places(
         )
     assert search_id is not None
 
-    while worker.run_once():
-        pass
+    run_worker()
 
     third = next(p for p in client.get("/api/job-postings").json() if p["id"] == str(new_id))
     assert third["nearby"] is True

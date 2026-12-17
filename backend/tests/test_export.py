@@ -6,12 +6,11 @@ from io import BytesIO
 
 from fastapi.testclient import TestClient
 
-from job_copilot import worker
 from job_copilot.api import app
 from job_copilot.documents import Signature
 from job_copilot.export import cover_letter_text, resume_text
 from job_copilot.pack_contents import Claim, CoverLetter, Group, Resume, Section
-from tests.conftest import FakeProvider
+from tests.conftest import FakeProvider, run_worker
 from tests.test_application_pack import PYTHON, apply
 from tests.test_deletion import as_other_person, ready_application
 from tests.test_filter import facts
@@ -77,8 +76,7 @@ def test_file_names_come_only_from_safe_characters(
         "rating": json.dumps(answer(*three_met(evidence_id))),
     }
     posting = client.post("/api/job-postings", json={"text": POSTING}).json()
-    while worker.run_once():
-        pass
+    run_worker()
     apply(client, posting["id"])
 
     names = export(client).namelist()

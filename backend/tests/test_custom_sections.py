@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from job_copilot.profile import heading_refusal
-from tests.conftest import FakeProvider
-from tests.test_application_pack import apply, by_kind, claim, judgement, rated_match, run_worker
+from tests.conftest import FakeProvider, run_worker
+from tests.test_application_pack import apply, by_kind, claim, judgement, rated_match
 from tests.test_my_sections import THEIR_SECTIONS, upload_resume, write_sections
 
 

@@ -11,8 +11,8 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from job_copilot.api import app, current_user_id
-from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import EDUCATION, apply, rated_match, run_worker, write
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import EDUCATION, apply, rated_match, write
 from tests.test_rating import set_profile
 
 REMOVED = [

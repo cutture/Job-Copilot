@@ -7,8 +7,8 @@ from typing import Any
 import psycopg
 from fastapi.testclient import TestClient
 
-from tests.conftest import TEST_DB, FakeProvider
-from tests.test_application_pack import apply, rated_match, run_worker, write
+from tests.conftest import TEST_DB, FakeProvider, run_worker
+from tests.test_application_pack import apply, rated_match, write
 from tests.test_keep_anyway import LED, keep
 from tests.test_review_and_record import ready_pack, review
 

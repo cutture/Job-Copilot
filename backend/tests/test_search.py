@@ -11,10 +11,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from job_copilot import rating, sources, worker
+from job_copilot import rating, sources
 from job_copilot.api import app, current_user_id
 from job_copilot.db import SEEDED_USER_ID
-from tests.conftest import TEST_DB, FakeProvider
+from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_filter import facts, prefer
 from tests.test_rating import add_evidence, answer
 
@@ -84,8 +84,7 @@ def watch(client: TestClient, fake_sources: FakeSources, token: str, name: str) 
 
 def search(client: TestClient) -> None:
     assert client.post("/api/search").status_code == 202
-    while worker.run_once():
-        pass
+    run_worker()
 
 
 def saved_texts() -> list[str]:
@@ -515,8 +514,7 @@ def test_a_pasted_posting_is_rated_at_once_without_rating_those_waiting(
     monkeypatch.setattr(rating, "RATINGS_PER_RUN", 1)
 
     client.post("/api/job-postings", json={"text": "A pasted posting, written in English."})
-    while worker.run_once():
-        pass
+    run_worker()
 
     assert rating_states(client) == {
         "Engineer from the search": "waiting",
