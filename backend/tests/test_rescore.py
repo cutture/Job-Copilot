@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from job_copilot import gateway
 from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_application_pack import apply
+from tests.test_free_models import confirm_groq_zdr
 from tests.test_rating import POSTING, add_evidence, answer, rate_posting, set_profile, three_met
 from tests.test_rating import requirement as rating_requirement
 
@@ -98,7 +99,7 @@ def test_the_estimate_comes_first_priced_at_the_model_that_would_take_it(
     assert paid["model"] == "Claude Haiku 5.5" and Decimal(paid["cost_usd"]) > 0
 
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    client.put("/api/model-settings/groq-zdr", json={"confirmed": True})
+    confirm_groq_zdr(client)
     free = client.post("/api/rescore/estimate", json=ids).json()
     assert free["free"] is True and Decimal(free["cost_usd"]) == 0
     # Asking for an estimate runs nothing.
@@ -238,7 +239,7 @@ def test_the_estimate_names_a_paid_model_only_if_the_rescore_fits_under_the_cap(
     client: TestClient, provider: FakeProvider
 ) -> None:
     posting, _ = rated(client, provider)
-    client.put("/api/model-settings/groq-zdr", json={"confirmed": True})
+    confirm_groq_zdr(client)
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         # Spent all but a hundredth of a cent of the cap.
         conn.execute(

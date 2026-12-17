@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 
 from job_copilot import worker
 from job_copilot.api import app, current_user_id
+from job_copilot.db import SEEDED_USER_ID
 from job_copilot.profile import confirmed_evidence
 from tests.conftest import TEST_DB, FakeProvider, run_worker
 from tests.test_rating import set_profile
 
-USER = UUID("00000000-0000-0000-0000-000000000001")
 RESUME_LINES = ["Sam Rivera", "Python Developer, Example Co, 2021 to present", "Built RAG apps"]
 EXTRACTED = ["Python Developer at Example Co, 2021 to present", "Built RAG applications"]
 
@@ -172,7 +172,7 @@ def test_only_confirmed_evidence_can_support_claims(
     client.patch(f"/api/evidence/{first['id']}", json={"confirmed": True})
     client.post("/api/evidence", json={"text": "Mentored two interns"})
 
-    assert {item.text for item in confirmed_evidence(USER)} == {
+    assert {item.text for item in confirmed_evidence(SEEDED_USER_ID)} == {
         EXTRACTED[0],
         "Mentored two interns",
     }

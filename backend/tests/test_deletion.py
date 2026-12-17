@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 
 from job_copilot import gateway
 from job_copilot.api import app, current_user_id
+from job_copilot.db import SEEDED_USER_ID
 from job_copilot.deletion import EVAL_TABLES, USER_TABLES
 from tests.conftest import OTHER, TEST_DB, FakeProvider, run_worker
 from tests.test_application_pack import apply, by_kind, rated_match, write
@@ -21,12 +22,11 @@ from tests.test_search import FakeSources, fake_sources, job, listed, search, wa
 
 __all__ = ["fake_sources"]  # A fixture the Source journey below uses.
 
-USER = UUID("00000000-0000-0000-0000-000000000001")
 RETRIEVAL_LINE = "Shipped retrieval systems to production"
 RETRIEVAL_SENTENCE = "I shipped retrieval systems."
 
 
-def rows(table: str, user_id: UUID = USER) -> int:
+def rows(table: str, user_id: UUID = SEEDED_USER_ID) -> int:
     with psycopg.connect(TEST_DB) as conn:
         found = conn.execute(f"SELECT count(*) FROM {table} WHERE user_id = %s", (user_id,))
         return int(found.fetchone()[0])  # type: ignore[index]
@@ -165,7 +165,7 @@ def test_deleting_a_pack_deletes_every_version(client: TestClient, provider: Fak
         conn.execute(
             """INSERT INTO application_packs (user_id, application_id, version)
                VALUES (%s, %s, 2)""",
-            (USER, application_id),
+            (SEEDED_USER_ID, application_id),
         )
 
     client.delete(f"/api/applications/{application_id}/pack")
