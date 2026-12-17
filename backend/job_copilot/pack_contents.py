@@ -66,6 +66,7 @@ class Removal(NamedTuple):
 
 UNCHECKED = Removal("unchecked", "Verification couldn't check it.")
 WITH_HEADING = Removal("with_heading", "Its job heading was taken out.")
+EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
 
 
 TOO_LONG = Removal("unchecked", "It's too long to check.")

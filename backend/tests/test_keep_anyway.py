@@ -6,9 +6,11 @@ from io import BytesIO
 from typing import Any
 
 import psycopg
+import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 
+from job_copilot import gateway
 from tests.conftest import TEST_DB, FakeProvider
 from tests.test_application_pack import TOO_LONG, by_kind, judgement, texts
 from tests.test_rating import add_evidence
@@ -244,3 +246,33 @@ def test_deleting_a_job_headings_evidence_stops_keeping_its_lines(
     entry = pack["removed_claims"][index_of(pack, LED)]
     assert entry["kept"] is False and "job heading" in entry["cant_keep"]
     assert client.get("/api/kept-claims").json()["kept"] == 0
+
+
+def test_evidence_deleted_while_check_again_runs_leaves_the_claim_removed(
+    client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    application_id = ready_pack(client, provider)
+    review(client, application_id)
+    new = add_evidence(client, "Ran Kubernetes clusters for Example Co's retrieval services")
+    provider.tasks["verify"] = json.dumps({"statements": [judgement("s1", "reworded", new)]})
+    before = view(client, application_id)["pack"]
+    answer_model = gateway.call_provider
+
+    def delete_while_checking(
+        model: str, messages: list[dict[str, str]], tokens: int, step: str
+    ) -> Any:
+        if '"task": "verify"' in messages[-1]["content"]:
+            assert client.delete(f"/api/evidence/{new}").status_code == 204
+        return answer_model(model, messages, tokens, step)
+
+    monkeypatch.setattr(gateway, "call_provider", delete_while_checking)
+
+    after = client.post(f"{removed(client, application_id, 'Kubernetes')}/check").json()
+
+    pack = after["pack"]
+    assert pack["resume"] == before["resume"] and after["reviewed"] is True
+    entry = pack["removed_claims"][index_of(pack, "Kubernetes")]
+    assert (entry["kind"], entry["reason"]) == (
+        "evidence_deleted",
+        "Its Evidence was deleted from your Profile.",
+    )

@@ -13,11 +13,11 @@ from job_copilot import pack_versions
 from job_copilot.applied import has_application
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
+    EVIDENCE_DELETED,
     WITH_HEADING,
     Claim,
     CoverLetter,
     EvidenceRef,
-    Removal,
     Removed,
     RemovedClaim,
     Resume,
@@ -25,9 +25,6 @@ from job_copilot.pack_contents import (
     listed,
     regroup,
 )
-
-EVIDENCE_DELETED = Removal("evidence_deleted", "Its Evidence was deleted from your Profile.")
-
 
 # Words too common in Evidence and Requirements to say a new item covers anything.
 COMMON_WORDS = frozenset(

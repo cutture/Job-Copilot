@@ -15,6 +15,7 @@ from job_copilot.db import connect
 from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.pack_contents import (
     EMPTY_GROUP,
+    EVIDENCE_DELETED,
     TOO_LONG,
     UNCHECKED,
     Claim,
@@ -345,16 +346,23 @@ def settle_check_again(
     result: PackState,
     evidence: EvidenceSnapshot,
 ) -> None:
-    """Bring a checked Claim back with its Evidence, or bring its reason up to date."""
+    """Bring a checked Claim back with its Evidence, or bring its reason up to date. Evidence
+    that went during the check doesn't count for it: with none left, it stays removed."""
     assert claim.id is not None
+    # Read first: it locks the Evidence before the Pack, in the order a deletion takes them.
+    gone = {item.id for item in evidence.gone_since(conn)}
     latest = changeable(conn, user_id, application_id)
     if latest["id"] != pack_id:
         raise HTTPException(409, PACK_CHANGED)
     now = SavedPack.of(latest)
     index = now.entry(claim.id)
     supported = result["supported"].get(claim.id)
+    removal = result["removed"].get(claim.id, UNCHECKED)
+    if supported and all(evidence.ref(n).id in gone for n in supported):
+        supported, removal = None, EVIDENCE_DELETED
+    elif supported:
+        supported = [n for n in supported if evidence.ref(n).id not in gone]
     if supported is None:
-        removal = result["removed"].get(claim.id, UNCHECKED)
         now.removed[index] = listed(now.removed[index].text, removal, claim.id)
         conn.execute(
             "UPDATE application_packs SET removed_claims = %s WHERE id = %s AND user_id = %s",
