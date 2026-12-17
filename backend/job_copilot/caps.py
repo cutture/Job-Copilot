@@ -34,14 +34,18 @@ def cap_and_spent(conn: Any, user_id: UUID) -> tuple[Decimal, Decimal]:
     return Decimal(row["cap"]), Decimal(row["spent"])
 
 
+def room(user_id: UUID) -> Decimal:
+    """What a person's paid calls may still spend this month: the least left under any cap they
+    count against. An estimate and the check before a call both read it, so they agree."""
+    with connect() as conn:
+        return min(
+            cap - spent for cap, spent in (cap_and_spent(conn, c) for c in _caps_for(user_id))
+        )
+
+
 def over_cap(user_id: UUID, estimate: Decimal) -> bool:
     """Whether a paid call estimated at this would take any cap it counts against past it."""
     # ponytail: check then call, so the worker's threads (WORKER_THREADS, 3 by default) can
     # overshoot the cap by up to two calls' estimates each, as a Pack writes its resume and
     # cover letter at once; reserve spend under a lock if that ever matters.
-    with connect() as conn:
-        for owner in _caps_for(user_id):
-            cap, spent = cap_and_spent(conn, owner)
-            if spent + estimate > cap:
-                return True
-    return False
+    return estimate > room(user_id)

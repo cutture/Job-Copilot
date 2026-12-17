@@ -442,27 +442,23 @@ def _skip(model: str, data_class: DataClass, settings: Any) -> bool:
 
 
 def _usable_models(user_id: UUID, step: str) -> tuple[list[str], Decimal]:
-    """The models a call could use now, in complete_first's order, and what's left under this
-    month's cap for paid ones."""
+    """The models a call could use now, in complete_first's order, and what's left under every
+    cap paid ones count against."""
     record = step_for(step)
     models, data_class = record.models, record.data_class
     settings = _model_settings(user_id)
-    with connect() as conn:
-        cap, spent = caps.cap_and_spent(conn, _settings_owner(user_id))
     ordered = _ordered(user_id, model_step(step), models)
-    return [m for m in ordered if not _skip(m, data_class, settings)], cap - spent
+    return [m for m in ordered if not _skip(m, data_class, settings)], caps.room(user_id)
 
 
 def model_status(user_id: UUID) -> ModelStatus:
     """Which models personal-data work uses now, by the same rules complete_first follows."""
     settings = _model_settings(user_id)
-    with connect() as conn:
-        cap, spent = caps.cap_and_spent(conn, _settings_owner(user_id))
     if not has_keys(HAIKU):
         note: str | None = NO_KEY
     elif _skip(HAIKU, DataClass.PERSONAL, settings):
         note = settings["paid_unavailable_reason"]
-    elif spent >= cap:
+    elif caps.room(user_id) <= 0:
         note = AT_CAP
     else:
         note = None

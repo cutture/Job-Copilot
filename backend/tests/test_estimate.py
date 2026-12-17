@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from job_copilot import gateway, model_rules
-from job_copilot.db import SEEDED_USER_ID
+from job_copilot.db import EVAL_USER_ID, SEEDED_USER_ID
 from tests.conftest import TEST_DB
 
 # Two planned calls: the request's characters and the answer's expected tokens.
@@ -87,3 +87,25 @@ def test_with_no_model_set_up_none_is_named(monkeypatch: pytest.MonkeyPatch) -> 
     found = estimate()
 
     assert (found.model, found.free) == (None, False)
+
+
+def test_an_eval_estimate_is_held_to_the_eval_runs_cap_as_its_call_is(client: TestClient) -> None:
+    client.put("/api/model-settings/groq-zdr", json={"confirmed": True})
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        # Plenty left under the owner's Monthly cap, almost nothing under the Eval Runs cap.
+        conn.execute(
+            """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens, cost_usd)
+               SELECT id, 'seed', 'seed', 0, 0, monthly_cap_usd - 0.0001 FROM users
+               WHERE id = %s""",
+            (EVAL_USER_ID,),
+        )
+
+    found = gateway.estimate(EVAL_USER_ID, "rescore", CALLS)
+
+    assert (found.model, found.cost_usd, found.free) == (
+        model_rules.GROQ_PERSONAL,
+        Decimal(0),
+        True,
+    )
+    # The owner's own estimate still names the paid model.
+    assert estimate().model == model_rules.HAIKU
