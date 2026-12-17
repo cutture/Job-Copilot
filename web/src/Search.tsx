@@ -24,8 +24,7 @@ async function getJson<T>(path: ApiPath): Promise<T> {
 }
 
 // The search's state and actions, shared by the header's Search now and the Watchlist card.
-// onSearching: whether a search is running, so the dashboard polls the Job Postings list while it does.
-export function useSearch(onProgress: () => void, onSearching: (searching: boolean) => void) {
+export function useSearch(onProgress: () => void) {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const [adding, setAdding] = useState(false);
@@ -64,9 +63,6 @@ export function useSearch(onProgress: () => void, onSearching: (searching: boole
   const searching = status?.searching ?? false;
   // Search's own status and Watchlist; the dashboard polls the Job Postings list, once a tick.
   usePolling(searching, refresh);
-  useEffect(() => {
-    onSearching(searching);
-  }, [searching, onSearching]);
 
   async function searchNow() {
     setMessage("");

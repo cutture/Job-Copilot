@@ -141,8 +141,6 @@ function Rail({ view, name, go }: { view: View; name: string | null; go: Go }) {
   );
 }
 
-// Every screen's frame: the icon bar, the warnings strip, and the page header with the page's own
-// actions, unless the screen has a header of its own.
 // A screen's eyebrow and title, as the icon bar names it, with its actions on the right.
 export function PageHeader({ view, actions }: { view: View; actions?: ReactNode }) {
   const page = PAGES.find((candidate) => candidate.view === view)!;
@@ -157,19 +155,19 @@ export function PageHeader({ view, actions }: { view: View; actions?: ReactNode 
   );
 }
 
+// Every screen's frame: the icon bar, the warnings strip, and the page header, unless the screen
+// draws a header of its own for its actions.
 export function Frame({
   view,
   name,
   go,
   header = true,
-  actions,
   children,
 }: {
   view: View;
   name: string | null;
   go: Go;
   header?: boolean;
-  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -178,7 +176,7 @@ export function Frame({
       <main className="content">
         <EvalBanner />
         <SpendingBanner />
-        {header && <PageHeader view={view} actions={actions} />}
+        {header && <PageHeader view={view} />}
         {children}
       </main>
     </div>

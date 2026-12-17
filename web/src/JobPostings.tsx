@@ -229,17 +229,17 @@ export function JobPostings({ go, section }: { go: Go; section?: Target["section
   const { rated, notRated, waiting, filtered, processing, noMatchesThisTime, profileChanged } =
     partitionPostings(postings);
 
+  // Job Postings' search, shared by the header's Search now and the Watchlist card.
+  const search = useSearch(refreshPostings);
   // A search saves each Source's postings as it goes, so the list is polled while it runs, and
   // read once more as it ends: one poller, so a tick fetches the list once.
-  const [searching, setSearching] = useState(false);
+  const { searching } = search;
   const wasSearching = useRef(false);
   useEffect(() => {
     if (wasSearching.current && !searching) refreshPostings();
     wasSearching.current = searching;
   }, [searching, refreshPostings]);
   usePolling(processing || searching, refreshPostings);
-  // Job Postings' search, shared by the header's Search now and the Watchlist card.
-  const search = useSearch(refreshPostings, setSearching);
   const [pasting, setPasting] = useState(false);
 
   async function addPosting(event: FormEvent) {

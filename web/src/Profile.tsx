@@ -358,12 +358,26 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
   const extracting = profile?.extraction_status === "queued";
   usePolling(extracting, () => refresh());
 
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
+  // The chosen file, as an upload's form, or null when none was chosen.
+  function fileBody(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
-    setError("");
+    if (!file) return null;
     const body = new FormData();
     body.append("file", file);
+    return body;
+  }
+
+  // An action that refreshes the Profile whether or not it worked, showing any error.
+  async function act(method: "POST" | "DELETE", path: ApiPath, failure: string) {
+    const result = await send(method, path, undefined, failure);
+    if (!result.ok) setError(result.message);
+    refresh();
+  }
+
+  async function upload(event: ChangeEvent<HTMLInputElement>) {
+    const body = fileBody(event);
+    if (!body) return;
+    setError("");
     const result = await send("POST", "/api/profile/resume", body, "We couldn't upload this file. Try again.");
     if (!result.ok) {
       setError(result.message);
@@ -373,35 +387,25 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
   }
 
   async function uploadPhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const body = fileBody(event);
+    if (!body) return;
     setError("");
-    const body = new FormData();
-    body.append("file", file);
     const result = await send("POST", "/api/profile/photo", body, "We couldn't use this photo. Try another.");
     if (!result.ok) setError(result.status === null ? "We couldn't upload this photo. Try again." : result.message);
     setPhotoVersion((version) => version + 1);
     refresh();
   }
 
-  async function removePhoto() {
-    const result = await send("DELETE", "/api/profile/photo", undefined, "We couldn't remove the photo. Try again.");
-    if (!result.ok) setError(result.message);
-    refresh();
-  }
+  const removePhoto = () => act("DELETE", "/api/profile/photo", "We couldn't remove the photo. Try again.");
 
-  async function readAgain() {
+  function readAgain() {
     setError("");
-    const result = await send("POST", "/api/profile/resume/read-again", undefined, "We couldn't start reading it again. Try again.");
-    if (!result.ok) setError(result.message);
-    refresh();
+    return act("POST", "/api/profile/resume/read-again", "We couldn't start reading it again. Try again.");
   }
 
-  async function confirmAll() {
+  function confirmAll() {
     setConfirmingAll(false);
-    const result = await send("POST", "/api/evidence/confirm-all", undefined, "We couldn't confirm your Evidence. Try again.");
-    if (!result.ok) setError(result.message);
-    refresh();
+    return act("POST", "/api/evidence/confirm-all", "We couldn't confirm your Evidence. Try again.");
   }
 
   const unconfirmed = profile?.evidence.filter((item) => !item.confirmed).length ?? 0;

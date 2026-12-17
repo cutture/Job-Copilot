@@ -2,10 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { send } from "./api";
 import { ConfirmDelete } from "./ConfirmDelete";
-import { BAND_PILLS, KINDS, RESULTS, dollars } from "./labels";
+import { BAND_PILLS, DAY_MS, KINDS, RESULTS, dollars } from "./labels";
 import type { Band, Kind, Result } from "./labels";
 
-export type { Band };
 export type RatingState = "rated" | "rating" | "waiting";
 
 export type Requirement = {
@@ -160,7 +159,6 @@ const RESULT_PILLS: Record<Result, string> = {
   missing: "pill pill-red",
   unknown: "pill pill-red",
 };
-const DAY_MS = 86_400_000;
 
 export function age(posting: PostingOrigin): string {
   if (posting.date_provided === false) return "Date not provided";

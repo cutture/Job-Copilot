@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { dollars } from "./labels";
 import { useResource } from "./useResource";
 
 type ScoreComparison = { score: string; challenger: number; current: number };
@@ -54,7 +55,7 @@ export function Recommendations() {
           <p>
             {recommendation.model_name} did better than {recommendation.current_name} at {recommendation.label} in
             its last {recommendation.runs.length} Challenger runs, with no Hard Failures. With it, last month's
-            spending would have come to ${Number(recommendation.projected_monthly_usd).toFixed(2)} in all.
+            spending would have come to {dollars(recommendation.projected_monthly_usd, 2)} in all.
           </p>
           <ul className="small">
             {recommendation.compared.map((e) => (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useResource } from "./useResource";
 import { PageHeader } from "./Frame";
 import { CapBar } from "./Spending";
@@ -256,16 +256,14 @@ export function EvalRuns() {
     error: listError,
     reload: reloadRuns,
   } = useResource<EvalRunSummary[]>("/api/eval-runs", "We couldn't load the Eval Runs. Try refreshing the page.");
-  // The run shown: the latest when the list loads, until another is picked.
+  // The run shown: the one picked, else the latest.
   const [openId, setOpenId] = useState<number | null>(null);
+  const shownId = openId ?? runs?.[0]?.id ?? null;
   const {
     data: run,
     error: runError,
     reload: reloadRun,
-  } = useResource<EvalRun>(openId === null ? null : `/api/eval-runs/${openId}`, "We couldn't load this Eval Run. Try again.");
-  useEffect(() => {
-    if (openId === null && runs?.length) setOpenId(runs[0].id);
-  }, [openId, runs]);
+  } = useResource<EvalRun>(shownId === null ? null : `/api/eval-runs/${shownId}`, "We couldn't load this Eval Run. Try again.");
   const error = listError || runError;
   // A start answers with the plan as it stands, so it's read from here only once.
   const {
@@ -280,7 +278,7 @@ export function EvalRuns() {
   const kept = counted.data ?? (counted.error || null);
 
   // Picking the run already open fetches it again, as it may have moved on.
-  const open = (id: number) => (id === openId ? reloadRun() : setOpenId(id));
+  const open = (id: number) => (id === shownId ? reloadRun() : setOpenId(id));
 
   async function start() {
     if (!(await changePlan("POST", "/api/eval-runs/now", undefined, "We couldn't start an Eval Run. Try again."))) return;

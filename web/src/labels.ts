@@ -44,7 +44,7 @@ export function dollars(cost: string, places = 4): string {
   return `$${Number(cost).toFixed(places)}`;
 }
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 // Automatic deletions are announced in their last week.
 const NOTICE_DAYS = 7;
 
