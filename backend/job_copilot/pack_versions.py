@@ -29,7 +29,7 @@ from job_copilot.pack_contents import (
     listed,
     resume_drafts,
 )
-from job_copilot.profile import DEFAULT_ACCENT, for_model
+from job_copilot.profile import DEFAULT_ACCENT, comparable, for_model
 
 NOT_READY = "This Application Pack isn't ready yet. Wait for it to finish, then reload the page."
 NO_PACK = "This Application has no Application Pack. Reload the page to see it as it is now."
@@ -229,19 +229,15 @@ def _save_placed(
     return gone
 
 
-def _comparable(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
 def _carry_kept(
     saved: SavedPack, earlier: list[RemovedClaim]
 ) -> tuple[Resume, CoverLetter, list[str]]:
     """Keep again what the previous version kept, where this draft still has the same Claim and
     Verification removed it again. Returns the documents and the draft IDs carried over."""
-    wanted = {_comparable(r.text) for r in earlier}
+    wanted = {comparable(r.text) for r in earlier}
     carried: list[str] = []
     for entry in saved.removed:
-        if entry.id and _comparable(entry.text) in wanted and saved.cant_keep(entry) is None:
+        if entry.id and comparable(entry.text) in wanted and saved.cant_keep(entry) is None:
             entry.kept = True
             carried.append(entry.id)
     if not carried or saved.draft is None:

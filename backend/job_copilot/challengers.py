@@ -169,18 +169,14 @@ def _recommendation(
     )
 
 
-def recommendations(owner: UUID) -> list[ModelRecommendation]:
-    with connect() as conn:
-        found = [
-            _recommendation(conn, owner, challenger)
-            for challenger in eval_runs.challengers_tried(conn, owner)
-        ]
-    return [r for r in found if r]
-
-
 @router.get("/api/model-recommendations")
 def get_recommendations(user_id: UserId) -> list[ModelRecommendation]:
-    return recommendations(user_id)
+    with connect() as conn:
+        found = [
+            _recommendation(conn, user_id, challenger)
+            for challenger in eval_runs.challengers_tried(conn, user_id)
+        ]
+    return [r for r in found if r]
 
 
 NOT_RECOMMENDED = "That model isn't recommended for this step now. Reload the page to see what is."
@@ -189,7 +185,9 @@ NOT_RECOMMENDED = "That model isn't recommended for this step now. Reload the pa
 @router.post("/api/model-recommendations/approve")
 def approve(choice: Choice, user_id: UserId) -> list[StepModel]:
     """Use the recommended model for its step, and check it with an Eval Run straight away."""
-    if not any((r.step, r.model) == (choice.step, choice.model) for r in recommendations(user_id)):
+    if not any(
+        (r.step, r.model) == (choice.step, choice.model) for r in get_recommendations(user_id)
+    ):
         raise HTTPException(409, NOT_RECOMMENDED)
     with connect() as conn:
         conn.execute(
@@ -210,7 +208,7 @@ def dismiss(choice: Choice, user_id: UserId) -> list[ModelRecommendation]:
                ON CONFLICT (user_id, step, model) DO UPDATE SET dismissed_at = now()""",
             (user_id, choice.step, choice.model),
         )
-    return recommendations(user_id)
+    return get_recommendations(user_id)
 
 
 @router.get("/api/step-models")

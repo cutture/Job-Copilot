@@ -105,15 +105,11 @@ def heading_refusal(heading: str) -> str | None:
     return None
 
 
-def _same_heading(heading: str) -> str:
-    return " ".join(heading.casefold().split())
-
-
 def merged_headings(*lists: list[str]) -> list[str]:
     """Headings in order, each once whatever its case, up to the most a resume carries."""
     seen: dict[str, str] = {}
     for heading in (h for headings in lists for h in headings):
-        seen.setdefault(_same_heading(heading), heading)
+        seen.setdefault(comparable(heading), heading)
     return list(seen.values())[:MAX_CUSTOM_SECTIONS]
 
 
@@ -127,6 +123,11 @@ NOT_READABLE = "We couldn't read this file. Upload a PDF or DOCX resume."
 def strip_controls(text: str) -> str:
     """Remove control and other invisible characters, which untrusted text can carry."""
     return "".join(c for c in text if not unicodedata.category(c).startswith("C")).strip()
+
+
+def comparable(text: str) -> str:
+    """Text with case and spacing ignored, so two wordings of it compare equal."""
+    return " ".join(text.casefold().split())
 
 
 def read_resume(filename: str, content: bytes) -> str:
@@ -330,19 +331,21 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
         if current is None or current["resume_version"] != version:
             return  # A newer resume was uploaded during the reading; its own reading follows.
         rows = conn.execute("SELECT text FROM evidence WHERE user_id = %s", (user_id,)).fetchall()
-        seen = {_same(row["text"]) for row in rows}
+        seen = {comparable(row["text"]) for row in rows}
         for text in items:
-            if _same(text) in seen:
+            if comparable(text) in seen:
                 continue
-            seen.add(_same(text))
+            seen.add(comparable(text))
             conn.execute(
                 "INSERT INTO evidence (user_id, origin, text) VALUES (%s, 'resume', %s)",
                 (user_id, text),
             )
         # The file's custom headings are kept with its standard ones, so a new file adds only
         # headings the last one didn't have: a section the person removed stays removed.
-        before = {_same(s["heading"]) for s in current["resume_sections"] if s["kind"] == "custom"}
-        added = [h for h in sections.custom if _same(h) not in before]
+        before = {
+            comparable(s["heading"]) for s in current["resume_sections"] if s["kind"] == "custom"
+        }
+        added = [h for h in sections.custom if comparable(h) not in before]
         from_file = [SectionSpec(kind="custom", heading=h, grouped=False) for h in sections.custom]
         conn.execute(
             """UPDATE profiles SET extraction_status = 'done', resume_sections = %s,
@@ -354,11 +357,6 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
                 user_id,
             ),
         )
-
-
-def _same(text: str) -> str:
-    """Compare Evidence ignoring case and spacing, so a reading never repeats an item."""
-    return " ".join(text.casefold().split())
 
 
 def mark_extraction_failed(user_id: UUID, payload: dict[str, Any]) -> None:

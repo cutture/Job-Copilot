@@ -94,15 +94,12 @@ def eligible(model: str, data_class: DataClass) -> bool:
     return rule is not None and data_class in rule.data_classes
 
 
-def _price_of(rule: ModelRule, input_tokens: int, output_tokens: int) -> Decimal:
+def price(model: str, input_tokens: int, output_tokens: int) -> Decimal:
+    """What these tokens cost at this model's rates."""
+    rule = MODELS[model]
     return _PER_TOKEN * (
         input_tokens * rule.input_usd_per_million + output_tokens * rule.output_usd_per_million
     )
-
-
-def price(model: str, input_tokens: int, output_tokens: int) -> Decimal:
-    """What these tokens cost at this model's rates."""
-    return _price_of(MODELS[model], input_tokens, output_tokens)
 
 
 def model_name(model: str) -> str:

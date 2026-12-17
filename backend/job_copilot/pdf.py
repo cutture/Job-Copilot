@@ -48,7 +48,8 @@ BULLET = "•"
 
 
 def _rgb(hex_colour: str) -> tuple[int, int, int]:
-    return (int(hex_colour[:2], 16), int(hex_colour[2:4], 16), int(hex_colour[4:], 16))
+    r, g, b = bytes.fromhex(hex_colour)
+    return r, g, b
 
 
 class _Page(FPDF):

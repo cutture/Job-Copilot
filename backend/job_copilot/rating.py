@@ -22,6 +22,7 @@ from job_copilot.evidence_snapshot import EvidenceSnapshot
 from job_copilot.jobs import JobKind
 from job_copilot.profile import (
     SENIORITY_LEVELS,
+    comparable,
     ensure_profile,
     strip_controls,
 )
@@ -169,10 +170,6 @@ class MatchView(BaseModel):
     previous_band: bands.Band | None = None
 
 
-def _comparable(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
 def _short_safe(text: str) -> str:
     return strip_controls(text)[:MAX_TEXT_LENGTH]
 
@@ -181,7 +178,7 @@ def _verified_quote(quote: Any, posting: str) -> str | None:
     """A quote counts only if it really is in the posting."""
     if not isinstance(quote, str) or len(quote.strip()) < 3:
         return None
-    return _short_safe(quote) if _comparable(quote) in _comparable(posting) else None
+    return _short_safe(quote) if comparable(quote) in comparable(posting) else None
 
 
 def _years(value: float) -> str:
