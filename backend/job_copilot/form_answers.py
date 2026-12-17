@@ -442,7 +442,7 @@ def _write(user_id: UUID, application_id: UUID, ids: list[int] | None = None) ->
         for gone in evidence.gone_since(conn):
             for done in written.values():
                 evidence_changes.take_out_of_answer(
-                    done.sentences, done.removed, gone.id, gone.text, False
+                    done.sentences, done.removed, gone.id, gone.text, submitted=False
                 )
         for r in rows:
             done = written[f"q{r['id']}"]
