@@ -14,7 +14,7 @@ DECISIONS = "Decisions so far"
 
 
 def insert_decision(body, line):
-    """Add one decision line at the end of Decisions so far, unless the ticket is there."""
+    """Add one decision line at the end of Decisions so far; raise if the ticket is already there."""
     if line.split("](")[1].split(")")[0] + ")" in body:
         raise ValueError("this ticket is already in the map")
     return map_edit.append_to_section(body, DECISIONS, line)
