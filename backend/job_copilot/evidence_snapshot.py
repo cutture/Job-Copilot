@@ -99,8 +99,8 @@ class EvidenceSnapshot:
         The rows still there are locked for share until the caller commits, so a deletion in
         progress is waited for and seen, and one that starts later waits for what the caller
         saves. A deletion takes the Evidence before the Matches, Packs and Form answers it
-        changes, and a rating or Form answers read this before saving theirs, so they can't
-        deadlock. Pack writing holds
+        changes, and a rating, Form answers and Check again read this before saving theirs, so
+        they can't deadlock. Pack writing holds
         its own Pack first, which a deletion never waits for: it changes only ready Packs."""
         still = {
             row["id"]

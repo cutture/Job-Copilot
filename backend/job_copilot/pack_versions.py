@@ -358,10 +358,12 @@ def settle_check_again(
     index = now.entry(claim.id)
     supported = result["supported"].get(claim.id)
     removal = result["removed"].get(claim.id, UNCHECKED)
-    if supported and all(evidence.ref(n).id in gone for n in supported):
+    # Evidence that went is dropped, as evidence_changes._drop_evidence takes deleted Evidence
+    # out of a Pack: a Claim left with none stays removed, because its Evidence was deleted.
+    cited = [evidence.ref(n) for n in supported or []]
+    refs = [ref for ref in cited if ref.id not in gone]
+    if cited and not refs:
         supported, removal = None, EVIDENCE_DELETED
-    elif supported:
-        supported = [n for n in supported if evidence.ref(n).id not in gone]
     if supported is None:
         now.removed[index] = listed(now.removed[index].text, removal, claim.id)
         conn.execute(
@@ -371,7 +373,6 @@ def settle_check_again(
     else:
         now.removed.pop(index)
         present = now.present()
-        refs = [evidence.ref(n) for n in supported]
         present[claim.id] = claim.model_copy(update={"evidence": refs})
         _save_placed(conn, user_id, latest, present, now.removed)
 
