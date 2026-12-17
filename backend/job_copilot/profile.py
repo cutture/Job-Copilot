@@ -331,11 +331,13 @@ def extract_evidence(user_id: UUID, payload: dict[str, Any]) -> None:
         if current is None or current["resume_version"] != version:
             return  # A newer resume was uploaded during the reading; its own reading follows.
         rows = conn.execute("SELECT text FROM evidence WHERE user_id = %s", (user_id,)).fetchall()
+        # Compared ignoring case and spacing, so a reading never repeats an item.
         seen = {comparable(row["text"]) for row in rows}
         for text in items:
-            if comparable(text) in seen:
+            key = comparable(text)
+            if key in seen:
                 continue
-            seen.add(comparable(text))
+            seen.add(key)
             conn.execute(
                 "INSERT INTO evidence (user_id, origin, text) VALUES (%s, 'resume', %s)",
                 (user_id, text),
