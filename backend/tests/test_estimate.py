@@ -92,7 +92,8 @@ def test_with_no_model_set_up_none_is_named(monkeypatch: pytest.MonkeyPatch) -> 
 def test_an_eval_estimate_is_held_to_the_eval_runs_cap_as_its_call_is(client: TestClient) -> None:
     client.put("/api/model-settings/groq-zdr", json={"confirmed": True})
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
-        # Plenty left under the owner's Monthly cap, almost nothing under the Eval Runs cap.
+        # Almost nothing left under the Eval Runs cap. The owner's Monthly cap counts this
+        # spending too, and still has room, being higher.
         conn.execute(
             """INSERT INTO model_calls (user_id, model, step, input_tokens, output_tokens, cost_usd)
                SELECT id, 'seed', 'seed', 0, 0, monthly_cap_usd - 0.0001 FROM users

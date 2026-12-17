@@ -532,7 +532,8 @@ class Estimate:
 def estimate(user_id: UUID, step: str, calls: Sequence[tuple[int, int]]) -> Estimate:
     """What these planned calls on a step would cost now, each given as its request's characters
     and its answer's expected tokens, priced at the model that would take them: the Challenger
-    or Approved model first, as a real call, with a paid one only if every call fits the cap."""
+    or Approved model first, as a real call, with a paid one only if every call fits under every
+    cap they count against."""
     usable, room = _usable_models(user_id, step)
     for model in usable:
         cost = sum(
