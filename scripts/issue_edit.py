@@ -10,6 +10,8 @@ import json
 import subprocess
 import sys
 
+REPO = "cutture/Job-Copilot"
+
 # ponytail: GitHub has no conditional issue update, so a write in the gap between
 # read and edit is still lost. The verify step only spots a lost edit of our own.
 
@@ -25,7 +27,7 @@ def apply_edits(body, edits):
 
 def gh(*args, stdin=None):
     return subprocess.run(
-        ["gh", "issue", *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=True
+        ["gh", "issue", *args, "--repo", REPO], input=stdin, capture_output=True, text=True, encoding="utf-8", check=True
     ).stdout
 
 

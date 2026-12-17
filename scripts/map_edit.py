@@ -1,10 +1,11 @@
 """Append one line to a section of a wayfinder map's issue body.
 
-Usage: python scripts/map-edit.py <issue> "<section heading>" "<line>"
-       python scripts/map-edit.py --self-check
+Usage: python scripts/map_edit.py <issue> "<section heading>" "<line>"
+       python scripts/map_edit.py --self-check
 """
-import subprocess
 import sys
+
+from issue_edit import gh, read_body
 
 # ponytail: GitHub has no conditional issue update, so a write in the gap between
 # read and edit is still lost. The verify step only spots a lost line of our own.
@@ -22,16 +23,6 @@ def append_to_section(body, section, line):
     if end == start:
         return "\n".join(lines[:start] + ["", line] + lines[start:])
     return "\n".join(lines[:end] + [line] + lines[end:])
-
-
-def gh(*args, stdin=None):
-    return subprocess.run(
-        ["gh", "issue", *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=True
-    ).stdout
-
-
-def read_body(issue):
-    return gh("view", issue, "--json", "body", "-q", ".body").rstrip("\n")
 
 
 def main(issue, section, line):

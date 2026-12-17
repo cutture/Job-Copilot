@@ -26,7 +26,7 @@ python scripts/wayfinder_resolve.py <n> <answer-file> "<one-line gist>"
 
 It posts the comment, closes the ticket and adds the map line. If the decision removes or defers a concept, update `CONTEXT.md` in the same step.
 
-**Edit other map sections.** Run `python scripts/map-edit.py 1 "<section heading>" "<line>"`. It re-reads the map just before writing, because other sessions may have changed it.
+**Edit other map sections.** Run `python scripts/map_edit.py 1 "<section heading>" "<line>"`. It re-reads the map just before writing, because other sessions may have changed it.
 
 **Edit a ticket or the spec.** Write a JSON list of `[old, new]` pairs with the Write tool, then run `python scripts/issue_edit.py <n> <edits-file>`. Each old text must appear exactly once, or nothing is written.
 

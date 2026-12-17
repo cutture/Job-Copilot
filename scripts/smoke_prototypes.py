@@ -37,19 +37,14 @@ def main():
             page.goto(f"{base}/{html.name}")
             if not page.inner_text("#app").strip():
                 errors.append(f"{html.name}: nothing rendered")
-            for i in range(page.locator("[data-v]").count()):
-                page.locator("[data-v]").nth(i).click()
-                if not page.inner_text("#app").strip():
-                    errors.append(f"{html.name}: layout {i} rendered nothing")
-                if out:
-                    page.screenshot(path=str(out / f"{html.stem}-{i}.png"), full_page=True)
-            # Each state a prototype offers, such as a first run or a failed Source.
-            for i in range(page.locator("[data-page]").count()):
-                page.locator("[data-page]").nth(i).click()
-                if not page.inner_text("#app").strip():
-                    errors.append(f"{html.name}: state {i} rendered nothing")
-                if out:
-                    page.screenshot(path=str(out / f"{html.stem}-state-{i}.png"), full_page=True)
+            # Each layout, then each state a prototype offers, such as a first run or a failed Source.
+            for selector, kind, suffix in (("[data-v]", "layout", ""), ("[data-page]", "state", "-state")):
+                for i in range(page.locator(selector).count()):
+                    page.locator(selector).nth(i).click()
+                    if not page.inner_text("#app").strip():
+                        errors.append(f"{html.name}: {kind} {i} rendered nothing")
+                    if out:
+                        page.screenshot(path=str(out / f"{html.stem}{suffix}-{i}.png"), full_page=True)
             page.close()
         browser.close()
     server.shutdown()
