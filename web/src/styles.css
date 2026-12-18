@@ -940,6 +940,7 @@ a.btn {
   color: inherit;
 }
 
+/* The look sits on :popover-open, so the browser's hidden state still wins while closed. */
 .check-in-more:popover-open {
   display: grid;
   gap: 10px;
