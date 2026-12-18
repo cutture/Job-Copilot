@@ -9,7 +9,6 @@ function Search({ onProgress }: { onProgress: () => void }) {
   const search = useSearch(onProgress);
   return (
     <>
-      <p>{search.searching ? "Searching" : "Not searching"}</p>
       <SearchNow search={search} />
       <SearchNotices search={search} />
       <Watchlist search={search} />
@@ -72,12 +71,13 @@ describe("Search", () => {
       "GET /api/job-postings/from/4dayweek.io": () => ({ copies: 0 }),
     });
     render(<Search onProgress={() => {}} />);
-    expect(await screen.findByText("Searching")).toBeTruthy();
+    const searchingNotice = () => screen.queryByText(/^Searching your Watchlist\./);
+    expect(await screen.findByText(/^Searching your Watchlist\./)).toBeTruthy();
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(screen.getByText("Searching")).toBeTruthy();
+    expect(searchingNotice()).toBeTruthy();
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(await screen.findByText("Not searching")).toBeTruthy();
+    await waitFor(() => expect(searchingNotice()).toBeNull());
     expect(calls.filter((call) => call.url === "/api/job-postings")).toEqual([]);
   });
 

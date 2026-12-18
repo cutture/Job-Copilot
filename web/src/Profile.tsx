@@ -368,7 +368,7 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
   }
 
   // An action that refreshes the Profile whether or not it worked, showing any error.
-  async function act(method: "POST" | "DELETE", path: ApiPath, failure: string) {
+  async function act(method: Method, path: ApiPath, failure: string) {
     const result = await send(method, path, undefined, failure);
     if (!result.ok) setError(result.message);
     refresh();
@@ -396,7 +396,9 @@ export function Profile({ evidenceDraft = "" }: { evidenceDraft?: string }) {
     refresh();
   }
 
-  const removePhoto = () => act("DELETE", "/api/profile/photo", "We couldn't remove the photo. Try again.");
+  function removePhoto() {
+    return act("DELETE", "/api/profile/photo", "We couldn't remove the photo. Try again.");
+  }
 
   function readAgain() {
     setError("");
