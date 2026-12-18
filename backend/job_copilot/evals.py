@@ -8,15 +8,13 @@ once by hand:
     docker compose exec worker python -m job_copilot.evals          # run every case now
     docker compose exec worker python -m job_copilot.evals show     # the latest results
 
-Cases run as an invented person whose $3 monthly cap stops evals before anything else. A
-DeepEval metric judges each outcome against the case's labels; DeepEval sends nothing anywhere.
+Cases run as an invented person whose $3 monthly cap stops evals before anything else. Each
+outcome is judged against the case's labels.
 Any Band other than its label is a Hard Failure. A wrong code-calculated Band is also caught by
 the Band rule tests, which run with every change.
 """
 
-import json
 import logging
-import os
 import re
 import sys
 from collections.abc import Iterator
@@ -26,18 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
-# DeepEval must never phone home: no telemetry, no Confident AI, no .env loading, no update
-# check. These are read when DeepEval is imported, so they're set first.
-os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] = "1"
-os.environ["CONFIDENT_TRACING_ENABLED"] = "NO"
-os.environ["DEEPEVAL_DISABLE_DOTENV"] = "1"
-os.environ["DEEPEVAL_UPDATE_WARNING_OPT_IN"] = "0"
-os.environ.pop("CONFIDENT_API_KEY", None)
-
-from deepeval.metrics import BaseMetric  # noqa: E402
-from deepeval.test_case import LLMTestCase  # noqa: E402
-
-from job_copilot import (  # noqa: E402
+from job_copilot import (
     bands,
     eval_runs,
     filter,
@@ -258,35 +245,6 @@ def judge(expect: dict[str, Any], outcome: Outcome) -> Verdict:
     return Verdict(failures, hard, FIX_PACK if FIX_PACK in fixes else next(iter(fixes), None))
 
 
-class LabelsMetric(BaseMetric):  # type: ignore[no-untyped-call]
-    """Pass when the outcome matches every label of the case; any Hard Failure is recorded."""
-
-    def __init__(self) -> None:
-        self.threshold = 1.0
-        self.async_mode = False
-        self.hard_failure = False
-        self.fix_area: str | None = None
-
-    def measure(self, test_case: LLMTestCase, *args: Any, **kwargs: Any) -> float:
-        failures, self.hard_failure, self.fix_area = judge(
-            json.loads(test_case.expected_output or "{}"), (test_case.metadata or {})["outcome"]
-        )
-        self.reason = "; ".join(failures) or "Matches its labels"
-        self.score = 0.0 if failures else 1.0
-        self.success = not failures
-        return self.score
-
-    async def a_measure(self, test_case: LLMTestCase, *args: Any, **kwargs: Any) -> float:
-        return self.measure(test_case)
-
-    def is_successful(self) -> bool:
-        return bool(self.success)
-
-    @property
-    def __name__(self) -> str:
-        return "Eval Case labels"
-
-
 def _documents_text(pack: pack_writing.WrittenPack) -> tuple[str, str]:
     lines = [claim.text for claim in pack.resume.all_claims()]
     letter = [s.text for p in pack.cover_letter.paragraphs for s in p]
@@ -391,20 +349,13 @@ def _result(case: dict[str, Any], profile: dict[str, Any]) -> CaseResult:
         # One case's crash fails only that case; the run goes on to the next.
         log.exception("Eval Case %s crashed", case["id"])
         return CaseResult("failed", False, f"The case crashed ({type(error).__name__})", FIX_CRASH)
-    metric = LabelsMetric()
-    metric.measure(
-        LLMTestCase(
-            input=case["posting"],
-            expected_output=json.dumps(case["expect"]),
-            metadata={"outcome": outcome},
-        )
-    )
-    status: Status = "passed" if metric.success else "failed"
+    # Passed when the outcome matches every label of the case.
+    failures, hard, fix_area = judge(case["expect"], outcome)
     return CaseResult(
-        status,
-        metric.hard_failure,
-        str(metric.reason),
-        metric.fix_area,
+        "failed" if failures else "passed",
+        hard,
+        "; ".join(failures) or "Matches its labels",
+        fix_area,
         case_scores(case["expect"], outcome),
     )
 
@@ -465,7 +416,7 @@ def table(owner: UUID, run_id: int | None = None) -> str:
     """A plain table of one Eval Run's results; the latest run when none is named."""
     with connect() as conn:
         run_row: Any = conn.execute(
-            """SELECT id, started_at, deepeval_version, cost_usd FROM eval_runs
+            """SELECT id, started_at, cost_usd FROM eval_runs
                WHERE user_id = %s AND (%s::bigint IS NULL OR id = %s)
                ORDER BY id DESC LIMIT 1""",
             (owner, run_id, run_id),
@@ -480,7 +431,7 @@ def table(owner: UUID, run_id: int | None = None) -> str:
     hard = sum(r["hard_failure"] for r in results)
     lines = [
         f"Eval Run {run_row['id']} at {run_row['started_at']:%Y-%m-%d %H:%M} UTC, "
-        f"DeepEval {run_row['deepeval_version']}, cost ${run_row['cost_usd'] or 0:.4f}",
+        f"cost ${run_row['cost_usd'] or 0:.4f}",
         f"{'Case':32} {'Area':9} {'Result':12} {'Labels':10} Reason",
     ]
     for r in results:

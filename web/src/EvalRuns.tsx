@@ -40,7 +40,7 @@ type TrackedScore = {
   // Null for a report-only score, or one with nothing to count.
   met: boolean | null;
 };
-type EvalRun = EvalRunSummary & { deepeval_version: string; results: EvalCaseResult[]; tracked_scores: TrackedScore[] };
+type EvalRun = EvalRunSummary & { results: EvalCaseResult[]; tracked_scores: TrackedScore[] };
 
 const STATUS = { passed: "Passed", failed: "Failed", did_not_run: "Did not run" };
 
@@ -165,9 +165,7 @@ function NextRun({ plan }: { plan: EvalPlan }) {
 function RunDetail({ run }: { run: EvalRun }) {
   return (
     <section aria-labelledby="run-heading" className="card table-card stack">
-      <h2 id="run-heading">
-        Run {run.id}, DeepEval {run.deepeval_version}
-      </h2>
+      <h2 id="run-heading">Run {run.id}</h2>
       {run.tracked_scores.length > 0 && (
         <table className="table">
           <caption>Tracked Scores. A missed target is worth a look; it isn't a Hard Failure.</caption>

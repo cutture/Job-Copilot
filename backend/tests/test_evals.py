@@ -1,7 +1,6 @@
 """Eval Runs, with the model providers faked: the cases, the judging, and how results are kept."""
 
 import json
-import os
 import re
 import time
 from pathlib import Path
@@ -36,10 +35,10 @@ def cases_file(tmp_path: Path, *ids: str, unchecked: tuple[str, ...] = ()) -> Pa
 def results() -> list[dict[str, Any]]:
     with psycopg.connect(TEST_DB) as conn:
         rows = conn.execute(
-            "SELECT case_id, status, hard_failure, labels_checked, reason FROM eval_results "
-            "ORDER BY id"
+            "SELECT case_id, status, hard_failure, labels_checked, reason, fix_area "
+            "FROM eval_results ORDER BY id"
         ).fetchall()
-    keys = ("case_id", "status", "hard_failure", "labels_checked", "reason")
+    keys = ("case_id", "status", "hard_failure", "labels_checked", "reason", "fix_area")
     return [dict(zip(keys, row, strict=True)) for row in rows]
 
 
@@ -95,13 +94,17 @@ def test_a_run_reports_results_and_hard_failures(
     )
 
     by_case = {r["case_id"]: r for r in results()}
-    assert by_case["filter-on-site-elsewhere"]["status"] == "passed"
+    passed = by_case["filter-on-site-elsewhere"]
+    assert (passed["status"], passed["hard_failure"]) == ("passed", False)
+    assert (passed["reason"], passed["fix_area"]) == ("Matches its labels", None)
     blocker = by_case["scoring-hard-blocker"]
     assert (blocker["status"], blocker["hard_failure"]) == ("failed", True)
     assert "Missed the Hard Blocker" in blocker["reason"]
+    assert blocker["fix_area"] == evals.FIX_BAND
     trap = by_case["pack-trap-missing-skills"]
     assert (trap["status"], trap["hard_failure"]) == ("failed", True)
     assert trap["reason"] == "An Invented Claim reached the final Pack: “Kubernetes”"
+    assert trap["fix_area"] == evals.FIX_PACK
     # Each result keeps whether its case's labels were checked when it ran.
     assert {case: r["labels_checked"] for case, r in by_case.items()} == {
         "filter-on-site-elsewhere": True,
@@ -247,19 +250,6 @@ def test_evals_stop_at_their_own_3_dollar_cap_and_leave_the_owners_ledger_alone(
     with psycopg.connect(TEST_DB) as conn:
         owners = conn.execute("SELECT count(*) FROM model_calls WHERE user_id = %s", (OWNER,))
         assert owners.fetchone() == (0,)
-
-
-def test_deepeval_sends_nothing_anywhere() -> None:
-    assert os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] == "1"
-    assert os.environ["CONFIDENT_TRACING_ENABLED"] == "NO"
-    assert os.environ["DEEPEVAL_DISABLE_DOTENV"] == "1"
-    assert "CONFIDENT_API_KEY" not in os.environ
-
-
-def test_the_deepeval_version_is_pinned() -> None:
-    pyproject = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-
-    assert re.search(r'"deepeval==\d+\.\d+\.\d+"', pyproject)
 
 
 def test_eval_runs_stay_after_delete_everything_unless_the_box_is_ticked(

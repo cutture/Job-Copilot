@@ -29,9 +29,9 @@ def past_run(
         # Groq may take the data: Challengers are recommended only for what they may receive.
         conn.execute("UPDATE users SET groq_zdr_confirmed = true WHERE id = %s", (SEEDED_USER_ID,))
         run: Any = conn.execute(
-            """INSERT INTO eval_runs (user_id, deepeval_version, started_at, finished_at,
+            """INSERT INTO eval_runs (user_id, started_at, finished_at,
                                       challenger_step, challenger_model)
-               VALUES (%s, 'x', now() - %s * interval '1 week', now() - %s * interval '1 week',
+               VALUES (%s, now() - %s * interval '1 week', now() - %s * interval '1 week',
                        %s, %s) RETURNING id""",
             (
                 SEEDED_USER_ID,
@@ -309,9 +309,9 @@ def verification_run(
     with psycopg.connect(TEST_DB, autocommit=True) as conn:
         conn.execute("UPDATE users SET groq_zdr_confirmed = true WHERE id = %s", (SEEDED_USER_ID,))
         run: Any = conn.execute(
-            """INSERT INTO eval_runs (user_id, deepeval_version, started_at, finished_at,
+            """INSERT INTO eval_runs (user_id, started_at, finished_at,
                                       challenger_step, challenger_model)
-               VALUES (%s, 'x', now() - %s * interval '1 week', now() - %s * interval '1 week',
+               VALUES (%s, now() - %s * interval '1 week', now() - %s * interval '1 week',
                        %s, %s) RETURNING id""",
             (
                 SEEDED_USER_ID,

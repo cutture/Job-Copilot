@@ -29,7 +29,6 @@ const runs = [
 ];
 const run2 = {
   ...runs[0],
-  deepeval_version: "4.3.3",
   results: [
     {
       case_id: "pack-trap-degree",
@@ -60,10 +59,11 @@ const run2 = {
 
 describe("EvalRuns", () => {
   it("lists runs and shows the latest run's failures with their reason and area to fix", async () => {
-    fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2, "GET /api/eval-runs/1": { ...runs[1], deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
+    fakeApi({ "GET /api/eval-runs": runs, "GET /api/eval-runs/2": run2, "GET /api/eval-runs/1": { ...runs[1], results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
     const failure = (await screen.findByText("pack-trap-degree")).closest("tr")!;
+    expect(screen.getByRole("heading", { name: "Run 2" })).toBeTruthy();
     expect(within(failure).getByText("Hard Failure")).toBeTruthy();
     expect(within(failure).getByText(/PhD/)).toBeTruthy();
     expect(within(failure).getByText(/the writer prompts, then Verification/)).toBeTruthy();
@@ -104,7 +104,7 @@ describe("EvalRuns", () => {
 
   it("shows a run as running until its last case finishes", async () => {
     const running = { ...runs[0], id: 3, finished_at: null, cost_usd: null, passed: 0, failed: 0, did_not_run: 0, hard_failures: 0 };
-    fakeApi({ "GET /api/eval-runs": [running], "GET /api/eval-runs/3": { ...running, deepeval_version: "4.3.3", results: [], tracked_scores: [] } });
+    fakeApi({ "GET /api/eval-runs": [running], "GET /api/eval-runs/3": { ...running, results: [], tracked_scores: [] } });
     render(<EvalRuns />);
 
     const row = (await screen.findByRole("button", { name: "Run 3" })).closest("tr")!;
@@ -117,7 +117,7 @@ describe("EvalRuns", () => {
     const result = { ...run2.results[1], models: { "Rating Matches": "Groq gpt-oss-120b (free)", "Writing Application Packs": "Claude Haiku 5.5" } };
     fakeApi({
       "GET /api/eval-runs": [challenger],
-      "GET /api/eval-runs/4": { ...challenger, deepeval_version: "4.3.3", results: [result], tracked_scores: [] },
+      "GET /api/eval-runs/4": { ...challenger, results: [result], tracked_scores: [] },
     });
     render(<EvalRuns />);
 

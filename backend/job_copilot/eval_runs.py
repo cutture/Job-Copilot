@@ -1,16 +1,15 @@
 """The Eval Runs page, whether evals are failing, starting and finishing each run, deleting
 runs past their retention period, and the runs Challengers compare.
 
-It never runs a case, so it doesn't import DeepEval. A run fails when a case whose
-labels the owner has checked fails; unchecked cases show but aren't trusted yet. A run where
-nothing checked passed or failed, as when the Eval Runs cap is used up, changes nothing.
+It never runs a case. A run fails when a case whose labels the owner has checked fails;
+unchecked cases show but aren't trusted yet. A run where nothing checked passed or failed, as
+when the Eval Runs cap is used up, changes nothing.
 """
 
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -75,9 +74,9 @@ def start_run(conn: Any, owner: UUID, challenger: Challenger | None = None) -> A
     step, model = challenger or (None, None)
     return conn.execute(
         """INSERT INTO eval_runs
-             (user_id, deepeval_version, challenger_step, challenger_model, fingerprint)
-           VALUES (%s, %s, %s, %s, %s) RETURNING id, started_at""",
-        (owner, version("deepeval"), step, model, _fingerprint()),
+             (user_id, challenger_step, challenger_model, fingerprint)
+           VALUES (%s, %s, %s, %s) RETURNING id, started_at""",
+        (owner, step, model, _fingerprint()),
     ).fetchone()
 
 
@@ -353,7 +352,6 @@ class EvalCaseResult(BaseModel):
 
 
 class EvalRun(EvalRunSummary):
-    deepeval_version: str
     results: list[EvalCaseResult]
     # How well each step did across the run's checked cases, beside its Hard Failures.
     tracked_scores: list[TrackedScore]
@@ -368,7 +366,7 @@ class EvalStatus(BaseModel):
 
 
 SUMMARY = """
-    SELECT r.id, r.started_at, r.finished_at, r.cost_usd, r.deepeval_version,
+    SELECT r.id, r.started_at, r.finished_at, r.cost_usd,
            r.challenger_step, r.challenger_model,
            count(*) FILTER (WHERE e.status = 'passed') AS passed,
            count(*) FILTER (WHERE e.status = 'failed') AS failed,
@@ -535,7 +533,7 @@ def get_eval_status(user_id: UserId) -> EvalStatus:
 
 
 def run_case(user_id: UUID, payload: dict[str, Any]) -> None:
-    # Imported here, so only the worker loads DeepEval, and only when evals run.
+    # Imported here, so only the worker loads the eval steps, and only when evals run.
     from job_copilot import evals
 
     evals.run_queued_case(user_id, payload["run_id"], payload["case_id"])
