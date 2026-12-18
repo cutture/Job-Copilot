@@ -906,7 +906,8 @@ a.btn {
 }
 
 .check-in {
-  position: relative;
+  /* The "+N more" popover hangs from the pill. */
+  anchor-name: --check-in;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -931,10 +932,15 @@ a.btn {
 }
 
 .check-in-more {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 5;
+  position-anchor: --check-in;
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  margin: 0;
+  color: inherit;
+}
+
+.check-in-more:popover-open {
   display: grid;
   gap: 10px;
   width: max-content;

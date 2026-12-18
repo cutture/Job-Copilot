@@ -125,21 +125,17 @@ describe("CheckIns", () => {
       "Rejected",
       "No response",
     ]);
-    expect(screen.queryByRole("group", { name: "ML Engineer at Example Labs" })).toBeNull();
 
+    // The rest are in a popover the "+N more" button controls; the browser opens it, and closes it
+    // on Escape or a click outside. jsdom has no popovers, so the list is always in its page.
     const more = screen.getByRole("button", { name: "+2 more" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    // Escape closes the rest and returns to the toggle; a click outside closes them too.
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(more);
-    fireEvent.click(more);
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("group", { name: "Data Engineer at Example Labs" })).toBeNull();
-    fireEvent.click(more);
-    fireEvent.click(within(screen.getByRole("group", { name: "Data Engineer at Example Labs" })).getByRole("button", { name: "Offer" }));
+    const list = document.getElementById(more.getAttribute("popovertarget") ?? "");
+    expect(list?.getAttribute("popover")).toBe("auto");
+    expect(list?.contains(oldest)).toBe(false);
+    expect(list?.contains(screen.getByRole("group", { name: "ML Engineer at Example Labs" }))).toBe(true);
+    const data = screen.getByRole("group", { name: "Data Engineer at Example Labs" });
+    expect(list?.contains(data)).toBe(true);
+    fireEvent.click(within(data).getByRole("button", { name: "Offer" }));
     await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Data Engineer at Example Labs" })).toBeNull());
 
     // Reporting the oldest brings the next one into the pill; one left needs no "+N more".

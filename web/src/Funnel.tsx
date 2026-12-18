@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
 import { useScrollOnce } from "./useScrollOnce";
 import { useResource } from "./useResource";
 import { BAND_PILLS, OUTCOMES } from "./labels";
@@ -181,30 +181,8 @@ export function CheckIns({ scrollTo = false }: { scrollTo?: boolean }) {
   const checkIns = Array.isArray(data) ? data : [];
   // With nothing loaded, the failure has its own message, with a Retry button.
   const loadFailed = !!error && data === null;
-  const [showAll, setShowAll] = useState(false);
-  const pill = useRef<HTMLElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  // The rest close with Escape, which returns to "+N more", or a click outside; and once none are left.
-  useEffect(() => {
-    if (!showAll) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setShowAll(false);
-      toggle.current?.focus();
-    };
-    const onClick = (event: MouseEvent) => {
-      if (!pill.current?.contains(event.target as Node)) setShowAll(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onClick);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onClick);
-    };
-  }, [showAll]);
-  useEffect(() => {
-    if (checkIns.length < 2) setShowAll(false);
-  }, [checkIns.length]);
+  // The rest, in a popover the browser opens from "+N more" and closes on Escape or a click outside.
+  const moreId = useId();
 
   // Opened at the Check-ins, as a Check-in email's link does, it scrolls here once there are some.
   useScrollOnce("check-in", scrollTo, checkIns.length > 0);
@@ -251,7 +229,6 @@ export function CheckIns({ scrollTo = false }: { scrollTo?: boolean }) {
   );
   return (
     <section
-      ref={pill}
       id="check-in"
       aria-label="Check-in"
       className="check-in"
@@ -261,16 +238,15 @@ export function CheckIns({ scrollTo = false }: { scrollTo?: boolean }) {
       <span className="sr-only"> These were Submitted more than 14 days ago with no Outcome yet.</span>
       {ask(oldest)}
       {rest.length > 0 && (
-        <button
-          ref={toggle}
-          className="btn btn-small btn-ghost"
-          aria-expanded={showAll}
-          onClick={() => setShowAll(!showAll)}
-        >
-          +{rest.length} more
-        </button>
+        <>
+          <button className="btn btn-small btn-ghost" popoverTarget={moreId}>
+            +{rest.length} more
+          </button>
+          <div id={moreId} popover="auto" className="check-in-more">
+            {rest.map(ask)}
+          </div>
+        </>
       )}
-      {showAll && rest.length > 0 && <div className="check-in-more">{rest.map(ask)}</div>}
       {error && (
         <p role="alert" className="small">
           {error}
