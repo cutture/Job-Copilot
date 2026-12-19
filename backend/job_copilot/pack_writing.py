@@ -1,21 +1,21 @@
-"""Writing an Application Pack: the prompts, the LangGraph workflow that writes the
-resume and cover letter in separate model calls, Verification, and the Pack job, which settles
-the version through pack_versions.
+"""Writing an Application Pack: the prompts, the resume and cover letter written in separate
+model calls at the same time, Verification, and the Pack job, which settles the version through
+pack_versions.
 
 A change to the Pack prompts or Verification, which needs a clean Eval Run, is made here.
 """
 
+import contextvars
 import json
 import logging
-import os
 import re
+import time
 from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any, Literal, NamedTuple, cast, get_args
 from uuid import UUID
-
-from langgraph.graph import END, START, StateGraph
-from langgraph.types import RetryPolicy
 
 from job_copilot import claims, evidence_changes, gateway, pack_versions
 from job_copilot.db import connect
@@ -48,10 +48,6 @@ from job_copilot.profile import (
     strip_controls,
 )
 
-# Personal data must never reach LangSmith, whatever the environment says.
-os.environ["LANGSMITH_TRACING"] = "false"
-os.environ["LANGCHAIN_TRACING_V2"] = "false"
-
 log = logging.getLogger(__name__)
 
 WRITE_MAX_OUTPUT_TOKENS = 8000
@@ -68,7 +64,9 @@ MAX_PARAGRAPHS = 3
 MAIN_KINDS = {"hard_blocker", "must_have"}
 # A failed model call costs nothing, so it is tried once more before the Pack waits.
 # An answer that isn't JSON, such as one with an unescaped quote, is usually fine when asked again.
-RETRY = RetryPolicy(max_attempts=2, retry_on=(gateway.ModelUnavailable, json.JSONDecodeError))
+RETRY_ON = (gateway.ModelUnavailable, json.JSONDecodeError)
+# A short pause first, so a provider's brief hiccup isn't asked again at once.
+RETRY_PAUSE_SECONDS = 0.5
 
 
 UNTRUSTED = (
@@ -438,21 +436,27 @@ def verify(state: PackState) -> PackState:
     return {"supported": supported, "removed": removed}
 
 
-def _graph() -> Any:
-    graph = StateGraph(PackState)
-    graph.add_node("write_resume", write_resume, retry_policy=RETRY)
-    graph.add_node("write_cover_letter", write_cover_letter, retry_policy=RETRY)
-    graph.add_node("verify", verify, retry_policy=RETRY)
-    # The resume and cover letter don't depend on each other, so they're written at the same
-    # time; Verification starts once both are in.
-    graph.add_edge(START, "write_resume")
-    graph.add_edge(START, "write_cover_letter")
-    graph.add_edge(["write_resume", "write_cover_letter"], "verify")
-    graph.add_edge("verify", END)
-    return graph.compile()
+def _twice(step: Callable[[PackState], PackState], state: PackState) -> PackState:
+    """The step's answer, asked once more after a failed model call or an answer that isn't JSON."""
+    try:
+        return step(state)
+    except RETRY_ON:
+        time.sleep(RETRY_PAUSE_SECONDS)
+        return step(state)
 
 
-WORKFLOW = _graph()
+def _written(state: PackState) -> PackState:
+    """The resume and cover letter, written at the same time since neither depends on the
+    other, then verified once both are in. Each writer runs in a copy of the caller's context, so
+    the gateway's Challenger and record of models used reach it."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writing = [
+            pool.submit(contextvars.copy_context().run, _twice, step, state)
+            for step in (write_resume, write_cover_letter)
+        ]
+        # Leaving the pool waits for both, so a failed writer's error comes after the other's call.
+    state = state | writing[0].result() | writing[1].result()
+    return state | _twice(verify, state)
 
 
 def _documents(state: PackState) -> tuple[Resume, CoverLetter, list[RemovedClaim]]:
@@ -523,19 +527,16 @@ def write_pack(
 
     Verification never sees the Change Requests: every line is judged against Evidence only.
     """
-    final = cast(
-        PackState,
-        WORKFLOW.invoke(
-            PackState(
-                user_id=user_id,
-                application_id=application_id,
-                posting=posting,
-                requirements=requirements,
-                evidence=evidence,
-                sections=sections or resume_sections([], []),
-                change_requests=change_requests or [],
-            )
-        ),
+    final = _written(
+        PackState(
+            user_id=user_id,
+            application_id=application_id,
+            posting=posting,
+            requirements=requirements,
+            evidence=evidence,
+            sections=sections or resume_sections([], []),
+            change_requests=change_requests or [],
+        )
     )
     draft = {"resume": final["resume"], "cover_letter": final["cover_letter"]}
     return WrittenPack(*_documents(final), final["model"], draft)

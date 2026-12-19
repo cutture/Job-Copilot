@@ -297,6 +297,41 @@ def test_a_failing_model_makes_the_pack_wait_with_a_warning_until_retried(
     assert client.post(f"/api/applications/{started['id']}/retry").status_code == 409
 
 
+def verify_asks(provider: FakeProvider) -> int:
+    return sum(task_of(r["messages"]) == "verify" for r in provider.received)
+
+
+def test_an_answer_that_isnt_json_is_asked_once_more_before_the_pack_waits(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    posting_id, ids = rated_match(client, provider)
+    write(provider, ids, verify="Everything looks true!")
+    started = apply(client, posting_id)
+    run_worker()
+
+    assert verify_asks(provider) == 2
+    pack = client.get(f"/api/applications/{started['id']}").json()["pack"]
+    assert pack["status"] == "waiting"
+
+
+def test_a_good_second_answer_writes_the_pack(client: TestClient, provider: FakeProvider) -> None:
+    posting_id, ids = rated_match(client, provider)
+    write(provider, ids)
+    good = provider.tasks["verify"]
+    provider.tasks["verify"] = "Everything looks true!"
+
+    def second_answer_is_good() -> None:
+        if verify_asks(provider) == 2:
+            provider.tasks["verify"] = good
+
+    provider.during = second_answer_is_good
+    started = apply(client, posting_id)
+    run_worker()
+
+    # Ready, though Verification's first answer couldn't be used.
+    assert client.get(f"/api/applications/{started['id']}").json()["pack"]["status"] == "ready"
+
+
 def test_a_pack_whose_verification_fails_is_never_saved_or_shown(
     client: TestClient, provider: FakeProvider
 ) -> None:
