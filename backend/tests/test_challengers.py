@@ -272,8 +272,8 @@ def test_a_writing_challenger_writes_both_the_resume_and_the_cover_letter(
     write(provider, ids)
     before = len(provider.received)
 
-    # The two are written at the same time, in LangGraph's threads; the Challenger set here
-    # must still reach both.
+    # The two are written at the same time, in two threads, each with a copy of this context;
+    # the Challenger set here must still reach both.
     with gateway.challenging(gateway.Challenger("pack", GROQ)):
         pack_writing.write_pack(OWNER, "A posting", [], EvidenceSnapshot.taken(OWNER))
 

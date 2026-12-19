@@ -454,7 +454,7 @@ def _written(state: PackState) -> PackState:
             pool.submit(contextvars.copy_context().run, _twice, step, state)
             for step in (write_resume, write_cover_letter)
         ]
-        # Leaving the pool waits for both, so a failed writer's error comes after the other's call.
+        # Leaving the pool waits for both writers. If both fail, the resume writer's error is raised.
     state = state | writing[0].result() | writing[1].result()
     return state | _twice(verify, state)
 
