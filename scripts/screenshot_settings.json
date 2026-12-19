@@ -6,7 +6,7 @@
     {"id": 11, "started_at": "2026-12-09T06:00:00Z", "finished_at": "2026-12-09T06:03:00Z", "cost_usd": "0.0712", "passed": 20, "failed": 0, "did_not_run": 4, "hard_failures": 0, "unchecked": 3}
   ],
   "eval_run": {
-    "id": 14, "started_at": "2026-12-12T06:00:00Z", "finished_at": "2026-12-12T06:05:00Z", "cost_usd": "0.0861", "passed": 23, "failed": 1, "did_not_run": 0, "hard_failures": 0, "unchecked": 3, "deepeval_version": "4.3.3",
+    "id": 14, "started_at": "2026-12-12T06:00:00Z", "finished_at": "2026-12-12T06:05:00Z", "cost_usd": "0.0861", "passed": 23, "failed": 1, "did_not_run": 0, "hard_failures": 0, "unchecked": 3,
     "tracked_scores": [
       {"name": "Exact Band", "value": 83, "target": "80% or more", "met": true},
       {"name": "Wrong removals", "value": 12, "target": "10% or less", "met": false},

@@ -533,7 +533,7 @@ def get_eval_status(user_id: UserId) -> EvalStatus:
 
 
 def run_case(user_id: UUID, payload: dict[str, Any]) -> None:
-    # Imported here, so only the worker loads the eval steps, and only when evals run.
+    # Imported here because evals imports this module.
     from job_copilot import evals
 
     evals.run_queued_case(user_id, payload["run_id"], payload["case_id"])

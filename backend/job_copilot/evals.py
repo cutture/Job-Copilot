@@ -35,9 +35,9 @@ from job_copilot import (
     pack_writing,
     rating,
 )
-from job_copilot.db import EVAL_USER_ID, connect, current_user_id  # noqa: E402
+from job_copilot.db import EVAL_USER_ID, connect, current_user_id
 from job_copilot.evidence_snapshot import EvidenceSnapshot
-from job_copilot.tracked_scores import (  # noqa: E402
+from job_copilot.tracked_scores import (
     CaseScores,
     ExtractedRequirement,
     requirement_hits,
